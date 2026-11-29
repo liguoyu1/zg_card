@@ -32,9 +32,10 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- AdMob 应用 ID（Android / WSCard）—— 必须与 AdMob 后台一致 -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-6426641989736114~2455938213"/>
+            android:value="ca-app-pub-8497428839827677~3371702432"/>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

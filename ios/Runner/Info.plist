@@ -8,6 +8,9 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<!-- AdMob 应用 ID（iOS / 战国烽火）—— 必须与 AdMob 后台一致 -->
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-8497428839827677~6670277053</string>
 	<key>CFBundleDisplayName</key>
 	<string>战国卡牌</string>
 	<key>CFBundleExecutable</key>

@@ -1,4 +1,4 @@
-/// 广告服务抽象层 —— Web 接入 Poki Games SDK，原生端零广告。
+/// 广告服务抽象层 —— Web 接入 Poki Games SDK，原生（iOS/Android）接入 AdMob。
 ///
 /// Poki SDK 只提供两种广告：`commercialBreak()`（自然停顿处的视频广告）与
 /// `rewardedBreak()`（用户主动选择的激励视频），**没有横幅广告位**。
@@ -42,8 +42,8 @@ abstract class AdService {
   Future<bool> showRewardedAd({required String placementId});
 }
 
-/// 空实现：原生（iOS/Android）零广告。
-/// 激励位视为「已观看」直接发奖，保持原生端既有体验。
+/// 空实现：用于测试或无需广告的场景。
+/// 激励位视为「已观看」直接发奖。
 class NoOpAdService implements AdService {
   @override
   Future<void> initialize() async {}

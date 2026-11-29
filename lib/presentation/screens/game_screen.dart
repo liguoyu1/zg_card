@@ -122,8 +122,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         _onOnlineStateChanged(prev, cur);
       });
     }
-    // Poki 时序：开局前先 commercialBreak，再 gameplayStart。
-    // 插播是否真出广告由 Poki 决定；不在 Poki 上时不等待，直接开打。
+    // 广告时序：开局前展示插屏（Web=Poki，原生=AdMob），再 gameplayStart。
+    // 广告未就绪或无填充时不阻塞对局，直接开打。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await getAdService().showInterstitialAd(
           placementId: AdPlacement.interstitial);
@@ -711,8 +711,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   void _claimDoubleReward() async {
     if (!mounted) return;
 
-    // 激励视频（Web=Poki rewardedBreak，原生=NoOp 直接视为已观看）。
-    // 只有广告真播了才发奖，Poki 返回 false 时提示未完成。
+    // 激励视频（Web=Poki rewardedBreak，原生=AdMob rewarded）。
+    // 只有广告完整播放才发奖，未看完时提示未完成。
     final rewarded = await getAdService().showRewardedAd(
       placementId: AdPlacement.goldBonus,
     );

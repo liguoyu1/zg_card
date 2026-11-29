@@ -1,9 +1,10 @@
-// 原生平台（Android / iOS）实现：Poki SDK 只在 Web 有效，原生端零广告。
+// 原生平台（Android / iOS）空实现占位（已由 ad_service_admob.dart 替代）。
 //
-// 通过 conditional import 在非 Web 平台编译。
+// 保留此文件仅为兼容旧引用；正常编译时由 ad_service_factory.dart
+// 条件导入 ad_service_admob.dart，不会使用本文件。
 library;
 
 import 'ad_service.dart';
 
-/// 平台工厂函数：原生恒为空实现。
+/// 平台工厂函数：空实现（仅兼容旧引用）。
 AdService createPlatformAdService() => NoOpAdService();
