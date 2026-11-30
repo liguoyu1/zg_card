@@ -1,10 +1,10 @@
 /// 广告服务工厂：按运行平台返回对应实现。
 ///
-/// - Web (H5)：Poki Games SDK 实现（commercialBreak / rewardedBreak）。
+/// - Web (H5)：Adsterra Smart Link 实现（插屏 + 激励视频）。
 /// - iOS / Android：AdMob 实现（插屏 + 激励视频）。
 ///
 /// 通过条件导入解析 `createPlatformAdService()`：
-///   - `dart.library.js_interop`（Web）   → ad_service_web.dart   （Poki）
+///   - `dart.library.js_interop`（Web）   → ad_service_web.dart   （Adsterra）
 ///   - 其他平台（Android/iOS）           → ad_service_admob.dart  （AdMob）
 library;
 

@@ -122,8 +122,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         _onOnlineStateChanged(prev, cur);
       });
     }
-    // 广告时序：开局前展示插屏（Web=Poki，原生=AdMob），再 gameplayStart。
-    // 广告未就绪或无填充时不阻塞对局，直接开打。
+    // 广告时序：开局前展示插屏（Web=Adsterra，原生=AdMob），再开打。
+    // 广告未就绪或无填充时不阻塞对局。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await getAdService().showInterstitialAd(
           placementId: AdPlacement.interstitial);
@@ -580,7 +580,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     });
     if (!_gameEndProcessed) {
       _gameEndProcessed = true;
-      // 结算 = 玩家停下，上报 gameplayStop（下一局开始前再插播）。
       getAdService().gameplayStop();
       _adGameplayActive = false;
       if (isPlayerWinner) _generateReward();
@@ -711,8 +710,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   void _claimDoubleReward() async {
     if (!mounted) return;
 
-    // 激励视频（Web=Poki rewardedBreak，原生=AdMob rewarded）。
-    // 只有广告完整播放才发奖，未看完时提示未完成。
+    // 激励视频（Web=Adsterra Smart Link，原生=AdMob rewarded）。
+    // 只有广告成功展示才发奖，未展示时提示未完成。
     final rewarded = await getAdService().showRewardedAd(
       placementId: AdPlacement.goldBonus,
     );
@@ -1911,7 +1910,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
   @override
   void dispose() {
-    // 中途退出对局（返回菜单等）：Poki 要求上报 gameplayStop。
+    // 中途退出对局（返回菜单等）：上报 gameplayStop。
     if (_adGameplayActive) getAdService().gameplayStop();
     super.dispose();
   }

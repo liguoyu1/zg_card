@@ -1,7 +1,7 @@
 // 原生平台（Android / iOS）AdMob 实现。
 //
 // 通过 ad_service_factory.dart 的条件导入在非 Web 平台编译；
-// Web 平台仍然走 Poki SDK（ad_service_web.dart），互不影响。
+// Web 平台仍然走 Adsterra（ad_service_web.dart），互不影响。
 //
 // 广告位映射（与 Google AdMob 后台一一对应）：
 //   插屏（对局开始前）：and_wscard_high  / ios_wscard_high
@@ -42,7 +42,7 @@ class AdMobAdUnits {
 ///   - 初始化 MobileAds SDK（尽早调用一次，失败不影响游戏启动）
 ///   - 插屏：启动时预加载 + 展示 + 关闭后自动补加载
 ///   - 激励视频：按需加载，完整观看后返回 true 发奖
-///   - 广告播放期间静音并暂停 BGM，结束后恢复（与 Poki 实现行为一致）
+///   - 广告播放期间静音并暂停 BGM，结束后恢复（与 Web 端行为一致）
 class AdMobAdService implements AdService {
   AdMobAdService() {
     try {
@@ -200,7 +200,7 @@ class AdMobAdService implements AdService {
   }
 
   // ---------------------------------------------------------------------------
-  // 音频管理（与 Poki 版本行为一致）
+  // 音频管理（与 Web 端行为一致）
   // ---------------------------------------------------------------------------
 
   void _onAdStarted() {

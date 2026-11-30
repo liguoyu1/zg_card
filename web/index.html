@@ -192,12 +192,6 @@
     .seo-content ul { padding-left: 22px; }
   </style>
 
-  <!-- ============================================================ -->
-  <!-- Poki 广告 SDK（仅 Web 构建含此 HTML；iOS/Android 原生零广告） -->
-  <!-- 脚本自身极轻：真正的核心 SDK 由它在 onload 后按需注入。      -->
-  <!-- 必须在 Flutter 启动前加载，PokiSDK.init() 才能尽早完成。      -->
-  <!-- ============================================================ -->
-  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
 </head>
 <body>
   <!-- SEO: 游戏概述正文（JS 加载后既被加载动画覆盖，也被 Flutter 画布覆盖，
@@ -310,13 +304,30 @@
 
   <script src="flutter_bootstrap.js" async></script>
 
+  <!-- Adsterra 全局钩子：供 Flutter (dart:js_interop) 调用 -->
   <script>
-    // Poki 要求拦截方向键/空格/滚轮默认行为，否则在 Poki 的 iframe 里
-    // 按空格会把宿主页面滚走。
-    window.addEventListener('keydown', function (ev) {
-      if (['ArrowDown', 'ArrowUp', ' '].indexOf(ev.key) !== -1) ev.preventDefault();
-    });
-    window.addEventListener('wheel', function (ev) { ev.preventDefault(); }, { passive: false });
+    (function () {
+      'use strict';
+      // 智能链接（zone 30760816）——「翻倍金币」点击后新开
+      var SMART_LINK = 'https://www.effectivecpmnetwork.com/qdzpxwfv03?key=cc95de1535368d9915ee72892dac5164';
+
+      // 打开智能链接（翻倍金币激励）。返回 true 表示已成功打开。
+      window.__adOpenSmartLink = function () {
+        try {
+          var w = window.open(SMART_LINK, '_blank', 'noopener,noreferrer');
+          return !!w;
+        } catch (e) {
+          // 弹窗被拦截时降级为同页跳转
+          try { window.location.href = SMART_LINK; } catch (_) {}
+          return true;
+        }
+      };
+
+      // 触发插屏（激励式）——不劫持点击，仅在游戏内主动调用时触发。
+      window.__adTriggerInterstitial = function () {
+        return window.__adOpenSmartLink();
+      };
+    })();
   </script>
 </body>
 </html>
