@@ -390,6 +390,39 @@ export default defineEventHandler(async (event) => {
       return await pollGameActions(body.matchId, body.after || 0);
     }
 
+    // ---- 广告事件埋点（Web 端收益诊断）-------------------------------
+    // 记录每次广告触发的结果，用于分离「流量小」与「广告没展示」两种零收益原因。
+    if (path === '/api/ad-event' && method === 'POST') {
+      const b = await readBody(event);
+      const placement = String(b?.placement || '').slice(0, 32);
+      const outcome = String(b?.outcome || '').slice(0, 32);
+      if (!placement || !outcome) return { error: 'placement/outcome required' };
+      await prisma.adEvent.create({
+        data: {
+          platform: String(b?.platform || 'web').slice(0, 16),
+          placement,
+          outcome,
+          deviceId: b?.deviceId ? String(b.deviceId).slice(0, 64) : null,
+        },
+      });
+      return { status: 'ok' };
+    }
+
+    // 汇总：按 位置 × 结果 计数，最近 N 天（默认 30）
+    if (path === '/api/ad-stats' && method === 'GET') {
+      const days = Math.min(parseInt(getQuery(event).days as string) || 30, 365);
+      const rows = await prisma.$queryRaw`
+        SELECT placement, outcome,
+               COUNT(*)::int AS count,
+               COUNT(DISTINCT device_id)::int AS devices,
+               MAX(created_at) AS last_at
+        FROM ad_events
+        WHERE created_at > NOW() - (${days} || ' days')::interval
+        GROUP BY placement, outcome
+        ORDER BY placement, count DESC`;
+      return { days, rows };
+    }
+
     console.error('Route not matched:', method, path);
     return { error: 'Not found', path, method };
   } catch (e: any) {

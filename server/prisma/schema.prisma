@@ -212,6 +212,21 @@ model Checkin {
   @@index([playerId])
 }
 
+// 广告事件埋点：区分「广告真的打开了」与「被弹窗拦截 / 钩子缺失」。
+// 用于判定 Web 端收益长期为零是流量太小（A）还是广告根本没展示（B）。
+model AdEvent {
+  id        String   @id @default(cuid())
+  platform  String   @default("web") // web / android / ios
+  placement String                    // interstitial / rewarded / banner
+  outcome   String                    // opened / blocked / no_hook
+  deviceId  String?  @map("device_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("ad_events")
+  @@index([createdAt])
+  @@index([placement, outcome])
+}
+
 // 系统公告（主页底部滚动展示；数据库配置：有则显示、多条循环、无则不显示）
 // 生效周期用开始/结束时间控制：starts_at 为 null 表示不限制开始时间（即立刻生效），
 // ends_at 为 null 表示不限结束时间（长期有效）；当前时间在 [starts_at, ends_at) 内才显示。
