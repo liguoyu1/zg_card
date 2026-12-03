@@ -13,6 +13,10 @@
 #   scripts/package_release.sh --build    # 先构建（AAB/APK/IPA）再收集
 #
 # 版本号自动取自 pubspec.yaml 的 `version: x.y.z+n`
+#
+# 发版铁律（见 AGENTS.md）：每次发布打包都必须先用新版本号，
+# 同一版本号只允许打包一次；已登记在 release-history.txt 的版本会被拒绝。
+# 仅在尚未上传、需要修正同一个包时用 ALLOW_REPACK=1 覆盖。
 # ============================================================================
 set -eu
 
@@ -21,10 +25,27 @@ cd "$ROOT"
 
 APP_NAME="warring_states_card"
 DIST="dist"
+HISTORY="release-history.txt"
 
 # Play 控制台登记的签名证书指纹（上传密钥）。不一致时 Play 会拒绝上传。
 # 若更换过 keystore，用 EXPECTED_SHA1=... 覆盖。
 EXPECTED_SHA1="${EXPECTED_SHA1:-DB:8B:CE:51:14:98:B4:A6:53:E5:0D:6F:2E:D8:11:84:8C:E1:B1:CD}"
+
+VERSION_LINE=$(grep -m1 '^version:' pubspec.yaml)
+CUR_VER=$(printf '%s' "$VERSION_LINE" | sed 's/^version: *//; s/+.*$//')
+CUR_BUILD=$(printf '%s' "$VERSION_LINE" | sed 's/.*+//')
+
+# ---- 发版规则：版本号不得复用 ----
+if [ -f "$HISTORY" ] && grep -q "^$CUR_VER+$CUR_BUILD " "$HISTORY" 2>/dev/null; then
+  if [ "${ALLOW_REPACK:-0}" != "1" ]; then
+    echo "✗ 版本 $CUR_VER+$CUR_BUILD 已打包发布过，不能重复打包。"
+    echo "  请先递增 pubspec.yaml，例如：version: 1.1.5+$((CUR_BUILD + 1))（语义版本与构建号同时 +1）"
+    echo "  （并同步 assets/l10n/*.json 的 home.version）"
+    echo "  确属同一包未上传的修正，用：ALLOW_REPACK=1 scripts/package_release.sh"
+    exit 1
+  fi
+  echo "⚠ ALLOW_REPACK=1：允许覆盖已登记的 $CUR_VER+$CUR_BUILD"
+fi
 
 if [ "${1:-}" = "--build" ]; then
   VERSION_LINE=$(grep -m1 '^version:' pubspec.yaml)
@@ -122,3 +143,10 @@ echo "版本: $VER+$BUILD   输出目录: $DIST/"
 ls -lh "$DIST"
 [ "$fail" -eq 0 ] || { echo "✗ 自检未通过，请勿上传"; exit 1; }
 echo "✓ 自检通过，可以上传"
+
+# ---- 登记本次发布版本（防止同版本号重复打包）----
+if ! grep -q "^$VER+$BUILD " "$HISTORY" 2>/dev/null; then
+  printf '%s+%s  %s  %s\n' "$VER" "$BUILD" "$(date '+%Y-%m-%d %H:%M')" \
+    "$(git rev-parse --short HEAD 2>/dev/null || echo '-')" >> "$HISTORY"
+  echo "▸ 已登记到 $HISTORY"
+fi
