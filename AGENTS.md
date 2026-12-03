@@ -24,7 +24,31 @@
 - Android 签名固定使用 `android/keystore/release.keystore`（alias `zgcard`，SHA1 `DB:8B:CE:51:14:98:B4:A6:53:E5:0D:6F:2E:D8:11:84:8C:E1:B1:CD`）；与 Play 登记不一致会被拒收，脚本会拦住
 - `android/key.properties` 里的密码属于本地机密，不要提交到公开位置
 - iOS 导出配置 `ios/ExportOptions.plist` 必须保留 `manageAppVersionAndBuildNumber=false`，否则 Xcode 导出时会把 build 号自增，与商店声明不符
-- 广告 ID 合规：`AndroidManifest.xml` 显式声明 `com.google.android.gms.permission.AD_ID`；`Info.plist` 保留 `NSUserTrackingUsageDescription` 与 `SKAdNetworkItems`
+- 广告 ID 合规：`Info.plist` 保留 `NSUserTrackingUsageDescription` 与 `SKAdNetworkItems`
+
+### Android 包必须包含广告 ID 权限（强制，不可省）
+
+**任何 Android 发布包（AAB / APK）都必须包含 `com.google.android.gms.permission.AD_ID` 权限**，且 `AndroidManifest.xml` 中保留显式声明：
+
+```xml
+<uses-permission android:name="com.google.android.gms.permission.AD_ID"/>
+```
+
+原因（Play 会直接拒收或让广告收入归零）：
+
+- Play Console 的「广告 ID」声明为“使用广告 ID”时，若清单缺少该权限，Play 报「版本屏蔽错误」，且运行时广告标识符（GAID）会被置为一串 0，广告投放与归因全部失效
+- 实测：GMS/AdMob 依赖通常会自动合并该权限，但这条链路会随依赖版本、模块化 AAB、`tools:node` 规则变化而失效，一旦丢失 Play 直接屏蔽版本，所以**源码里必须显式声明**，同时**产物级校验兜底**（校验的是包内清单，而不是源码）
+
+验证方式（脚本已内置，缺权限直接失败）：
+
+```bash
+# APK
+aapt2 dump permissions dist/*.apk | grep gms.permission.AD_ID
+# AAB（二进制清单里可 grep 到字符串）
+unzip -p dist/*.aab base/manifest/AndroidManifest.xml | strings | grep gms.permission.AD_ID
+```
+
+同时保持 Play Console 那页表单为：**使用广告 ID = 是**、用途勾 **「广告或营销」**、底部「关闭发布错误」**不勾**。
 
 ## 三、发布说明
 

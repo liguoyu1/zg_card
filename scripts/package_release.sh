@@ -138,6 +138,38 @@ for pair in "aab:aab" "apk:apk" "ipa:ipa"; do
   esac
 done
 
+# ---- Android 广告 ID 权限自检：缺权限 Play 会屏蔽版本，广告收入归零 ----
+echo
+echo "▸ 校验 Android 广告 ID 权限"
+AAPT2=""
+for d in "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/build-tools/*/aapt2; do
+  [ -x "$d" ] && AAPT2="$d"
+done
+for ext in apk aab; do
+  f="$DIST/$APP_NAME$SUFFIX.$ext"
+  [ -f "$f" ] || continue
+  case "$ext" in
+    apk)
+      if [ -n "$AAPT2" ]; then
+        cnt=$("$AAPT2" dump permissions "$f" 2>/dev/null | grep -c "com.google.android.gms.permission.AD_ID" || true)
+      else
+        cnt=0
+      fi
+      ;;
+    aab)
+      cnt=$(unzip -p "$f" base/manifest/AndroidManifest.xml 2>/dev/null \
+            | strings | grep -c "com.google.android.gms.permission.AD_ID" || true)
+      ;;
+  esac
+  if [ "${cnt:-0}" -ge 1 ]; then
+    echo "  ✓ $ext 含 AD_ID 权限"
+  else
+    echo "  ✗ $ext 缺少 com.google.android.gms.permission.AD_ID"
+    echo "    请在 android/app/src/main/AndroidManifest.xml 显式声明该权限后重新构建"
+    fail=1
+  fi
+done
+
 echo
 echo "版本: $VER+$BUILD   输出目录: $DIST/"
 ls -lh "$DIST"
