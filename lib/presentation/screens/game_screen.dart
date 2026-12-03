@@ -1325,7 +1325,8 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     final totalOverlap = overlap ? (count - 1) * 4.0 : 0.0;
 
     return Container(
-      height: isShort ? handHeight * 0.8 : handHeight + 12,
+      // 手牌卡按 1:1.45 绘制，高度需覆盖整张卡，否则底部攻/血角标会压到下方英雄面板
+      height: isShort ? handHeight * 1.05 : handHeight * 1.62 + 6,
       padding: EdgeInsets.only(left: isShort ? 4 : 8, right: totalOverlap + (isShort ? 4 : 8)),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
