@@ -1679,5 +1679,7 @@
   "home.delete_account_again_title": "再次確認",
   "home.delete_account_again_desc": "刪除後您將無法登入該帳號，已購買的鑽石與卡牌將一併清除且無法找回。",
   "home.delete_account_confirm_btn": "永久刪除帳號",
-  "home.delete_account_success": "帳號已刪除"
+  "home.delete_account_success": "帳號已刪除",
+  "game.discover_title": "發現",
+  "game.discover_hint": "選擇一張加入手牌"
 }

@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:equatable/equatable.dart';
 import 'player.dart';
+import 'card.dart';
 import '../services/deterministic_random.dart';
 
 /// 游戏阶段
@@ -19,6 +20,10 @@ class GameState extends Equatable { // 回合数
     this.turnNumber = 0,
     this.seed,
     this.idSeq = 0,
+    this.discoverOptions = const <Card>[],
+    this.discoverPool = const <Card>[],
+    this.discoverPlayerId = '',
+    this.discoverRemaining = 0,
   });
   final Player player1;
   final Player player2;
@@ -34,6 +39,18 @@ class GameState extends Equatable { // 回合数
 
   /// 对局级实例 id 计数（替代原来的进程级静态 _seq）。
   final int idSeq;
+
+  /// 「发现」待选项（3 选 1）；空表示没有待选
+  final List<Card> discoverOptions;
+  /// 本次发现所用的牌池（连续发现时复用）
+  final List<Card> discoverPool;
+  /// 待选玩家 id；空串表示无待选
+  final String discoverPlayerId;
+  /// 还需选择几次（「发现三张」=3）
+  final int discoverRemaining;
+
+  /// 是否有待玩家确认的「发现」选择
+  bool get hasDiscover => discoverOptions.isNotEmpty;
 
   /// 确定性随机源（由 seed 派生）。
   /// 非 props：持有跨 copyWith 的随机游标，不参与相等性比较。
@@ -84,6 +101,10 @@ class GameState extends Equatable { // 回合数
     int? turnNumber,
     int? seed,
     int? idSeq,
+    List<Card>? discoverOptions,
+    List<Card>? discoverPool,
+    String? discoverPlayerId,
+    int? discoverRemaining,
   }) {
     final gs = GameState(
       player1: player1 ?? this.player1,
@@ -95,6 +116,10 @@ class GameState extends Equatable { // 回合数
       turnNumber: turnNumber ?? this.turnNumber,
       seed: seed ?? this.seed,
       idSeq: idSeq ?? this.idSeq,
+      discoverOptions: discoverOptions ?? this.discoverOptions,
+      discoverPool: discoverPool ?? this.discoverPool,
+      discoverPlayerId: discoverPlayerId ?? this.discoverPlayerId,
+      discoverRemaining: discoverRemaining ?? this.discoverRemaining,
     );
     // 保留同一个 rng 游标；仅在显式更换 seed 时重建（seed 为 null 则惰性由 getter 生成）
     if (seed != null) {
@@ -106,5 +131,18 @@ class GameState extends Equatable { // 回合数
   }
   
   @override
-  List<Object?> get props => [player1, player2, turn, phase, activePlayerId, winnerId, turnNumber, seed, idSeq];
+  List<Object?> get props => [
+        player1,
+        player2,
+        turn,
+        phase,
+        activePlayerId,
+        winnerId,
+        turnNumber,
+        seed,
+        idSeq,
+        discoverOptions,
+        discoverPlayerId,
+        discoverRemaining,
+      ];
 }

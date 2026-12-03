@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "Sahkan Sekali Lagi",
   "home.delete_account_again_desc": "Selepas pemadaman anda tidak dapat log masuk ke akaun ini lagi. Permata dan kad yang dibeli akan dipadam dan tidak boleh dipulihkan.",
   "home.delete_account_confirm_btn": "Padam Secara Kekal",
-  "home.delete_account_success": "Akaun dipadam"
+  "home.delete_account_success": "Akaun dipadam",
+  "game.discover_title": "Temui",
+  "game.discover_hint": "Pilih satu kad untuk ditambah ke tangan"
 }

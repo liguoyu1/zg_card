@@ -62,8 +62,7 @@ class _HandCardState extends State<HandCard> with TickerProviderStateMixin {
     _enteringSlide = Tween<double>(begin: 1.0, end: 0.0).animate(
       CurvedAnimation(parent: _enteringController, curve: Curves.easeOut),
     );
-    // 入场不再从透明开始：Web 上首帧 ticker 未推进时 Opacity=0 会让整手牌不可见
-    _enteringOpacity = Tween<double>(begin: 1.0, end: 1.0).animate(
+    _enteringOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _enteringController, curve: Curves.easeIn),
     );
 

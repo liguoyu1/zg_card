@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "Kumpirmahin Muli",
   "home.delete_account_again_desc": "Pagkatapos ng pagbabura hindi ka na makakapag-sign in sa account na ito. Ang mga biniling gems at cards ay mabubura at hindi na maibabalik.",
   "home.delete_account_confirm_btn": "Permanenteng Burahin",
-  "home.delete_account_success": "Na-delete ang account"
+  "home.delete_account_success": "Na-delete ang account",
+  "game.discover_title": "Tuklasin",
+  "game.discover_hint": "Pumili ng isang card para idagdag sa kamay"
 }

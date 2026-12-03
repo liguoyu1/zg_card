@@ -720,25 +720,90 @@ class DrawOneDeckEffect implements CardEffect {
   }
 }
 
-/// 从指定池随机发现牌加入手牌
+/// 「发现」：给出 3 个候选，由玩家三选一（AI / 对端由调用方自动选）。
+///
+/// 效果本身不再直接加牌，而是把候选写入 [GameState.discoverOptions]，
+/// 由 UI 弹三选一；选择结果由 GameStateNotifier.pickDiscover 落手牌。
 class DiscoverEffect implements CardEffect {
   const DiscoverEffect(this.pool, {this.count = 1});
   final List<Card> pool;
   final int count;
+
+  /// 候选数量
+  static const int optionCount = 3;
+
   @override
   String get name => '发现牌';
+
+  /// 从牌池抽 [optionCount] 个不重复候选（按 id 去重）
+  static List<Card> drawOptions(GameState state, List<Card> pool) {
+    if (pool.isEmpty) return const <Card>[];
+    final seen = <String>{};
+    final out = <Card>[];
+    var guard = 0;
+    while (out.length < optionCount && guard < pool.length * 3) {
+      guard++;
+      final c = pool[state.rng.nextInt(pool.length)];
+      if (seen.add(c.id)) out.add(c);
+    }
+    return out;
+  }
+
   @override
   GameState execute(GameState state, String playerId, String? targetId) {
     if (pool.isEmpty) return state;
-    var current = state;
-    for (int i = 0; i < count; i++) {
-      final p = current.getCurrentPlayer(playerId);
-      if (p.handCount >= GameRules.maxHandSize) break;
-      final c = pool[state.rng.nextInt(pool.length)];
-      current = current.updatePlayer(p.copyWith(hand: [...p.hand, c]));
-    }
-    return current;
+    final p = state.getCurrentPlayer(playerId);
+    if (p.handCount >= GameRules.maxHandSize) return state;
+    final options = drawOptions(state, pool);
+    if (options.isEmpty) return state;
+    return state.copyWith(
+      discoverOptions: options,
+      discoverPool: pool,
+      discoverPlayerId: playerId,
+      discoverRemaining: state.discoverRemaining + count,
+    );
   }
+}
+
+/// 选定一张「发现」候选：加入手牌，若还需继续选择则刷新下一组候选。
+///
+/// 纯函数，便于单测；notifier 只是包一层 setState。
+GameState pickDiscoverCard(GameState state, String playerId, String cardId) {
+  if (!state.hasDiscover || state.discoverPlayerId != playerId) return state;
+  final idx = state.discoverOptions.indexWhere((c) => c.id == cardId);
+  if (idx < 0) return state;
+  final choice = state.discoverOptions[idx];
+
+  final p = state.getCurrentPlayer(playerId);
+  final hand = p.handCount >= GameRules.maxHandSize ? p.hand : [...p.hand, choice];
+  var next = state.updatePlayer(p.copyWith(hand: hand));
+
+  final remain = state.discoverRemaining - 1;
+  if (remain > 0) {
+    final opts = DiscoverEffect.drawOptions(next, state.discoverPool);
+    return next.copyWith(discoverOptions: opts, discoverRemaining: remain);
+  }
+  return next.copyWith(
+    discoverOptions: const <Card>[],
+    discoverPool: const <Card>[],
+    discoverPlayerId: '',
+    discoverRemaining: 0,
+  );
+}
+
+/// AI / 对端兜底：随机选完所有待选
+GameState autoPickDiscoverAll(GameState state) {
+  var cur = state;
+  var guard = 0;
+  while (cur.hasDiscover && guard++ < 12) {
+    final opts = cur.discoverOptions;
+    cur = pickDiscoverCard(
+      cur,
+      cur.discoverPlayerId,
+      opts[cur.rng.nextInt(opts.length)].id,
+    );
+  }
+  return cur;
 }
 
 /// 抽牌，若为随从则加属性

@@ -9,7 +9,7 @@ import '../../data/online_game_service.dart';
 import '../../domain/models/models.dart';
 import '../../domain/services/deterministic_random.dart';
 import '../../domain/services/game_actions.dart';
-import '../../domain/services/services.dart' show AIDifficulty, TurnService, GameRules, BattlefieldService, HeroPowerFactory;
+import '../../domain/services/services.dart' show AIDifficulty, TurnService, GameRules, BattlefieldService, HeroPowerFactory, DiscoverEffect, pickDiscoverCard, autoPickDiscoverAll;
 
 /// 游戏状态Notifier
 class GameStateNotifier extends StateNotifier<GameState?> implements GameStateDriver {
@@ -76,6 +76,29 @@ class GameStateNotifier extends StateNotifier<GameState?> implements GameStateDr
   void playCard(String playerId, Card card, {String? targetId}) {
     if (state == null) return;
     state = _bfs.playCard(state!, playerId, card, targetId: targetId);
+  }
+
+  /// 「发现」三选一：玩家选定 [cardId] 后加入手牌
+  void pickDiscover(String playerId, String cardId) {
+    final st = state;
+    if (st == null || !st.hasDiscover) return;
+    state = pickDiscoverCard(st, playerId, cardId);
+  }
+
+  /// 按索引选择（联机动作应用 / 自动选择用）
+  @override
+  void pickDiscoverAt(String playerId, int optionIndex) {
+    final st = state;
+    if (st == null || !st.hasDiscover) return;
+    if (optionIndex < 0 || optionIndex >= st.discoverOptions.length) return;
+    pickDiscover(playerId, st.discoverOptions[optionIndex].id);
+  }
+
+  /// AI / 对端兜底：随机选完所有待选
+  void autoPickDiscover() {
+    final st = state;
+    if (st == null || !st.hasDiscover) return;
+    state = autoPickDiscoverAll(st);
   }
 
   /// 随从攻击
@@ -378,6 +401,26 @@ class AIGameNotifier extends StateNotifier<GameState?> {
       final handIdx = st.getCurrentPlayer(playerId).hand.indexWhere((c) => c.id == card.id);
       if (handIdx < 0) return;
       _submit('play', {'hand': handIdx, 'target': _encodeTarget(st, playerId, targetId)});
+    }
+  }
+
+  /// 「发现」三选一（本地演化 + 联机提交索引）
+  void pickDiscover(String playerId, String cardId) {
+    final st = state;
+    if (st == null || !st.hasDiscover) return;
+    final idx = st.discoverOptions.indexWhere((c) => c.id == cardId);
+    if (idx < 0) return;
+    _gameStateNotifier.pickDiscover(playerId, cardId);
+    state = _gameStateNotifier.state;
+    if (_online) _submit('discover', {'i': idx});
+  }
+
+  /// AI / 对端兜底：随机选完所有待选
+  void autoPickDiscover() {
+    _gameStateNotifier.autoPickDiscover();
+    state = _gameStateNotifier.state;
+    if (_online && _gameStateNotifier.state?.hasDiscover == false) {
+      // 本地自动选择只用于对端动作，本端玩家不会走这里
     }
   }
 

@@ -1640,5 +1640,7 @@
   "home.delete_account_again_title": "再確認",
   "home.delete_account_again_desc": "削除後はこのアカウントにログインできなくなり、購入済みのジェムやカードも復元できません。",
   "home.delete_account_confirm_btn": "完全に削除",
-  "home.delete_account_success": "アカウントを削除しました"
+  "home.delete_account_success": "アカウントを削除しました",
+  "game.discover_title": "発見",
+  "game.discover_hint": "カードを1枚選んで手札に加える"
 }

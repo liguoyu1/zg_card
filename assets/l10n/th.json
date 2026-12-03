@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "ยืนยันอีกครั้ง",
   "home.delete_account_again_desc": "หลังจากลบแล้วคุณจะไม่สามารถเข้าสู่ระบบบัญชีนี้ได้อีก อัญมณีและการ์ดที่ซื้อแล้วจะถูกลบและไม่สามารถกู้คืนได้",
   "home.delete_account_confirm_btn": "ลบอย่างถาวร",
-  "home.delete_account_success": "ลบบัญชีแล้ว"
+  "home.delete_account_success": "ลบบัญชีแล้ว",
+  "game.discover_title": "ค้นพบ",
+  "game.discover_hint": "เลือกหนึ่งใบเพื่อเพิ่มในมือ"
 }

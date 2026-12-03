@@ -1712,5 +1712,7 @@
   "home.delete_account_again_title": "再次确认",
   "home.delete_account_again_desc": "删除后您将无法登录该账号，已购买的钻石与卡牌将一并清除且无法找回。",
   "home.delete_account_confirm_btn": "永久删除账号",
-  "home.delete_account_success": "账号已删除"
+  "home.delete_account_success": "账号已删除",
+  "game.discover_title": "发现",
+  "game.discover_hint": "选择一张加入手牌"
 }

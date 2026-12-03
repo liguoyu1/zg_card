@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "Confirmer à nouveau",
   "home.delete_account_again_desc": "Après la suppression, vous ne pourrez plus vous connecter à ce compte. Les gemmes et cartes achetées seront perdues sans possibilité de récupération.",
   "home.delete_account_confirm_btn": "Supprimer définitivement",
-  "home.delete_account_success": "Compte supprimé"
+  "home.delete_account_success": "Compte supprimé",
+  "game.discover_title": "Découverte",
+  "game.discover_hint": "Choisissez une carte à ajouter à votre main"
 }

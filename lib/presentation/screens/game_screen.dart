@@ -22,6 +22,7 @@ import '../../core/audio/audio_manager.dart';
 import '../providers/game_provider.dart';
 import '../widgets/widgets.dart';
 import '../widgets/impact_fx.dart';
+import '../widgets/discover_dialog.dart';
 import '../../domain/models/mission_context.dart';
 import '../../domain/models/roguelite_run.dart';
 import '../../l10n/locale_service.dart';
@@ -200,6 +201,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
   final Map<String, domain.Card> _dyingCards = {};
   /// AI 回合阶段文字
   String _aiPhaseText = LocaleService.I.t('game.opponent_turn');
+  /// 「发现」三选一处理中（防止重复弹窗）
+  bool _discoverHandling = false;
   /// 战场准备门控
   bool _battlePreparing = true;
   double _battlePrepProgress = 0;
@@ -652,6 +655,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   @override
   Widget build(BuildContext context) {
     final gameState = ref.watch(aiGameProvider);
+    _maybeHandleDiscover(gameState);
 
     if (gameState == null) {
       return Scaffold(
@@ -983,6 +987,46 @@ class _GameScreenState extends ConsumerState<GameScreen>
         SnackBar(content: Text('${LocaleService.I.t('game.reward_doubled')} +$_rewardGold ${LocaleService.I.t('common.gold')}')),
       );
     }
+  }
+
+  /// 「发现」待选处理：我方弹三选一，AI / 对端自动随机选
+  void _maybeHandleDiscover(GameState? gs) {
+    if (!mounted || gs == null || !gs.hasDiscover || gs.isEnded) return;
+    if (_discoverHandling) return;
+    _discoverHandling = true;
+    final mine = gs.discoverPlayerId == widget.playerId;
+    if (!mine) {
+      // AI 或联机对端：短暂停顿后自动选，避免卡住回合
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (!mounted) {
+          _discoverHandling = false;
+          return;
+        }
+        ref.read(aiGameProvider.notifier).autoPickDiscover();
+        _discoverHandling = false;
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final options = ref.read(aiGameProvider)?.discoverOptions ?? const <domain.Card>[];
+      if (options.isEmpty) {
+        _discoverHandling = false;
+        return;
+      }
+      final picked = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => DiscoverDialog(options: options),
+      );
+      if (!mounted) return;
+      _discoverHandling = false;
+      if (picked != null) {
+        ref.read(aiGameProvider.notifier).pickDiscover(widget.playerId, picked);
+        if (mounted) setState(() {});
+      }
+    });
   }
 
   Widget _buildGameContent(GameState gameState) {

@@ -7,5 +7,6 @@ export 'effects.dart';
 export 'elo_system.dart';
 export 'fusion_system.dart';
 export 'game_rules.dart';
+export 'spell_effects.dart';
 export 'hero_power.dart';
 export 'upgrade_system.dart';

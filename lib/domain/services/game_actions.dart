@@ -60,6 +60,9 @@ abstract class GameStateDriver {
   void useHeroPowerAt(String playerId, {ActionTarget? target});
   void startTurn(String playerId);
   void endTurn(String playerId);
+
+  /// 「发现」三选一：按候选索引选择
+  void pickDiscoverAt(String playerId, int optionIndex);
 }
 
 /// 应用一个动作到 [driver]。返回是否成功应用。
@@ -102,6 +105,14 @@ bool applyAction(GameStateDriver driver, String actorId, String type, Map<String
       return true;
     case 'end_turn':
       driver.endTurn(actorId);
+      return true;
+    case 'discover':
+      final i = data['i'] as int?;
+      if (i == null) return false;
+      final st0 = driver.state;
+      if (st0 == null || st0.discoverPlayerId != actorId) return false;
+      if (i < 0 || i >= st0.discoverOptions.length) return false;
+      driver.pickDiscoverAt(actorId, i);
       return true;
     default:
       return false;
@@ -163,6 +174,10 @@ class NotifierDriver implements GameStateDriver {
 
   @override
   void endTurn(String playerId) => notifier.endTurn(playerId);
+
+  @override
+  void pickDiscoverAt(String playerId, int optionIndex) =>
+      notifier.pickDiscoverAt(playerId, optionIndex);
 
   /// 把编码目标还原为本地 GameState 用的 targetId 字符串。
   String? _toTargetId(GameState st, String playerId, ActionTarget? target) {

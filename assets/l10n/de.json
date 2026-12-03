@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "Erneut bestätigen",
   "home.delete_account_again_desc": "Nach der Löschung kannst du dich nicht mehr bei diesem Konto anmelden. Gekaufte Edelsteine und Karten werden entfernt und können nicht wiederhergestellt werden.",
   "home.delete_account_confirm_btn": "Endgültig löschen",
-  "home.delete_account_success": "Konto gelöscht"
+  "home.delete_account_success": "Konto gelöscht",
+  "game.discover_title": "Entdecken",
+  "game.discover_hint": "Wähle eine Karte für deine Hand"
 }

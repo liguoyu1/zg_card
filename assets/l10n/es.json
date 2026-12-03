@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "Confirmar de nuevo",
   "home.delete_account_again_desc": "Tras la eliminación no podrás iniciar sesión en esta cuenta. Las gemas y cartas compradas se eliminarán y no se podrán recuperar.",
   "home.delete_account_confirm_btn": "Eliminar permanentemente",
-  "home.delete_account_success": "Cuenta eliminada"
+  "home.delete_account_success": "Cuenta eliminada",
+  "game.discover_title": "Descubrir",
+  "game.discover_hint": "Elige una carta para añadir a tu mano"
 }

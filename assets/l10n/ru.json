@@ -1638,5 +1638,7 @@
   "home.delete_account_again_title": "Подтвердите ещё раз",
   "home.delete_account_again_desc": "После удаления вы не сможете войти в этот аккаунт. Купленные кристаллы и карты будут удалены без возможности восстановления.",
   "home.delete_account_confirm_btn": "Удалить навсегда",
-  "home.delete_account_success": "Аккаунт удалён"
+  "home.delete_account_success": "Аккаунт удалён",
+  "game.discover_title": "Открытие",
+  "game.discover_hint": "Выберите карту, чтобы добавить в руку"
 }
