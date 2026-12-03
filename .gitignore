@@ -84,3 +84,6 @@ web/dl/
 *.apk
 /web/dl/
 /dump.rdb
+
+# 本地发布产物（scripts/package_release.sh 输出）
+dist/
