@@ -305,6 +305,48 @@
     })();
   </script>
 
+  <!-- 广告拦截 / 代理（VPN）检测：Adsterra 对匿名代理会返回拦截页，需提前感知 -->
+  <script>
+    (function () {
+      'use strict';
+      // 诱饵元素：广告拦截插件会把 .adsbox / .adsbygoogle 置零高度或 display:none
+      try {
+        var bait = document.createElement('div');
+        bait.className = 'adsbox ad-banner adsbygoogle';
+        bait.style.cssText =
+          'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;';
+        document.body.appendChild(bait);
+        var cs = getComputedStyle(bait);
+        window.__zgAdBlocked =
+          bait.offsetHeight === 0 || cs.display === 'none' || cs.visibility === 'hidden';
+        bait.remove();
+      } catch (e) {
+        window.__zgAdBlocked = false;
+      }
+
+      // 广告容器里出现「匿名代理 / 拦截」文案时，同样视为无有效广告
+      window.__zgAdLooksBlocked = function () {
+        try {
+          var c = document.getElementById('container-2cbc3e5f4588b232019879b4813fbe28');
+          if (!c) return false;
+          var t = (c.innerText || '').toLowerCase();
+          return (
+            t.indexOf('proxy') >= 0 ||
+            t.indexOf('blocked') >= 0 ||
+            t.indexOf('拦截') >= 0 ||
+            t.indexOf('代理') >= 0
+          );
+        } catch (e) {
+          return false;
+        }
+      };
+
+      window.__zgAdUnavailable = function () {
+        return window.__zgAdBlocked === true || window.__zgAdLooksBlocked() === true;
+      };
+    })();
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 
   <!-- Adsterra 全局钩子：供 Flutter (dart:js_interop) 调用 -->

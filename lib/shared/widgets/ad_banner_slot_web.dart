@@ -27,6 +27,17 @@ const String _adHeightKey = '__zgAdH';
 // 未填充前不占位（1px 保住 platform view 挂载），避免出现大块空黑框；填充后自适应撑开。
 const double _defaultHeight = 1;
 
+/// 广告被拦截 / 匿名代理（VPN）时 Adsterra 只会返回拦截页，直接折叠插槽。
+bool _adUnavailable() {
+  try {
+    final fn = globalContext['__zgAdUnavailable'] as JSFunction?;
+    if (fn == null) return false;
+    return (fn.callAsFunction(globalContext) as JSBoolean?)?.toDart ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
 bool _registered = false;
 
 void _ensureRegistered() {
@@ -144,6 +155,12 @@ class _AdBannerSlotState extends State<AdBannerSlot> {
     // 仅当本插槽可见且拥有广告时才轮询高度。
     if (visible && _ownsAd() && _timer == null) {
       _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        if (_adUnavailable()) {
+          _timer?.cancel();
+          _timer = null;
+          if (mounted && _height != 0) setState(() => _height = 0);
+          return;
+        }
         final v =
             globalContext.getProperty<JSNumber?>(_adHeightKey.toJS)?.toDartDouble;
         if (v != null && v > 0) {
@@ -171,7 +188,7 @@ class _AdBannerSlotState extends State<AdBannerSlot> {
     // 同一时刻只让一个插槽挂载真实广告 DOM：IndexedStack 同时挂载 4 个 Tab，
     // 每页都创建同一 Adsterra 容器 id 会互抢同 zone，导致只有首页能加载出广告。
     // 其余插槽渲染等尺寸占位，切换页面时下标最小的可见插槽获得广告 DOM。
-    if (!adSlotVisible(context) || !_ownsAd()) {
+    if (!adSlotVisible(context) || !_ownsAd() || _height == 0) {
       return const SizedBox(width: double.infinity, height: _defaultHeight);
     }
     return SizedBox(

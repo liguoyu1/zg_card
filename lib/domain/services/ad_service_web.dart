@@ -44,11 +44,27 @@ class AdsterraWebAdService implements AdService {
   @override
   void gameplayStop() {}
 
+  /// 广告被拦截 / 匿名代理（VPN）时，智能链接只会打开 Adsterra 的拦截页，
+  /// 玩家拿不到任何内容 —— 提前判定，不给假奖励也不弹无意义页面。
+  bool _adUnavailable() {
+    try {
+      final fn = globalContext['__zgAdUnavailable'] as JSFunction?;
+      if (fn == null) return false;
+      return (fn.callAsFunction(globalContext) as JSBoolean?)?.toDart ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<bool> showRewardedAd({required String placementId}) async {
     // 翻倍金币激励位：打开 Adsterra 智能链接（zone 30760816）。
     // 智能链接无标准「观看完成」回调，业界做法为「成功打开即视为已观看」，
     // 并施加最短展示时长保护，避免误触秒关。
+    if (_adUnavailable()) {
+      unawaited(AdEventService.report(placement: placementId, outcome: 'adblocked'));
+      return false;
+    }
     if (!_hasGlobal('__adOpenSmartLink')) {
       unawaited(AdEventService.report(placement: placementId, outcome: 'no_hook'));
       return false;
@@ -68,6 +84,10 @@ class AdsterraWebAdService implements AdService {
   @override
   Future<void> showInterstitialAd({required String placementId}) async {
     // 插屏位：仅在游戏内主动调用时受控打开 Smart Link，不劫持任何点击。
+    if (_adUnavailable()) {
+      unawaited(AdEventService.report(placement: placementId, outcome: 'adblocked'));
+      return;
+    }
     if (!_hasGlobal('__adTriggerInterstitial')) {
       unawaited(AdEventService.report(placement: placementId, outcome: 'no_hook'));
       return;
