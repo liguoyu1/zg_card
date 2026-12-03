@@ -21,6 +21,7 @@ import '../../domain/models/quest.dart';
 import '../../core/audio/audio_manager.dart';
 import '../providers/game_provider.dart';
 import '../widgets/widgets.dart';
+import '../widgets/impact_fx.dart';
 import '../../domain/models/mission_context.dart';
 import '../../domain/models/roguelite_run.dart';
 import '../../l10n/locale_service.dart';
@@ -32,6 +33,14 @@ import '../widgets/theme_widgets.dart';
 
 /// 游戏主界面 - 战国卡牌游戏对战屏幕
 enum _InteractionMode { none, attackTargeting, heroPowerTargeting, spellTargeting }
+
+/// 命中特效条目
+class _ImpactEntry {
+  _ImpactEntry(this.id, this.kind, this.rect);
+  final String id;
+  final ImpactKind kind;
+  final Rect rect;
+}
 
 /// 伤害数字条目
 class _DamageEntry {
@@ -71,7 +80,8 @@ class GameScreen extends ConsumerStatefulWidget {
   ConsumerState<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends ConsumerState<GameScreen> {
+class _GameScreenState extends ConsumerState<GameScreen>
+    with TickerProviderStateMixin {
   // 战国主题颜色常量
 
   // 状态
@@ -109,6 +119,21 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   /// 战场准备门控
   bool _battlePreparing = true;
   double _battlePrepProgress = 0;
+
+  /// 命中特效：按卡/英雄 id 取屏幕位置，需要 GlobalKey
+  final Map<String, GlobalKey> _fxKeys = {};
+  final List<_ImpactEntry> _impacts = [];
+  /// 受击屏幕震动
+  late final AnimationController _shakeCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  );
+  late final Animation<double> _shakeOffset = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 0.0, end: -7.0), weight: 1),
+    TweenSequenceItem(tween: Tween(begin: -7.0, end: 6.0), weight: 2),
+    TweenSequenceItem(tween: Tween(begin: 6.0, end: -3.0), weight: 2),
+    TweenSequenceItem(tween: Tween(begin: -3.0, end: 0.0), weight: 1),
+  ]).animate(CurvedAnimation(parent: _shakeCtrl, curve: Curves.easeOut));
 
   @override
   void initState() {
@@ -183,15 +208,72 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     });
   }
 
-  /// 显示伤害数字
+  /// 显示伤害数字（同时在该位置抛出命中特效）
   void _showDamage(String cardId, int value, DamageIndicatorState type) {
     if (!mounted) return;
+    _spawnImpact(
+      cardId,
+      switch (type) {
+        DamageIndicatorState.damage => ImpactKind.damage,
+        DamageIndicatorState.heal => ImpactKind.heal,
+        DamageIndicatorState.armor => ImpactKind.spell,
+      },
+    );
+    if (cardId.startsWith('hero_') && type == DamageIndicatorState.damage) {
+      _shake(value);
+    }
     setState(() => _damageEntries.add(_DamageEntry(cardId, value, type)));
     Future.delayed(const Duration(milliseconds: 800), () {
       if (mounted) {
         setState(() => _damageEntries.removeWhere((e) => e.cardId == cardId && e.value == value));
       }
     });
+  }
+
+  GlobalKey _fxKeyFor(String id) => _fxKeys.putIfAbsent(id, () => GlobalKey());
+
+  /// 同一目标 250ms 内只抛一次，避免「伤害数字 + 状态 diff」重复出特效
+  final Map<String, int> _lastImpactAt = {};
+
+  /// 在目标当前屏幕位置抛一次命中特效
+  void _spawnImpact(String targetId, ImpactKind kind) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _lastImpactAt[targetId] ?? 0;
+    if (now - last < 250) return;
+    _lastImpactAt[targetId] = now;
+    final ctx = _fxKeys[targetId]?.currentContext;
+    final ro = ctx?.findRenderObject();
+    if (ro is! RenderBox || !ro.hasSize) return;
+    final origin = ro.localToGlobal(Offset.zero);
+    final rect = Rect.fromLTWH(origin.dx, origin.dy, ro.size.width, ro.size.height);
+    final entry = _ImpactEntry('$targetId#${DateTime.now().microsecondsSinceEpoch}', kind, rect);
+    setState(() => _impacts.add(entry));
+    Future.delayed(const Duration(milliseconds: 420), () {
+      if (mounted) setState(() => _impacts.removeWhere((e) => e.id == entry.id));
+    });
+  }
+
+  /// 受击屏幕震动（伤害越大越明显）
+  void _shake(int damage) {
+    if (damage <= 0) return;
+    _shakeCtrl.forward(from: 0);
+  }
+
+  /// 命中特效覆盖层
+  List<Widget> _buildImpactOverlays() {
+    if (_impacts.isEmpty) return [];
+    return [
+      for (final e in _impacts)
+        Positioned(
+          left: e.rect.center.dx - 36,
+          top: e.rect.center.dy - 36,
+          child: ImpactFx(
+            kind: e.kind,
+            size: e.rect.width.clamp(56.0, 104.0),
+            slashAngle: e.kind == ImpactKind.damage ? -0.6 : 0.5,
+          ),
+        ),
+    ];
   }
 
   void _startTurnTimer() {
@@ -474,9 +556,17 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
     return Stack(
       children: [
-        _buildGameContent(gameState),
+        // 受击时整块棋盘横向震动，增强打击感
+        AnimatedBuilder(
+          animation: _shakeCtrl,
+          builder: (_, child) =>
+              Transform.translate(offset: Offset(_shakeOffset.value, 0), child: child),
+          child: _buildGameContent(gameState),
+        ),
         // 战场准备门控：素材加载完毕前显示进度条，遮住底层棋盘
         if (_battlePreparing) _buildBattlePrepOverlay(),
+        // 命中特效覆盖层（斩击 + 火星 + 扩散环）
+        ..._buildImpactOverlays(),
         // 伤害数字覆盖层
         ..._buildDamageOverlays(),
         // 施法浮动文字
@@ -786,7 +876,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                 child: Column(
                   children: [
                     // 对手区域（固定）
-                    _buildHeroPanel(opponent, isOpponent: true, compact: isShort),
+                    KeyedSubtree(key: _fxKeyFor('hero_${opponent.id}'), child: _buildHeroPanel(opponent, isOpponent: true, compact: isShort)),
                     _buildHandArea(opponent, adjHW, gameState, isShort: isShort, isEnemy: true, handHeight: cardHeight),
                     // 对战区：对手战场 + 分隔线 + 玩家战场（均分）
                     Expanded(
@@ -806,7 +896,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                     ),
                     // 下方固定：玩家手牌 + 英雄面板 + 操作栏
                     _buildHandArea(player, adjHW, gameState, isShort: isShort, handHeight: cardHeight),
-                    _buildHeroPanel(player, compact: isShort),
+                    KeyedSubtree(key: _fxKeyFor('hero_${player.id}'), child: _buildHeroPanel(player, compact: isShort)),
                     _buildBottomControls(),
                   ],
                 ),
@@ -1045,6 +1135,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                       return Transform.translate(
                         offset: Offset(overlapOffset, 0),
                         child: Container(
+                          key: _fxKeyFor(card.id),
                           width: needsOverlap && index > 0 ? visibleW : boardCardWidth,
                           height: boardCardHeight,
                           child: BoardCard(
@@ -1913,6 +2004,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   void dispose() {
     // 中途退出对局（返回菜单等）：上报 gameplayStop。
     if (_adGameplayActive) getAdService().gameplayStop();
+    _shakeCtrl.dispose();
     super.dispose();
   }
 }
