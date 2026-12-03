@@ -34,6 +34,79 @@ import '../widgets/theme_widgets.dart';
 /// 游戏主界面 - 战国卡牌游戏对战屏幕
 enum _InteractionMode { none, attackTargeting, heroPowerTargeting, spellTargeting }
 
+/// 属性增益飘字：上浮 + 放大 + 淡出
+class _StatBuffFx extends StatefulWidget {
+  const _StatBuffFx({required this.text, this.positive = true});
+  final String text;
+  final bool positive;
+
+  @override
+  State<_StatBuffFx> createState() => _StatBuffFxState();
+}
+
+class _StatBuffFxState extends State<_StatBuffFx>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1000),
+  )..forward();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.positive
+        ? const Color(0xFF5BE08A)
+        : const Color(0xFFFF5A3C);
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) {
+          final t = Curves.easeOutCubic.transform(_c.value);
+          final fade = t < 0.75 ? 1.0 : (1 - (t - 0.75) / 0.25);
+          return Transform.translate(
+            offset: Offset(0, -26 * t),
+            child: Transform.scale(
+              scale: 0.7 + 0.5 * Curves.easeOutBack.transform(t.clamp(0.0, 0.6)),
+              child: Opacity(
+                opacity: fade.clamp(0.0, 1.0),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withAlpha(150),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: color, width: 1.6),
+                    boxShadow: [
+                      BoxShadow(color: color.withAlpha(140), blurRadius: 12),
+                    ],
+                  ),
+                  child: Text(
+                    widget.text,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 20,
+                      height: 1.1,
+                      fontWeight: FontWeight.w900,
+                      shadows: const [
+                        Shadow(color: Colors.black, blurRadius: 4),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// 命中特效条目
 class _ImpactEntry {
   _ImpactEntry(this.id, this.kind, this.rect);
@@ -47,7 +120,18 @@ class _DamageEntry {
   final String cardId;
   final int value;
   final DamageIndicatorState type;
-  _DamageEntry(this.cardId, this.value, this.type);
+  /// 触发时目标在屏幕上的位置（null 时回落屏幕中央）
+  final Rect? rect;
+  _DamageEntry(this.cardId, this.value, this.type, [this.rect]);
+}
+
+/// 属性增益/减益飘字（+2/+2、获得嘲讽…）
+class _BuffEntry {
+  _BuffEntry(this.id, this.text, this.rect, {this.positive = true});
+  final String id;
+  final String text;
+  final Rect rect;
+  final bool positive;
 }
 
 class GameScreen extends ConsumerStatefulWidget {
@@ -123,6 +207,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   /// 命中特效：按卡/英雄 id 取屏幕位置，需要 GlobalKey
   final Map<String, GlobalKey> _fxKeys = {};
   final List<_ImpactEntry> _impacts = [];
+  final List<_BuffEntry> _buffs = [];
   /// 受击屏幕震动
   late final AnimationController _shakeCtrl = AnimationController(
     vsync: this,
@@ -222,7 +307,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (cardId.startsWith('hero_') && type == DamageIndicatorState.damage) {
       _shake(value);
     }
-    setState(() => _damageEntries.add(_DamageEntry(cardId, value, type)));
+    setState(() => _damageEntries.add(
+          _DamageEntry(cardId, value, type, _rectOf(cardId)),
+        ));
     Future.delayed(const Duration(milliseconds: 800), () {
       if (mounted) {
         setState(() => _damageEntries.removeWhere((e) => e.cardId == cardId && e.value == value));
@@ -231,6 +318,25 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   GlobalKey _fxKeyFor(String id) => _fxKeys.putIfAbsent(id, () => GlobalKey());
+
+  /// 目标当前的屏幕矩形（找不到时返回 null）
+  Rect? _rectOf(String id) {
+    final ro = _fxKeys[id]?.currentContext?.findRenderObject();
+    if (ro is! RenderBox || !ro.hasSize) return null;
+    final o = ro.localToGlobal(Offset.zero);
+    return Rect.fromLTWH(o.dx, o.dy, ro.size.width, ro.size.height);
+  }
+
+  /// 属性变化飘字（增益绿色 / 减益红色）
+  void _showStatBuff(String cardId, String text, {bool positive = true}) {
+    final rect = _rectOf(cardId);
+    if (rect == null || !mounted) return;
+    final e = _BuffEntry('$cardId#${DateTime.now().microsecondsSinceEpoch}', text, rect, positive: positive);
+    setState(() => _buffs.add(e));
+    Future.delayed(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _buffs.removeWhere((x) => x.id == e.id));
+    });
+  }
 
   /// 同一目标 250ms 内只抛一次，避免「伤害数字 + 状态 diff」重复出特效
   final Map<String, int> _lastImpactAt = {};
@@ -269,7 +375,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           top: e.rect.center.dy - 36,
           child: ImpactFx(
             kind: e.kind,
-            size: e.rect.width.clamp(56.0, 104.0),
+            size: e.rect.width.clamp(120.0, 190.0),
             slashAngle: e.kind == ImpactKind.damage ? -0.6 : 0.5,
           ),
         ),
@@ -363,11 +469,32 @@ class _GameScreenState extends ConsumerState<GameScreen>
       final prevCard = prevMap[e.key];
       if (prevCard == null) {
         _flashCard(e.key); // 新召唤的随从
-      } else if (prevCard.health != e.value.health) {
-        _showDamage(e.key, (e.value.health - prevCard.health).abs(),
-            prevCard.health > e.value.health
-                ? DamageIndicatorState.damage
-                : DamageIndicatorState.heal);
+      } else {
+        if (prevCard.health != e.value.health) {
+          _showDamage(e.key, (e.value.health - prevCard.health).abs(),
+              prevCard.health > e.value.health
+                  ? DamageIndicatorState.damage
+                  : DamageIndicatorState.heal);
+        }
+        // 增益反馈：攻/血提升或新增关键词都要有可见反馈，否则「+2/+2」像是没生效
+        final dAtk = e.value.attack - prevCard.attack;
+        final dHp = e.value.health - prevCard.health;
+        if (dAtk > 0 || dHp > 0) {
+          _showStatBuff(
+            e.key,
+            '+${dAtk > 0 ? dAtk : 0}/+${dHp > 0 ? dHp : 0}',
+          );
+        }
+        final added = e.value.keywords
+            .where((k) => !prevCard.keywords.contains(k))
+            .toList();
+        if (added.isNotEmpty) {
+          _showStatBuff(
+            e.key,
+            LocaleService.I.t('basic_card.keyword_${added.first.name}',
+                fallback: added.first.name.toUpperCase()),
+          );
+        }
       }
     }
     for (final c in prevP.board) {
@@ -569,6 +696,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ..._buildImpactOverlays(),
         // 伤害数字覆盖层
         ..._buildDamageOverlays(),
+        // 属性增益飘字
+        ..._buildBuffOverlays(),
         // 施法浮动文字
         ..._buildFloatingTextOverlays(),
         // 暂停遮罩
@@ -594,20 +723,44 @@ class _GameScreenState extends ConsumerState<GameScreen>
     );
   }
 
-  /// 构建伤害数字 Overlay
+  /// 构建伤害数字 Overlay —— 贴在受击目标身上，而不是屏幕中央
   List<Widget> _buildDamageOverlays() {
     if (_damageEntries.isEmpty) return [];
-    // 基于屏幕中央偏上的固定位置显示
+    final screen = MediaQuery.of(context).size;
     return [
       for (final entry in _damageEntries)
+        () {
+          final r = entry.rect;
+          final cx = r?.center.dx ?? screen.width / 2;
+          final top = r == null ? screen.height / 2 - 60 : r.top - 18;
+          return Positioned(
+            left: (cx - 60).clamp(4.0, screen.width - 124),
+            top: top.clamp(60.0, screen.height - 180),
+            child: SizedBox(
+              width: 120,
+              child: Center(
+                child: DamageIndicator(
+                  value: entry.value,
+                  state: entry.type,
+                  startPosition: Offset.zero,
+                ),
+              ),
+            ),
+          );
+        }(),
+    ];
+  }
+
+  /// 属性增益飘字覆盖层
+  List<Widget> _buildBuffOverlays() {
+    if (_buffs.isEmpty) return [];
+    final screen = MediaQuery.of(context).size;
+    return [
+      for (final b in _buffs)
         Positioned(
-          left: MediaQuery.of(context).size.width / 2 - 40,
-          top: MediaQuery.of(context).size.height / 2 - 60,
-          child: DamageIndicator(
-            value: entry.value,
-            state: entry.type,
-            startPosition: Offset.zero,
-          ),
+          left: (b.rect.center.dx - 70).clamp(4.0, screen.width - 144),
+          top: (b.rect.top - 6).clamp(60.0, screen.height - 200),
+          child: _StatBuffFx(text: b.text, positive: b.positive),
         ),
     ];
   }

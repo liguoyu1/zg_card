@@ -29,7 +29,7 @@ class _ImpactFxState extends State<ImpactFx>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 380),
+    duration: const Duration(milliseconds: 520),
   )..forward();
 
   @override
@@ -80,7 +80,7 @@ class _ImpactPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
-    final maxR = size.width * 0.42;
+    final maxR = size.width * 0.5;
     final fade = (1 - t).clamp(0.0, 1.0);
 
     // 1. 中心白闪（前 35% 时间内快速衰减）
@@ -88,10 +88,10 @@ class _ImpactPainter extends CustomPainter {
     if (flash > 0) {
       canvas.drawCircle(
         c,
-        size.width * 0.18 * (0.6 + 0.4 * flash),
+        size.width * 0.26 * (0.6 + 0.4 * flash),
         Paint()
-          ..color = Colors.white.withAlpha((210 * flash).round())
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+          ..color = Colors.white.withAlpha((235 * flash).round())
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.width * 0.1),
       );
     }
 
@@ -101,7 +101,7 @@ class _ImpactPainter extends CustomPainter {
       maxR * (0.25 + 0.75 * t),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3 * fade
+        ..strokeWidth = 6 * fade
         ..color = color.withAlpha((200 * fade).round()),
     );
 
@@ -115,7 +115,7 @@ class _ImpactPainter extends CustomPainter {
         c + half,
         Paint()
           ..strokeCap = StrokeCap.round
-          ..strokeWidth = 4.5 * (1 - streak) + 1
+          ..strokeWidth = 8 * (1 - streak) + 1.5
           ..shader = LinearGradient(colors: [
             color.withAlpha(0),
             Colors.white.withAlpha((235 * (1 - streak)).round()),
@@ -127,7 +127,7 @@ class _ImpactPainter extends CustomPainter {
     // 4. 火星溅射：8 条沿圆外扩的短线
     final sparkPaint = Paint()
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = 2 * fade
+      ..strokeWidth = 3.5 * fade
       ..color = color.withAlpha((180 * fade).round());
     for (var i = 0; i < 8; i++) {
       final a = slashAngle + i * math.pi / 4;

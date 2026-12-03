@@ -58,9 +58,9 @@ class _DamageIndicatorState extends State<DamageIndicator>
 
     // 缩放动画：先放大后缩小
     _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0.5, end: 1.2), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: 1.2, end: 0.8), weight: 3),
-      TweenSequenceItem(tween: Tween(begin: 0.8, end: 0.6), weight: 5),
+      TweenSequenceItem(tween: Tween(begin: 0.4, end: 1.35), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 1.35, end: 1.0), weight: 3),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.85), weight: 5),
     ]).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
 
     _controller.addStatusListener((status) {
@@ -123,15 +123,21 @@ class _DamageIndicatorState extends State<DamageIndicator>
             child: Opacity(
               opacity: _opacityAnimation.value,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                 decoration: BoxDecoration(
-                  color: _getColor().withAlpha(230),
-                  borderRadius: BorderRadius.circular(8),
+                  color: _getColor().withAlpha(240),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withAlpha(220), width: 2),
                   boxShadow: [
                     BoxShadow(
-                      color: _getColor().withAlpha(128),
-                      blurRadius: 4,
-                      spreadRadius: 1,
+                      color: _getColor().withAlpha(180),
+                      blurRadius: 18,
+                      spreadRadius: 4,
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withAlpha(140),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
                     ),
                   ],
                 ),
@@ -141,20 +147,22 @@ class _DamageIndicatorState extends State<DamageIndicator>
                     Icon(
                       _getIcon(),
                       color: Colors.white,
-                      size: 16,
+                      size: 26,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 6),
                     Text(
                       '${_getPrefix()}${widget.value.abs()}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 30,
+                        height: 1.05,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1,
                         shadows: [
                           Shadow(
-                            color: Colors.black54,
-                            blurRadius: 2,
-                            offset: Offset(1, 1),
+                            color: Colors.black87,
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
                           ),
                         ],
                       ),
