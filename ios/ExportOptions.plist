@@ -6,6 +6,9 @@
     <string>app-store-connect</string>
     <key>teamID</key>
     <string>V4PPRC9SN4</string>
+    <!-- 关闭 Xcode 导出时的自动构建号递增，保证 IPA 的 CFBundleVersion == pubspec 构建号 -->
+    <key>manageAppVersionAndBuildNumber</key>
+    <false/>
     <key>uploadSymbols</key>
     <true/>
     <key>compileBitcode</key>

@@ -11,6 +11,17 @@
 	<!-- AdMob 应用 ID（iOS / 战国烽火）—— 必须与 AdMob 后台一致 -->
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-8497428839827677~6670277053</string>
+	<!-- 广告跟踪授权（ATT）：缺少该键时 IDFA 恒为 0，个性化广告与归因失效 -->
+	<key>NSUserTrackingUsageDescription</key>
+	<string>用于向你展示更相关的广告，并可减少重复广告的打扰。Used to show you more relevant ads and fewer repetitive ones.</string>
+	<!-- SKAdNetwork（AdMob 官方要求的最小集合；接入聚合平台时按需追加） -->
+	<key>SKAdNetworkItems</key>
+	<array>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>cstr6suwn9.skadnetwork</string>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>战国卡牌</string>
 	<key>CFBundleExecutable</key>
