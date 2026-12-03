@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'card_data_provider.dart';
 import 'effects.dart';
 import 'spell_effects.dart';
 
@@ -111,6 +112,12 @@ class EffectExecutor {
     // 实际游戏中需要维护更复杂的状态
     return state;
   }
+
+  /// 「发现」类战吼的牌池（无独立选牌 UI，随机进手牌）
+  static final List<Card> _spellPool = CardDataProvider.getAllCards()
+      .where((c) => c.type == CardType.spell)
+      .toList();
+  static final List<Card> _allPool = CardDataProvider.getAllCards();
 
   /// 根据卡牌ID获取战吼效果
   CardEffect? _getBattlecryEffect(String cardId) => _battlecryEffects[baseCardId(cardId)];
@@ -242,18 +249,19 @@ class EffectExecutor {
     'R009': const DrawBuffIfMinionEffect(3, 2, 2), // 孟子
     'R010': const BuffAllEffect(atk: 1), // 荀子
     // —— 道家 ——
-    'D003': const NoEffect(), // 观星者：发现法术（未实现）
+    'D003': DiscoverEffect(_spellPool), // 观星者：发现一张法术牌
     'D004': const AdjustRandomEnemyEffect(-2, 0), // 符师：敌攻-2
     'D007': const DamageRandomEnemyMinionEffect(2), // 方士：随机2点伤害
     'D008': const HandCostReductionEffect(-3, spellsOnly: true), // 老子
-    'D009': const NoEffect(), // 庄子：友方无法成为法术目标（未实现）
+    'D009': const ProtectRoleEffect(), // 庄子：友方随从获得圣盾（近似「无法被指定」）
     'D010': const BuffStrongestEffect(// 列子：友方风怒+圣盾
         addKeywords: [Keyword.windfury, Keyword.divineShield]),
     'D011': const SilenceRandomEnemyEffect(), // 关尹子：沉默敌方
     // —— 墨家 ——
+    'M001': const DamageRandomEnemyMinionEffect(1), // 机关弩手：造成1点伤害
     'M003': const BuffStrongestEffect(atk: 1, def: 1), // 弟子
     'M005': const GainArmorEffect(2), // 守城工兵：获得2点护甲
-    'M007': const NoEffect(), // 工匠大师：发现机械（未实现）
+    'M007': DiscoverEffect(_allPool), // 工匠大师：发现一张随从牌
     'M008': const SummonCopiesEffect(_jiguanJingwei, 2), // 墨子：召唤两个3/3
     'M009': const BuffWeaponEffect(2), // 公输班：武器+2攻
     'M010': const BuffStrongestEffect(// 禽滑厘：友方圣盾
@@ -261,20 +269,22 @@ class EffectExecutor {
     'M011': const DrawCardsEffect(2), // 田鸠：抽两张机械牌（近似）
     // —— 阴阳家 ——
     'Y001': const HealEffect(2), // 五行学徒：恢复2点生命
-    'Y002': const NoEffect(), // 占卜师：发现法术（未实现）
+    'Y002': DiscoverEffect(_spellPool), // 占卜师：发现一张法术牌
     'Y004': const AdjustRandomEnemyEffect(-2, 0), // 祭司：敌攻-2
     'Y005': const DrawOneDeckEffect(), // 星象师：抽一张牌（法术减费未实现）
     'Y006': const BuffStrongestEffect(atk: 1, def: 1), // 风水师
     'Y007': const RandomFiveElementEffect(1), // 方术士：随机五行效果
     'Y008': const RandomFiveElementEffect(1), // 邹衍：对所有敌人随机五行（近似）
-    'Y009': const NoEffect(), // 甘德：发现三张法术（未实现）
+    'Y009': ComboEffect([
+      DiscoverEffect(_spellPool), DiscoverEffect(_spellPool), DiscoverEffect(_spellPool),
+    ]), // 甘德：发现三张法术牌
     'Y010': const SpellPowerEffect(1), // 石申：友方法术强度+1
     'Y011': const SilenceRandomEnemyEffect(), // 南公：沉默敌方
     // —— 纵横家 ——
     'Z001': const DrawOneDeckEffect(), // 说客学徒：抽一张牌
     'Z002': const AdjustRandomEnemyEffect(-1, -1), // 说客：敌-1/-1
     'Z004': const DrawOneDeckEffect(), // 使者：抽一张牌（重复抽牌未实现）
-    'Z005': const NoEffect(), // 谋士：发现（未实现）
+    'Z005': DiscoverEffect(_allPool), // 谋士：发现一张卡牌
     'Z006': const DrawOneDeckEffect(), // 外交官：抽一张牌
     'Z008': const BuffAllEffect(atk: -1, def: -1), // 苏秦
     'Z009': const DrawCardsEffect(2), // 张仪：抽两张牌

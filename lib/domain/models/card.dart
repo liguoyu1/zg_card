@@ -105,7 +105,7 @@ class Card extends Equatable {
   }
 
   @override
-  List<Object?> get props => [id, name, type, cost, attack, health, maxHealth, description, keywords, owner, rarity, imageAsset, hasAttackedThisTurn, hasUsedFirstWindfuryAttack];
+  List<Object?> get props => [id, name, type, cost, attack, health, maxHealth, description, keywords, owner, rarity, imageAsset, hasAttackedThisTurn, hasUsedFirstWindfuryAttack, isDormant];
   
   Card copyWith({
     String? id,

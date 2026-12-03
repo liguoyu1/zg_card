@@ -94,8 +94,8 @@ class SpellSystem {
     'B015': const BuffMinionEffect(atk: 4, def: 4),
     'B016': const SummonCopiesEffect(_t1, 2),
     'B017': const BetrayEffect(),
-    'B018': const AoeDamageEffect(2),
-    'B019': const BuffStrongestEffect(def: 4, addKeywords: [Keyword.divineShield]),
+    'B018': const AoeDamageEffect(4),
+    'B019': const ProtectRoleEffect(),
     'B020': const DestroyHighestAttackEffect(),
     // 法家
     'F013': const SwapStatsEffect(),
@@ -107,7 +107,7 @@ class SpellSystem {
       BuffMinionEffect(atk: 2, def: 1),
       DrawOneDeckEffect(),
     ]),
-    'F019': DestroyAllEffect(condition: _oddCost),
+    'F019': DestroyAllEffect(condition: _evenCost),
     'F020': const SetAllStatsEffect(3, 3),
     // 儒家
     'R013': const HealAllFriendlyEffect(6),
@@ -116,35 +116,44 @@ class SpellSystem {
     'R016': const SummonCopiesEffect(_t3, 3),
     'R017': const SetTargetAttackEffect(1),
     'R018': const DrawBuffIfMinionEffect(3, 2, 2),
-    'R019': const DrawOneDeckEffect(),
-    'R020': const BuffStrongestEffect(atk: 3, def: 3),
+    'R019': DiscoverEffect(_allPool),
+    'R020': const BuffMinionEffect(addKeywords: [Keyword.divineShield, Keyword.taunt]),
     // 道家
-    'D013': const HealTargetEffect(4),
-    'D014': const BuffAllEffect(atk: 2, def: 2),
+    'D013': const BuffMinionEffect(atk: 2, def: 2, addKeywords: [Keyword.taunt]),
+    'D014': const FreezeAllEffect(side: EffSide.all),
     'D015': const HealAllFriendlyEffect(8),
-    'D016': const HeroImmuneEffect(2),
-    'D017': const FreezeAllEffect(),
-    'D018': const BuffMinionEffect(atk: 2, def: 2, addKeywords: [Keyword.divineShield]),
-    'D019': const BuffMinionEffect(atk: 5, def: 5),
-    'D020': const SwapStatsEffect(),
+    'D016': const BuffAllEffect(atk: -2, side: EffSide.enemy),
+    'D017': const SetAllStatsEffect(4, 4),
+    'D018': const BuffMinionEffect(addKeywords: [Keyword.charge, Keyword.windfury, Keyword.divineShield]),
+    'D019': const BuffMinionEffect(atk: 1, def: 2),
+    'D020': const DestroyIfAttackAtMostEffect(3),
     // 墨家
-    'M013': const HealTargetEffect(5),
-    'M014': const BuffMinionEffect(atk: 3, def: 3, addKeywords: [Keyword.taunt]),
-    'M015': const ProtectRoleEffect(),
-    'M016': const BuffAllEffect(atk: 2, def: 2),
-    'M017': const FreezeAllEffect(),
-    'M018': const BuffAllEffect(atk: 1, def: 1, addKeywords: [Keyword.divineShield]),
-    'M019': const DamageRandomEnemyMinionEffect(4),
-    'M020': const HealAllFriendlyEffect(4),
+    'M013': const FreezeAllEffect(side: EffSide.all),
+    'M014': const BuffMinionEffect(def: 5),
+    'M015': const SummonCopiesEffect(_t3, 2),
+    'M016': const ProtectRoleEffect(),
+    'M017': const ComboEffect([
+      DrawOneDeckEffect(), DrawOneDeckEffect(), DrawOneDeckEffect(),
+    ]),
+    'M018': const BuffAllEffect(atk: 2, def: 2),
+    'M019': const RandomDestroyEffect(),
+    'M020': const SilenceAllEffect(),
     // 阴阳家
     'Y013': const BuffMinionEffect(atk: 2, def: 2),
-    'Y014': const DestroyAllEffect(side: EffSide.all),
+    'Y014': const ComboEffect([
+      HealAllFriendlyEffect(4), AoeDamageEffect(4),
+    ]),
     'Y015': const RandomFiveElementEffect(3),
     'Y016': DiscoverEffect(_spellPool),
-    'Y017': const SwapStatsEffect(),
-    'Y018': const BuffStrongestEffect(atk: 1, def: 1, side: EffSide.enemy),
-    'Y019': const DamageMinionEffect(4),
-    'Y020': const BuffMinionEffect(atk: 2, def: 2, addKeywords: [Keyword.poisonous]),
+    'Y017': const SummonCopiesEffect(_t1, 3),
+    'Y018': const ComboEffect([
+      BuffAllEffect(atk: 4, def: 4),
+      BuffAllEffect(atk: -4, def: -4, side: EffSide.enemy),
+    ]),
+    'Y019': const DamageDrawEffect(3),
+    'Y020': const ComboEffect([
+      BuffMinionEffect(atk: 1, def: 1), DrawOneDeckEffect(),
+    ]),
     // 纵横家
     'Z013': const ComboEffect([DrawOneDeckEffect(), GainManaCrystalEffect()]),
     'Z014': const BuffAllEffect(atk: -1, def: -1, side: EffSide.enemy),
@@ -171,11 +180,11 @@ class SpellSystem {
 
   /// 无需选目标的法术（含随机目标与自动选最强）
   static const Set<String> _autoTargetIds = {
-    'B014', 'B016', 'B018', 'B019', 'B020',
+    'B014', 'B016', 'B018', 'B020',
     'F014', 'F016', 'F019', 'F020',
     'R013', 'R014', 'R015', 'R016', 'R018', 'R019', 'R020',
     'D014', 'D015', 'D016', 'D017',
-    'M016', 'M017', 'M018', 'M019', 'M020',
+    'M013', 'M017', 'M018', 'M019', 'M020',
     'Y014', 'Y015', 'Y016', 'Y017', 'Y018',
     'Z013', 'Z014', 'Z015', 'Z016', 'Z017', 'Z019',
     'N029', 'N030', 'N031', 'N032', 'N034', 'N035', 'N036', 'N037',
@@ -188,19 +197,19 @@ class SpellSystem {
       targetKind: SpellTargetKind.friendlyMinion,
       condition: _damagedMinionExists,
     ),
+    'B019': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
     'B017': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
     'F013': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
     'F015': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
     'F017': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
     'F018': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
     'R017': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
-    'D013': const SpellRule(targetKind: SpellTargetKind.friendlyRole),
+    'D009': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
+    'D013': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
     'D018': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
     'D019': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
     'D020': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
-    'M013': const SpellRule(targetKind: SpellTargetKind.friendlyRole),
     'M014': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
-    'M015': const SpellRule(targetKind: SpellTargetKind.friendlyRole),
     'Y013': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
     'Y019': const SpellRule(targetKind: SpellTargetKind.enemyMinion),
     'Y020': const SpellRule(targetKind: SpellTargetKind.friendlyMinion),
@@ -247,6 +256,7 @@ class SpellSystem {
   };
 
   static bool _oddCost(Card c) => c.cost.isOdd;
+  static bool _evenCost(Card c) => c.cost.isEven;
 
   static CardEffect? effectFor(String id) => _spellEffects[EffectExecutor.baseCardId(id)];
 

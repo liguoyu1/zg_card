@@ -504,6 +504,27 @@ class DestroyHighestAttackEffect implements CardEffect {
   }
 }
 
+/// 消灭攻击力不高于阈值的单个随从（庖丁解牛）
+class DestroyIfAttackAtMostEffect implements CardEffect {
+  const DestroyIfAttackAtMostEffect(this.maxAttack);
+  final int maxAttack;
+  @override
+  String get name => '消灭攻击力≤$maxAttack的随从';
+  @override
+  GameState execute(GameState state, String playerId, String? targetId) {
+    if (targetId == null) return state;
+    for (final side in const [EffSide.self, EffSide.enemy]) {
+      final owner = _playerFor(state, playerId, side);
+      final idx = owner.board.indexWhere((c) => c.id == targetId);
+      if (idx < 0) continue;
+      if (owner.board[idx].attack > maxAttack) return state;
+      final board = List<Card>.from(owner.board)..removeAt(idx);
+      return state.updatePlayer(owner.copyWith(board: board));
+    }
+    return state;
+  }
+}
+
 /// 随机消灭一个随从
 class RandomDestroyEffect implements CardEffect {
   const RandomDestroyEffect({this.side = EffSide.enemy, this.condition});
