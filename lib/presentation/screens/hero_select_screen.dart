@@ -32,6 +32,8 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
   String _selectedClass = 'all';
   Set<String> _unlockedHeroes = {};
   bool _loading = true;
+  /// 历史对局数：0 表示第一局，跳过难度选择，直接简单难度开局
+  int _totalMatches = 0;
   final _rng = Random();
 
   @override
@@ -80,7 +82,13 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
       } else {
         heroId = gpd.unlockedHeroes.first;
       }
-      if (mounted) setState(() { _unlockedHeroes = {heroId}; _loading = false; });
+      if (mounted) {
+        setState(() {
+          _unlockedHeroes = {heroId};
+          _totalMatches = gpd!.totalMatches;
+          _loading = false;
+        });
+      }
       return;
     }
     final pd = await SaveManager.loadPlayerData();
@@ -92,7 +100,13 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
       ids = {pool[_rng.nextInt(pool.length)]};
       await SaveManager.savePlayerData(pd.copyWith(unlockedHeroes: ids.toList(), firstRun: false));
     }
-    if (mounted) setState(() { _unlockedHeroes = ids; _loading = false; });
+    if (mounted) {
+      setState(() {
+        _unlockedHeroes = ids;
+        _totalMatches = pd.totalMatches;
+        _loading = false;
+      });
+    }
   }
 
   String _schoolName(domain.CardOwner o) => switch (o) {
@@ -110,9 +124,14 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
     }
 
     final allHeroes = provider.HeroDataProvider.getAllHeroes();
-    final filteredHeroes = _selectedClass == 'all'
+    final byClass = _selectedClass == 'all'
         ? allHeroes
         : allHeroes.where((hero) => hero.className == _selectedClass).toList();
+    // 可玩英雄置顶：新用户只有 1 名英雄，混在 21 名锁定英雄里根本找不到
+    final filteredHeroes = [
+      ...byClass.where((h) => _unlockedHeroes.contains(h.id)),
+      ...byClass.where((h) => !_unlockedHeroes.contains(h.id)),
+    ];
 
     return Scaffold(
       backgroundColor: AppTheme.bgDark,
@@ -144,6 +163,9 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
                     }
                     if (widget.isPkMode) {
                       context.push('/battle/online-match', extra: hero);
+                    } else if (_totalMatches == 0) {
+                      // 第一局不给难度选项：直接简单难度开局（少一次决策，先进牌桌）
+                      _startGame(context, hero, AIDifficulty.simple);
                     } else {
                       _showDifficultyDialog(context, hero);
                     }

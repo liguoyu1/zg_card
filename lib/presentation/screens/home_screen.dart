@@ -199,11 +199,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     padding: const EdgeInsets.only(top: 16, bottom: 24),
                     child: Column(
                       children: [
-                        if (ref.watch(authProvider)?.email == null)
-                          _buildGuestHint(),
-                        if (ref.watch(authProvider)?.email != null)
-                          _buildCheckinBar(),
-                        // 主行动：开始对战（大横幅）
+                        // 主行动优先：新用户首屏第一眼看到「开始对战」
                         WStaggerIn(index: 0, child: _buildHeroBanner()),
                         const SizedBox(height: 12),
                         // 次行动：PK / 冒险（双列）
@@ -228,7 +224,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ]),
                           ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
+                        // 账号相关提示：主 CTA 之后，避免遮挡第一眼
+                        if (ref.watch(authProvider)?.email == null)
+                          _buildGuestHint(),
+                        if (ref.watch(authProvider)?.email != null)
+                          _buildCheckinBar(),
+                        const SizedBox(height: 4),
                         // 次级功能入口：任务 / 成就 / 排行榜 / 训练（4 宫格）
                         WStaggerIn(
                           index: 2,
