@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Download Warring States Card — Free Card Game</title>
-<meta name="description" content="Download Warring States: Card Battles. Free strategy card battler. Play in your browser, or get the Android app. 7 schools, 196 cards, 21 legendary heroes.">
+<meta name="description" content="Download Warring States: Card Battles. Free strategy card battler. Play in your browser, or get the app on Google Play and the App Store. 7 schools, 196 cards, 21 legendary heroes.">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Warring States: Card Battles">
 <meta property="og:title" content="Download Warring States Card — Free Card Game">
-<meta property="og:description" content="Free strategy card battler. Play in your browser or get the Android app.">
+<meta property="og:description" content="Free strategy card battler. Play in your browser or get the app on Google Play and the App Store.">
 <meta property="og:url" content="https://wscard.games/download">
 <meta property="og:image" content="https://wscard.games/screens/cover.webp">
 <link rel="canonical" href="https://wscard.games/download">
@@ -59,7 +59,7 @@
   .sect-title{font-family:var(--disp);font-weight:700;font-size:clamp(24px,3vw,34px);letter-spacing:-.01em;line-height:1.1}
 
   /* Download cards */
-  .cards{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:44px}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:44px}
   .d-card{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:36px 34px;display:flex;flex-direction:column;transition:border-color .2s var(--ease),transform .2s var(--ease)}
   .d-card:hover{border-color:var(--text-dim);transform:translateY(-4px)}
   .d-card.feature{border-color:var(--accent);background:linear-gradient(180deg,rgba(212,160,23,.10),var(--surface))}
@@ -129,10 +129,12 @@
   "name": "Warring States: Card Battles",
   "alternateName": "战国卡牌",
   "url": "https://wscard.games/download",
-  "description": "Download Warring States: Card Battles. Free strategy card battler in the Warring States era. Play in your browser, or get the Android app. 7 schools, 196 cards, 21 legendary heroes.",
+  "description": "Download Warring States: Card Battles. Free strategy card battler in the Warring States era. Play in your browser, or get the app on Google Play and the App Store. 7 schools, 196 cards, 21 legendary heroes.",
   "genre": ["Card game", "Strategy"],
-  "gamePlatform": "Web",
+  "gamePlatform": ["Web", "Android", "iOS"],
   "applicationCategory": "Game",
+  "operatingSystem": "Web browser, Android, iOS",
+  "sameAs": ["https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card", "https://apps.apple.com/app/id6782076699"],
   "inLanguage": ["en", "zh-CN", "ja"],
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" },
   "image": "https://wscard.games/screens/cover.webp"
@@ -188,10 +190,21 @@
           <li data-i18n="dAnd2">Share progress with your browser</li>
           <li data-i18n="dAnd3">Free to download</li>
         </ul>
-        <a class="btn ghost" href="https://dl-production-4a3d.up.railway.app/dl/app-arm64-v8a-release.apk" data-i18n="dAndCta">Download APK <span class="sz" data-i18n="dAndSz">· Android</span></a>
+        <a class="btn ghost" href="https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card" rel="noopener" data-i18n="dAndCta">Get it on Google Play <span class="sz" data-i18n="dAndSz">· Android</span></a>
+      </div>
+      <div class="d-card">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3a4 4 0 0 0-4 4v1a4.5 4.5 0 1 0 4 6.9"/><path d="M5 20a7 7 0 0 1 21 0"/></svg></div>
+        <h2 data-i18n="dIosT">iOS app</h2>
+        <p class="why" data-i18n="dIosW">The same game on iPhone and iPad, with your progress synced from the web.</p>
+        <ul>
+          <li data-i18n="dIos1">Optimised for iPhone and iPad</li>
+          <li data-i18n="dIos2">Share progress with your browser</li>
+          <li data-i18n="dIos3">Free to download</li>
+        </ul>
+        <a class="btn ghost" href="https://apps.apple.com/app/id6782076699" rel="noopener" data-i18n="dIosCta">Download on the App Store <span class="sz" data-i18n="dIosSz">· iOS</span></a>
       </div>
     </div>
-    <p class="note" data-i18n="note">iOS App Store release is coming soon. In the meantime, the browser version plays great on iPhone and iPad.</p>
+    <p class="note" data-i18n="note">Available on Google Play and the App Store. Prefer nothing to install? The browser version plays great on any device.</p>
   </div>
 </section>
 
@@ -261,8 +274,11 @@
       dWebCta:"Play Free Now",
       dAndT:"Android app",dAndW:"A dedicated app for mobile, with your progress carried over from the web.",
       dAnd1:"Fullscreen, native experience",dAnd2:"Share progress with your browser",dAnd3:"Free to download",
-      dAndCta:"Download APK",dAndSz:"· Android",
-      note:"iOS App Store release is coming soon. In the meantime, the browser version plays great on iPhone and iPad.",
+      dAndCta:"Get it on Google Play",dAndSz:"· Android",
+      dIosT:"iOS app",dIosW:"The same game on iPhone and iPad, with your progress synced from the web.",
+      dIos1:"Optimised for iPhone and iPad",dIos2:"Share progress with your browser",dIos3:"Free to download",
+      dIosCta:"Download on the App Store",dIosSz:"· iOS",
+      note:"Available on Google Play and the App Store. Prefer nothing to install? The browser version plays great on any device.",
       stepEyebrow:"Quick start",stepTitle:"On the field in three steps.",
       st1No:"STEP 1",st1T:"Pick a school",st1D:"Choose from seven philosophies, each a different playstyle.",
       st2No:"STEP 2",st2T:"Build your deck",st2D:"Fill 30 cards with the school's best moves and combos.",
@@ -281,8 +297,11 @@
       dWebCta:"立即免费开玩",
       dAndT:"Android 客户端",dAndW:"专为移动端打造的应用，进度与网页版互通。",
       dAnd1:"全屏原生体验",dAnd2:"与浏览器进度互通",dAnd3:"免费下载",
-      dAndCta:"下载 APK",dAndSz:"· Android",
-      note:"iOS App Store 版本即将上线。在此之前，浏览器版在 iPhone 和 iPad 上体验同样出色。",
+      dAndCta:"前往 Google Play 下载",dAndSz:"· Android",
+      dIosT:"iOS 客户端",dIosW:"iPhone 与 iPad 上的同一款游戏，进度与网页版同步。",
+      dIos1:"针对 iPhone 与 iPad 优化",dIos2:"与浏览器进度互通",dIos3:"免费下载",
+      dIosCta:"前往 App Store 下载",dIosSz:"· iOS",
+      note:"已在 Google Play 与 App Store 上架。不想安装？浏览器版在任何设备上都可直接游玩。",
       stepEyebrow:"快速上手",stepTitle:"三步，踏入战场。",
       st1No:"第 1 步",st1T:"选择学派",st1D:"从七种思想中选择，每一种都是不同的打法。",
       st2No:"第 2 步",st2T:"构筑卡组",st2D:"用 30 张卡牌，配出该学派最强连招。",
@@ -301,8 +320,11 @@
       dWebCta:"今すぐ無料でプレイ",
       dAndT:"Android アプリ",dAndW:"モバイル専用アプリ。ブラウザのデータも引き継ぎ可能。",
       dAnd1:"フルスクリーンのネイティブ体験",dAnd2:"ブラウザとデータ共有",dAnd3:"無料でダウンロード",
-      dAndCta:"APK をダウンロード",dAndSz:"・Android",
-      note:"iOS App Store 版は近日公開予定。それまで iPhone・iPad でもブラウザ版が快適に遊べます。",
+      dAndCta:"Google Play でダウンロード",dAndSz:"・Android",
+      dIosT:"iOS アプリ",dIosW:"iPhone・iPad でも同じゲームを。ブラウザのデータも同期。",
+      dIos1:"iPhone・iPad に最適化",dIos2:"ブラウザとデータ共有",dIos3:"無料でダウンロード",
+      dIosCta:"App Store でダウンロード",dIosSz:"・iOS",
+      note:"Google Play と App Store で配信中。インストール不要のブラウザ版も快適に遊べます。",
       stepEyebrow:"クイックスタート",stepTitle:"3 ステップで戦場へ。",
       st1No:"STEP 1",st1T:"学派を選ぶ",st1D:"七つの思想から選択。それぞれ違う戦術。",
       st2No:"STEP 2",st2T:"デッキを構築",st2D:"30 枚のカードで、学派最強のコンボを組もう。",

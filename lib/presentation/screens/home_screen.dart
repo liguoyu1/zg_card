@@ -40,13 +40,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// 新手引导是否展示（首启显示一次，完成后持久化）
   bool _showTutorial = false;
 
-  /// App Store 链接（审核通过后填 https://apps.apple.com/app/idXXXXXX）
-  static const String _iosStoreUrl = '';
+  /// 应用商店链接（已上线）
+  static const String _iosStoreUrl =
+      'https://apps.apple.com/app/id6782076699';
+  static const String _androidStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card';
 
   /// Android 下载：主 dl 直连（国内稳定）；itch.io 备选（海外）
   static const String _dlBase = 'https://dl-production-4a3d.up.railway.app/dl';
-  static const String _androidDownloadUrl =
-      '$_dlBase/app-arm64-v8a-release.apk';
+  static const String _androidDownloadUrl = _androidStoreUrl;
   static const String _itchDownloadUrl =
       'https://guoyuli.itch.io/warring-states-card/purchase';
 
@@ -1072,8 +1074,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             // 主下载：dl 直连（国内稳定）
             WMenuPlaque(
               icon: Icons.download,
-              label: '${t('home.download_recommended')} · dl',
-              subtitle: 'ARM64 · $version',
+              label: '${t('home.download_recommended')} · Google Play',
+              subtitle: 'Google Play · $version',
               accentColor: const Color(0xFF3DDC84),
               onTap: () => launchUrl(Uri.parse(_androidDownloadUrl),
                   mode: LaunchMode.externalApplication),
@@ -1106,7 +1108,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           title: Text(t('home.download_ios'),
               style: const TextStyle(
                   fontSize: 17, fontWeight: FontWeight.w600)),
-          subtitle: Text('${t('home.ios_reviewing')} · $version'),
+          subtitle: Text('App Store · $version'),
           tilePadding:
               const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           childrenPadding:
@@ -1120,16 +1122,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               subtitle: 'App Store',
               accentColor: Colors.white,
               onTap: () {
-                if (_iosStoreUrl.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                        content: Text(t('home.ios_reviewing')),
-                        backgroundColor: AppTheme.goldAccent),
-                  );
-                } else {
-                  launchUrl(Uri.parse(_iosStoreUrl),
-                      mode: LaunchMode.externalApplication);
-                }
+                launchUrl(Uri.parse(_iosStoreUrl),
+                    mode: LaunchMode.externalApplication);
               },
             ),
           ],

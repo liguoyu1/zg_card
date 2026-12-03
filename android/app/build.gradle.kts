@@ -51,6 +51,12 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Release builds are signed with the release keystore (android/keystore/release.keystore).
             // Falls back to debug signing only if key.properties is missing.
             signingConfig = if (keystorePropertiesFile.exists()) {
