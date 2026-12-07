@@ -50,7 +50,21 @@ unzip -p dist/*.aab base/manifest/AndroidManifest.xml | strings | grep gms.permi
 
 同时保持 Play Console 那页表单为：**使用广告 ID = 是**、用途勾 **「广告或营销」**、底部「关闭发布错误」**不勾**。
 
-## 三、发布说明
+## 三、iOS 提审必备配置（强制）
+
+- Game Center entitlement 必须存在：`ios/Runner/Runner.entitlements` 中保留
+  `<key>com.apple.developer.game-center</key><true/>`，且 Xcode Runner target 的
+  `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements`（三个配置都要有）。
+  缺它会在 App Store Connect 报「You must add the com.apple.developer.game-center key」，
+  无法提交审核。
+- 该 entitlement 要求 **App ID `com.game.Warringstates` 已在开发者后台开启 Game Center 能力**，
+  且本机 Xcode 已登录 Apple ID（自动签名会据此重新生成 profile）。否则归档报
+  「Provisioning profile doesn't include the Game Center capability」。
+- 本项目**不使用 Apple Pay**，entitlements 里不要再放 `com.apple.developer.in-app-payments`。
+- 含 `NSUserTrackingUsageDescription` 时，App Store Connect 的「App 隐私」必须声明
+  「用于跟踪的数据」（广告标识符），否则同样无法提审——这一步只能在网页控制台完成。
+
+## 四、发布说明
 
 每次发版准备中英文（必要时日/韩）更新文案，格式带语言标签：
 
