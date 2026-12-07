@@ -75,12 +75,12 @@ unzip -p dist/*.aab base/manifest/AndroidManifest.xml | strings | grep gms.permi
 
 Play 单语言上限 500 字符，注意卡牌名与 `assets/l10n/*.json` 中的既有译名保持一致。
 
-## 四、Web 部署
+## 五、Web 部署
 
 - 部署 = `git push origin main`（Railway 自动构建，约 90–150 秒）
 - 验证：`curl -sI https://wscard.games/main.dart.js` 的 `last-modified` 是否更新；l10n 文案可查 `https://wscard.games/assets/assets/l10n/en.json`
 
-## 五、质量门禁
+## 六、质量门禁
 
 - 改动卡牌/效果后必须跑：`./.flutter-sdk/bin/flutter test`
 - 卡牌效果需同时满足：`test/unit/card_effect_coverage_test.dart`（全部卡牌有处理器）与 `test/unit/card_effect_functional_test.dart`（处理器真的改变状态，`NOOP(0)`）
