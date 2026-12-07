@@ -63,6 +63,11 @@ unzip -p dist/*.aab base/manifest/AndroidManifest.xml | strings | grep gms.permi
 - 本项目**不使用 Apple Pay**，entitlements 里不要再放 `com.apple.developer.in-app-payments`。
 - 含 `NSUserTrackingUsageDescription` 时，App Store Connect 的「App 隐私」必须声明
   「用于跟踪的数据」（广告标识符），否则同样无法提审——这一步只能在网页控制台完成。
+- **ATT 不只是 Info.plist 那行文案**：iOS 14+ 必须在运行时调用
+  `ATTrackingManager.requestTrackingAuthorization`，否则系统永远不弹授权框、IDFA 恒为 0。
+  已在 `ios/Runner/AppDelegate.swift` 的 `applicationDidBecomeActive` 中实现（仅
+  `notDetermined` 时请求一次，延迟 1s 等 App 进入前台）。改动该文件后应确认二进制链接了
+  `AppTrackingTransparency.framework`。
 
 ## 四、发布说明
 
