@@ -8,9 +8,11 @@ import 'package:warring_states_card/domain/services/services.dart';
 import 'package:warring_states_card/l10n/locale_service.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../data/card_image_service.dart';
 import '../../data/data_version.dart';
 import '../../data/persistence/save_manager.dart';
 import '../../shared/widgets/ad_banner_slot.dart';
+import '../../shared/widgets/queued_asset_image.dart';
 
 import '../widgets/path_map.dart';
 import '../widgets/reward_picker.dart';
@@ -292,10 +294,28 @@ class _AdventureScreenState extends State<AdventureScreen> {
             itemCount: _rogueliteHeroes.length,
             itemBuilder: (_, i) {
               final hero = _rogueliteHeroes[i];
+              // 英雄立绘，而不是首字母圆圈。
+              // 玩家在多个入口看到的「选英雄」应该是同一套视觉；
+              // 只有文字加一个字母，根本认不出是谁，也没法挑喜欢的。
+              final art = CardImageService.getHeroImageAsset(hero.id);
               return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: AppTheme.goldAccent,
-                  child: Text(hero.lname[0], style: const TextStyle(color: Colors.white)),
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: art.isEmpty
+                        ? Container(
+                            color: AppTheme.agedWood,
+                            alignment: Alignment.center,
+                            child: Text(hero.lname[0],
+                                style: const TextStyle(color: Colors.white)),
+                          )
+                        : QueuedAssetImage(
+                            path: art,
+                            placeholderColor: AppTheme.agedWood,
+                          ),
+                  ),
                 ),
                 title: Text(hero.lname, style: const TextStyle(color: AppTheme.parchment)),
                 onTap: () { Navigator.pop(ctx); _startRun(hero); },
