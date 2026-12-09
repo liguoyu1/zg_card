@@ -2,6 +2,7 @@ import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin,
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma } from '../../utils/database';
 import { createPaymentToken, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
+import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 
 /** 埋点事件白名单：与 lib/data/analytics/analytics_event.dart 的 Ev 保持一致 */
 const ANALYTICS_EVENTS = new Set([
@@ -476,8 +477,21 @@ export default defineEventHandler(async (event) => {
       return { status: 'ok', stored: rows.length };
     }
 
+    // ---- 埋点分析后台 --------------------------------------------------
+    // 为什么不放在 Web 前端：这份后台只有自己人看，塞进 Flutter 包会白占
+    // 体积；服务端直接吐一段 HTML，零依赖、零构建，打开链接即用。
+    if (path === '/api/analytics/dashboard' && method === 'GET') {
+      if (!isSupportAdmin(event)) { setResponseStatus(event, 403); return { error: 'Forbidden' }; }
+      setResponseHeader(event, 'content-type', 'text/html; charset=utf-8');
+      // 后台页面本身不该被缓存，避免看到过期数据
+      setResponseHeader(event, 'cache-control', 'no-store');
+      return analyticsDashboardHtml;
+    }
+
     // 漏斗汇总：按事件名计数 + 独立设备数，最近 N 天
+    // 必须鉴权：这里能看到真实玩家行为数据，不能公开。
     if (path === '/api/analytics/funnel' && method === 'GET') {
+      if (!isSupportAdmin(event)) { setResponseStatus(event, 403); return { error: 'Forbidden' }; }
       const days = Math.min(parseInt(getQuery(event).days as string) || 7, 365);
       const rows = await prisma.$queryRaw`
         SELECT name,
@@ -499,6 +513,30 @@ export default defineEventHandler(async (event) => {
         return { name: n, count: r?.count ?? 0, devices: r?.devices ?? 0, last_at: r?.last_at ?? null };
       });
       return { days, funnel, raw: rows };
+    }
+
+    // 分平台 / 分语言的漏斗切片：回答「哪个平台或哪个语言的人掉得更多」。
+    // 全局汇总看不出这种差异，而它恰恰决定了该先修哪一端。
+    if (path === '/api/analytics/segments' && method === 'GET') {
+      if (!isSupportAdmin(event)) { setResponseStatus(event, 403); return { error: 'Forbidden' }; }
+      const days = Math.min(parseInt(getQuery(event).days as string) || 7, 365);
+      const rows = await prisma.$queryRaw`
+        SELECT COALESCE(platform, 'unknown') AS key,
+               COUNT(*)::int AS count,
+               COUNT(DISTINCT client_id)::int AS devices
+        FROM analytics_events
+        WHERE created_at > NOW() - (${days} || ' days')::interval
+        GROUP BY platform
+        ORDER BY count DESC`;
+      const locales = await prisma.$queryRaw`
+        SELECT COALESCE(locale, 'unknown') AS key,
+               COUNT(*)::int AS count,
+               COUNT(DISTINCT client_id)::int AS devices
+        FROM analytics_events
+        WHERE created_at > NOW() - (${days} || ' days')::interval
+        GROUP BY locale
+        ORDER BY count DESC`;
+      return { days, platforms: rows, locales };
     }
 
     console.error('Route not matched:', method, path);
