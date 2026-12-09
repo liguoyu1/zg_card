@@ -22,6 +22,32 @@ import 'l10n/locale_service.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'routing/app_router.dart';
 
+/// 首次访问时的界面语言：取浏览器/系统语言，映射到 assets/l10n/ 下已有的文件。
+///
+/// 之前这里写死 `?? 'en'`，等于**从不检测用户语言**：任何没手动切过语言的新用户
+/// 第一次进来看到的都是英文界面。中文玩家会看到 "Sun Bin"、"Zhang Yi" 这种
+/// 拼音英雄名和整屏英文，与「中文游戏」的预期完全不符。
+///
+/// 返回值必须与 assets/l10n/ 下的文件名一致（注意 zh_TW 的下划线和大写）。
+String _detectSystemLocale() {
+  const supported = <String>{
+    'zh', 'zh_TW', 'en', 'ja', 'de', 'es', 'fil', 'fr', 'ms', 'ru', 'th',
+  };
+  try {
+    final locale = WidgetsBinding.instance.platformDispatcher.locale;
+    final lang = locale.languageCode.toLowerCase();
+    final country = (locale.countryCode ?? '').toUpperCase();
+    // 繁体中文单独一份文案：台湾/香港/澳门
+    if (lang == 'zh' && const {'TW', 'HK', 'MO'}.contains(country)) {
+      return 'zh_TW';
+    }
+    if (supported.contains(lang)) return lang;
+    // 部分系统把菲律宾语报成 tl
+    if (lang == 'tl') return 'fil';
+  } catch (_) {}
+  return 'en';
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -59,7 +85,7 @@ void main() async {
       }
     } catch (_) {}
   }
- final savedLocale = prefs.getString('locale_code') ?? 'en';
+ final savedLocale = prefs.getString('locale_code') ?? _detectSystemLocale();
   await LocaleService.I.init(localeCode: savedLocale);
   // 埋点带语言标记，后台可按语言切分留存（不进每条事件参数，省体积）
   Analytics.setLocale(savedLocale);
