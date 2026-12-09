@@ -925,39 +925,63 @@ function serDay(d: Date): string {
 export async function checkin(odID: string) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
-    if (!player) return { error: 'player not found' };
+    // 显式带 success:false —— 客户端按 success 判定成败，
+    // 缺这个字段会被反序列化成「签到成功但 +0 金币」。
+    if (!player) return { success: false, error: 'player not found' };
     const now = new Date();
     const today = serDay(now);
     const existing = await prisma.checkin.findUnique({
       where: { playerId_date: { playerId: odID, date: today } },
     });
     if (existing) {
-      return { success: true, already: true, date: today, streak: existing.streak, gold: 0, bonus: 0 };
+      return { success: true, already: true, date: today, streak: existing.streak, gold: 0, bonus: 0, goldTotal: player.gold };
     }
     const yesterday = serDay(new Date(now.getTime() - 86400_000));
     const last = await prisma.checkin.findFirst({ where: { playerId: odID }, orderBy: { date: 'desc' } });
     const streak = (last && last.date === yesterday) ? last.streak + 1 : 1;
     const gold = CHECKIN_GOLD;
     const bonus = streak >= CHECKIN_BONUS_STREAK ? CHECKIN_BONUS_GOLD : 0;
-    const newGold = player.gold + gold + bonus;
-    await prisma.$transaction([
-      prisma.checkin.create({ data: { playerId: odID, date: today, streak, bonus } }),
-      prisma.player.update({
-        where: { id: odID, balanceVersion: player.balanceVersion },
-        data: { gold: newGold, balanceVersion: { increment: 1 } },
-      }),
-      prisma.transaction.create({
+    const amount = gold + bonus;
+
+    // 用原子自增而不是「读到旧 gold → 算 newGold → 带 balanceVersion 条件更新」。
+    //
+    // 原来的写法是乐观锁：where 里带上了进函数那一刻读到的 balanceVersion。
+    // 只要玩家金币在这期间被任何并发请求改过（打牌结算、别的奖励、重复点击），
+    // update 就匹配不到行、抛 P2025，整个 $transaction 回滚 ——
+    // checkins 表什么都没写进去，客户端却只看到 gold 缺失被解析成 0，
+    // 界面上就是「签到成功！+0 金币」。签到只加钱不扣钱，不需要乐观锁。
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.checkin.create({ data: { playerId: odID, date: today, streak, bonus } });
+      const after = await tx.player.update({
+        where: { id: odID },
+        data: { gold: { increment: amount }, balanceVersion: { increment: 1 } },
+        select: { gold: true },
+      });
+      await tx.transaction.create({
         data: {
           playerId: odID, type: 'earn_gold', currency: 'gold',
-          amount: gold + bonus, balanceAfter: newGold,
+          amount, balanceAfter: after.gold,
           detail: bonus ? `每日打卡+连续${streak}天额外奖励` : '每日打卡',
           platform: 'web',
         },
-      }),
-    ]);
-    return { success: true, already: false, date: today, streak, gold, bonus, goldTotal: newGold };
+      });
+      return after.gold;
+    });
+    return { success: true, already: false, date: today, streak, gold, bonus, goldTotal: updated };
   } catch (e: any) {
-    return { error: e.message || 'checkin failed' };
+    // 并发重复点击：唯一约束 (playerId, date) 挡住第二次写入。
+    // 这不是失败，按「今日已签」回给客户端，避免玩家看到莫名的错误提示。
+    if (e?.code === 'P2002') {
+      const today = serDay(new Date());
+      const existing = await prisma.checkin
+        .findUnique({ where: { playerId_date: { playerId: odID, date: today } } })
+        .catch(() => null);
+      return {
+        success: true, already: true, date: today,
+        streak: existing?.streak ?? 1, gold: 0, bonus: 0,
+      };
+    }
+    return { success: false, error: e.message || 'checkin failed' };
   }
 }
 

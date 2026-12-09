@@ -379,6 +379,9 @@ export default defineEventHandler(async (event) => {
       const auth = getRequestHeader(event, 'authorization');
       if (!auth || !auth.startsWith('Bearer ')) return { error: 'Unauthorized' };
       const token = verifyToken(auth.slice(7));
+      // token 失效/伪造时 verifyToken 拿不到 playerId，直接抛会被外层 catch
+      // 包成 {error}，客户端再当成「+0 金币」。这里显式回 success:false。
+      if (!token || !token.playerId) return { success: false, error: 'invalid token' };
       return await checkin(token.playerId);
     }
 

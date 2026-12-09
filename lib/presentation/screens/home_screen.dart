@@ -382,7 +382,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!mounted) return;
     await BalanceSyncService.refreshNow();
     if (mounted) setState(() {});
-    if (result == null) {
+    // 必须同时检查 success：服务端出错时返回的是 {error: ...}，
+    // 反序列化后 success=false / gold=0，只判断 null 会把它当成
+    // 「签到成功但 +0 金币」——玩家看到的就是「+0 金币」而不是失败提示。
+    if (result == null || !result.success) {
       msg.showSnackBar(SnackBar(content: Text(LocaleService.I.t('home.checkin_failed'))));
     } else if (result.already) {
       msg.showSnackBar(SnackBar(content: Text(LocaleService.I.t('home.checkin_done', args: {'streak': '${result.streak}'}))));
