@@ -207,9 +207,10 @@ class _AdventureScreenState extends State<AdventureScreen> {
           textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: TextStyle(color: AppTheme.parchment.withAlpha(180), fontSize: 14)),
       const SizedBox(height: 48),
-      _buildChapterStat('roguelite.missions_total', '${chapter.missions.length}', args: {'cleared': '${chapter.clearedCount}', 'total': '${chapter.missions.length}'}),
-      const SizedBox(height: 8),
-      _buildChapterStat('roguelite.segments', '2', args: {'current': '…', 'total': '2'}),
+      _buildChapterStat('roguelite.missions_total',
+          args: {'cleared': '${chapter.clearedCount}', 'total': '${chapter.missions.length}'}),
+      // 原来的「分段数：…/2」是硬编码的假数据（章节模型里没有分段概念，
+      // current 写死成「…」），显示出来只会让人以为进度读取失败，直接去掉。
       const Spacer(),
       // 章节概览底部、开始征途按钮上方：广告横幅
       const Padding(
@@ -234,10 +235,15 @@ class _AdventureScreenState extends State<AdventureScreen> {
     ]);
   }
 
-  Widget _buildChapterStat(String key, String value, {Map<String, String>? args}) {
+  /// 章节统计行。
+  ///
+  /// 文案本身已经是完整句子（`总关卡数：{cleared}/{total}`），
+  /// 所以这里只渲染它，不再追加数值——早先后面的 value 会让界面变成
+  /// 「总关卡数：0/10: 10」，同一个数字出现两次。
+  Widget _buildChapterStat(String key, {Map<String, String>? args}) {
     return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Text('${LocaleService.I.t(key, args: args)}: ', style: TextStyle(color: AppTheme.parchment.withAlpha(150))),
-      Text(value, style: const TextStyle(color: AppTheme.parchment, fontWeight: FontWeight.bold)),
+      Text(LocaleService.I.t(key, args: args),
+          style: TextStyle(color: AppTheme.parchment.withAlpha(180), fontSize: 14)),
     ]);
   }
 
