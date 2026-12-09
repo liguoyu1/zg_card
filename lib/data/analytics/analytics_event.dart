@@ -42,6 +42,12 @@ class Ev {
   // ── 引导 ──
   static const tutorialShow = 'tutorial_show';
   static const tutorialDone = 'tutorial_done';
+
+  // ── 翻译缺口 ──
+  /// 某次运行里出现了「查不到文案」的 key。
+  /// 参数: keys(逗号拼接,最多10个) / count(总数) / locale(当前语言)。
+  /// 有了它才能定位「玩家为什么看到 key 名」发生在哪种语言/哪个环境。
+  static const l10nMiss = 'l10n_miss';
 }
 
 /// 事件参数名（常量集中，避免各处手写字符串漂移）

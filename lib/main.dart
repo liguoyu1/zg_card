@@ -93,6 +93,19 @@ void main() async {
   // 先 runApp 显示界面，再后台初始化其他
   runApp(const ProviderScope(child: WarringStatesApp()));
 
+  // 翻译缺口自检：跑一会儿后把「查不到文案」的 key 上报一次。
+  // 界面上已兜底（玩家看不到 key 名），但后台必须知道缺哪些，
+  // 否则「某个语言/某个环境显示 key」这类问题只能靠玩家截图猜。
+  Future.delayed(const Duration(seconds: 15), () {
+    final miss = LocaleService.I.missingKeys;
+    if (miss.isEmpty) return;
+    Analytics.log(Ev.l10nMiss, {
+      'count': miss.length,
+      'locale': LocaleService.I.localeCode,
+      'keys': miss.take(10).join(','),
+    });
+  });
+
   // 广告服务：尽早 init（Web=Adsterra，原生=AdMob；失败也照常开游戏）。
   getAdService().initialize();
 

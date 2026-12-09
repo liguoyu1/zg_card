@@ -16,6 +16,11 @@ class LocaleService {
   /// 语言变更通知（重建整个 Widget 树）
   final ValueNotifier<int> localeVersion = ValueNotifier(0);
 
+  /// 本次运行中缺失过的 key（去重）。用于把「翻译缺口」暴露成埋点，
+  /// 而不是让玩家在界面上看到 key 名还查不出原因。
+  final Set<String> _missingKeys = <String>{};
+  Set<String> get missingKeys => Set.unmodifiable(_missingKeys);
+
   /// 当前使用的 locale code
   String get localeCode => _localeCode;
 
@@ -45,9 +50,16 @@ class LocaleService {
   /// 通过 key 获取字符串，支持 {param} 插值
   /// 优先查找 exact key，再按父级 key 降级查找
   /// e.g. t('adventure.title') → _data['adventure']['title']
+  ///
+  /// **绝不把 key 本身显示给玩家**：缺文案时退到 [fallback]，再退到
+  /// 把 key 末段人话化（`matchmaking.searching` → `Searching`）。
+  /// 早先这里返回 `'⚠$key'`，玩家会看到 `matchmaking.searching` 这种
+  /// 长得像变量名的字符串，比显示英文更伤观感。
   String t(String key, {Map<String, String>? args, String? fallback}) {
-    if (_data == null && fallback != null) return fallback;
-    if (_data == null) return '⚠$key';
+    if (_data == null) {
+      _missingKeys.add(key);
+      return _placeholderFor(key, fallback);
+    }
 
     // 尝试点号路径
     final parts = key.split('.');
@@ -61,42 +73,54 @@ class LocaleService {
       }
     }
 
-    String result;
+    String? result;
     if (current is String) {
       result = current;
     } else if (current == null) {
-      // 尝试扁平 key；缺失回退英文（en），再缺失才显示 key
-      result = _data![key] as String? ??
-          _enData?[key] as String? ??
-          '⚠$key';
+      // 扁平 key 优先；缺失回退英文（en）
+      result = (_data![key] as String?) ?? (_enData?[key] as String?);
     } else {
-      result = _enData?[key] as String? ?? '⚠$key';
+      result = _enData?[key] as String?;
     }
-    if (result.startsWith('⚠') && fallback != null) {
-      result = fallback;
+    if (result == null || result.isEmpty) {
+      _missingKeys.add(key);
+      return _placeholderFor(key, fallback);
     }
 
-    // 插值替换
-    if (args != null && result.isNotEmpty && !result.startsWith('⚠')) {
+    // 插值替换（text 为非空局部量，避免可空类型在循环里失去类型提升）
+    var text = result;
+    if (args != null && args.isNotEmpty) {
       for (final e in args.entries) {
         final ph = '{${e.key}}';
         final v = e.value;
         final sb = StringBuffer();
         int i = 0;
-        while (i < result.length) {
-          if (i + ph.length <= result.length &&
-              result.substring(i, i + ph.length) == ph) {
+        while (i < text.length) {
+          if (i + ph.length <= text.length &&
+              text.substring(i, i + ph.length) == ph) {
             sb.write(v);
             i += ph.length;
           } else {
-            sb.write(result[i]);
+            sb.write(text[i]);
             i++;
           }
         }
-        result = sb.toString();
+        text = sb.toString();
       }
     }
 
-    return result;
+    return text;
+  }
+
+  /// 缺失文案的兜底：优先用调用方给的 [fallback]，否则把 key 末段人话化。
+  /// 目的只有一个——玩家永远不该在界面上看到 `matchmaking.searching` 这种东西。
+  static String _placeholderFor(String key, String? fallback) {
+    if (fallback != null && fallback.isNotEmpty) return fallback;
+    final last = key.split('.').last;
+    final words = last.split('_').where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return '';
+    return words
+        .map((w) => w[0].toUpperCase() + (w.length > 1 ? w.substring(1) : ''))
+        .join(' ');
   }
 }

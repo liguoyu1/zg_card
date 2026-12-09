@@ -9,7 +9,7 @@ const ANALYTICS_EVENTS = new Set([
   'tutorial_show', 'tutorial_done',
   'battle_start', 'battle_begin', 'battle_end',
   'match_start', 'match_found', 'match_fallback_ai', 'match_cancel',
-  'day_return',
+  'day_return', 'l10n_miss',
 ]);
 
 /** 客服后台鉴权：x-admin-key 头或 ?key= 查询参数，需配置 SUPPORT_ADMIN_KEY */
