@@ -1,8 +1,18 @@
 /**
  * 埋点 BI 报表：把所有指标一次性算好返回，前端只负责画。
  *
- * 为什么合成一个接口而不是多个：后台只有自己人看，页面一打开就要看全貌；
+ * 为什么合成一个接口而不是多个：后台只有自己人看，页面一打开要看全貌；
  * 拆成 6 个接口会让首屏出 6 次往返，弱网下明显卡。这里一次查完。
+ *
+ * ## 口径：用户 = COALESCE(该设备绑定的账号, 设备id)
+ *
+ * 只按 client_id 去重会把同一个人算成多个：换手机登录、清缓存、
+ * 登录前先逛了一圈，都会产生新的 client_id。只按 account_id 去重又会
+ * 丢掉所有未登录的流量（大部分玩家从游客开始）。
+ *
+ * 所以先建一张「设备 → 账号」映射：某个 client_id 只要**曾经**带着
+ * account_id 上报过，它历史上的全部事件都归到那个账号名下；没有账号的
+ * 仍按设备计。这样同一个人无论在哪台设备、登录前后，都只算一个用户。
  *
  * 每个查询都独立 try/catch：某个指标算挂了（例如当天还没有 params），
  * 其余指标仍然要能显示，不能整页白屏。
@@ -41,53 +51,71 @@ export async function buildReport(rawDays: number) {
   const days = Math.min(Math.max(rawDays || 7, 1), 365);
   const win = `${days} days`;
 
+  // ── 0) 身份归一：设备 → 账号 ──────────────────────────────
+  // 只扫最近 90 天的 account_id，避免全表 group by。
+  const identityCte = `
+    WITH identity AS (
+      SELECT client_id, MAX(account_id) AS account_id
+      FROM analytics_events
+      WHERE client_id IS NOT NULL
+        AND account_id IS NOT NULL
+        AND created_at > NOW() - INTERVAL '90 days'
+      GROUP BY client_id
+    ),
+    ev AS (
+      SELECT e.name, e.params, e.platform, e.locale, e.client_id, e.created_at,
+             COALESCE(i.account_id, e.client_id) AS uid
+      FROM analytics_events e
+      LEFT JOIN identity i ON i.client_id = e.client_id
+      WHERE e.created_at > NOW() - ('${win}')::interval
+        AND e.client_id NOT LIKE 't-%'
+    )`;
+
   // ── 1) 总览 ────────────────────────────────────────────────
-  const kpiRows = await safe<any[]>('kpi', () => prisma.$queryRaw`
-    SELECT COUNT(*)::int                              AS events,
-           COUNT(DISTINCT client_id)::int             AS devices,
-           COUNT(DISTINCT client_id)
-             FILTER (WHERE created_at::date = CURRENT_DATE)::int AS dau,
-           MIN(created_at)::date                      AS since
-    FROM analytics_events
-    WHERE created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'`, []);
+  const kpiRows = await safe<any[]>('kpi', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
+    SELECT COUNT(*)::int                       AS events,
+           COUNT(DISTINCT uid)::int            AS users,
+           COUNT(DISTINCT uid) FILTER (WHERE created_at::date = CURRENT_DATE)::int AS dau,
+           MIN(created_at)::date               AS since
+    FROM ev`, []), []);
   const k0 = kpiRows[0] || {};
 
+  // 已登录 / 未登录用户拆分：判断是不是「全是游客」
+  const guestSplit = await safe<any[]>('guest_split', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
+    SELECT CASE WHEN uid LIKE 'u-%' THEN 'account' ELSE 'guest' END AS key,
+           COUNT(DISTINCT uid)::int AS users
+    FROM ev GROUP BY 1 ORDER BY users DESC`), []);
+
   // ── 2) 按天趋势 ────────────────────────────────────────────
-  // 用 FILTER 一次性 PIVOT，避免 8 个独立查询
-  const timeseries = await safe<any[]>('timeseries', () => prisma.$queryRaw`
+  const timeseries = await safe<any[]>('timeseries', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
     SELECT TO_CHAR(created_at::date, 'YYYY-MM-DD') AS day,
            COUNT(*)::int                          AS events,
-           COUNT(DISTINCT client_id)::int         AS devices,
+           COUNT(DISTINCT uid)::int               AS users,
            COUNT(*) FILTER (WHERE name = 'app_boot')::int          AS new_devices,
-           COUNT(*) FILTER (WHERE name = 'home_ready')::int        AS home_ready,
            COUNT(*) FILTER (WHERE name = 'battle_start')::int      AS battle_start,
            COUNT(*) FILTER (WHERE name = 'battle_begin')::int      AS battle_begin,
            COUNT(*) FILTER (WHERE name = 'battle_end')::int        AS battle_end,
            COUNT(*) FILTER (WHERE name = 'match_fallback_ai')::int AS fallback,
            COUNT(*) FILTER (WHERE name = 'l10n_miss')::int         AS l10n_miss
-    FROM analytics_events
-    WHERE created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'
-    GROUP BY 1 ORDER BY 1`, []);
+    FROM ev GROUP BY 1 ORDER BY 1`, []), []);
 
-  // ── 3) 漏斗（次数 + 独立设备）────────────────────────────────
-  const funnelRows = await safe<any[]>('funnel', () => prisma.$queryRaw`
+  // ── 3) 漏斗 ───────────────────────────────────────────────
+  const funnelRows = await safe<any[]>('funnel', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
     SELECT name,
-           COUNT(*)::int                    AS count,
-           COUNT(DISTINCT client_id)::int   AS devices,
-           MAX(created_at)                  AS last_at
-    FROM analytics_events
-    WHERE created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'
-    GROUP BY name`, []);
+           COUNT(*)::int          AS count,
+           COUNT(DISTINCT uid)::int AS devices,
+           MAX(created_at)        AS last_at
+    FROM ev GROUP BY name`, []), []);
   const byName = new Map(funnelRows.map((r: any) => [r.name, r]));
   const funnel = FUNNEL_ORDER.map((name) => {
     const r: any = byName.get(name);
-    const devices = r?.devices ?? 0;
-    return { name, count: r?.count ?? 0, devices, last_at: r?.last_at ?? null };
+    return { name, count: r?.count ?? 0, devices: r?.devices ?? 0, last_at: r?.last_at ?? null };
   });
-  // 转化率挂在「后一步」上，用独立设备算（次数会因重复触发而不单调）
+  // 转化率挂在「后一步」上，用归一后的用户数算
   const conv: Record<string, number> = {};
   for (const [a, b] of STEPS) {
     const va = (byName.get(a) as any)?.devices ?? 0;
@@ -96,109 +124,98 @@ export async function buildReport(rawDays: number) {
   }
 
   // ── 4) 留存（按首次出现日做 cohort）─────────────────────────
-  // 只取最近 14 个 cohort，且活跃窗口 30 天，避免全表扫。
-  const retention = await safe<any[]>('retention', () => prisma.$queryRaw`
-    WITH first_seen AS (
-      SELECT client_id, MIN(created_at::date) AS cohort
+  const retention = await safe<any[]>('retention', () => prisma.$queryRawUnsafe(`
+    WITH identity AS (
+      SELECT client_id, MAX(account_id) AS account_id
       FROM analytics_events
-      WHERE client_id IS NOT NULL
-        AND client_id NOT LIKE 't-%'
+      WHERE client_id IS NOT NULL AND account_id IS NOT NULL
+        AND created_at > NOW() - INTERVAL '90 days'
       GROUP BY client_id
     ),
+    ev AS (
+      SELECT COALESCE(i.account_id, e.client_id) AS uid, e.created_at
+      FROM analytics_events e
+      LEFT JOIN identity i ON i.client_id = e.client_id
+      WHERE e.client_id IS NOT NULL
+        AND e.client_id NOT LIKE 't-%'
+        AND e.created_at > NOW() - INTERVAL '45 days'
+    ),
+    first_seen AS (
+      SELECT uid, MIN(created_at::date) AS cohort FROM ev GROUP BY uid
+    ),
     activity AS (
-      SELECT DISTINCT client_id, created_at::date AS day
-      FROM analytics_events
-      WHERE client_id IS NOT NULL
-        AND client_id NOT LIKE 't-%'
-        AND created_at > NOW() - INTERVAL '45 days'
+      SELECT DISTINCT uid, created_at::date AS day FROM ev
     )
     SELECT TO_CHAR(f.cohort, 'YYYY-MM-DD') AS cohort,
-           COUNT(DISTINCT f.client_id)::int AS size,
-           COUNT(DISTINCT a.client_id) FILTER (WHERE a.day - f.cohort = 0)::int AS d0,
-           COUNT(DISTINCT a.client_id) FILTER (WHERE a.day - f.cohort = 1)::int AS d1,
-           COUNT(DISTINCT a.client_id) FILTER (WHERE a.day - f.cohort = 3)::int AS d3,
-           COUNT(DISTINCT a.client_id) FILTER (WHERE a.day - f.cohort = 7)::int AS d7
+           COUNT(DISTINCT f.uid)::int AS size,
+           COUNT(DISTINCT a.uid) FILTER (WHERE a.day - f.cohort = 0)::int AS d0,
+           COUNT(DISTINCT a.uid) FILTER (WHERE a.day - f.cohort = 1)::int AS d1,
+           COUNT(DISTINCT a.uid) FILTER (WHERE a.day - f.cohort = 3)::int AS d3,
+           COUNT(DISTINCT a.uid) FILTER (WHERE a.day - f.cohort = 7)::int AS d7
     FROM first_seen f
-    JOIN activity a ON a.client_id = f.client_id
+    JOIN activity a ON a.uid = f.uid
     WHERE f.cohort > CURRENT_DATE - INTERVAL '14 days'
-    GROUP BY f.cohort
-    ORDER BY f.cohort DESC`, []);
+    GROUP BY f.cohort ORDER BY f.cohort DESC`, []), []);
 
   // ── 5) 分段 ────────────────────────────────────────────────
-  const platforms = await safe<any[]>('platforms', () => prisma.$queryRaw`
+  const platforms = await safe<any[]>('platforms', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
     SELECT COALESCE(platform, 'unknown') AS key,
-           COUNT(*)::int                  AS count,
-           COUNT(DISTINCT client_id)::int AS devices
-    FROM analytics_events
-    WHERE created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'
-    GROUP BY platform ORDER BY count DESC`, []);
+           COUNT(*)::int AS count,
+           COUNT(DISTINCT uid)::int AS devices
+    FROM ev GROUP BY platform ORDER BY count DESC`, []), []);
 
-  const locales = await safe<any[]>('locales', () => prisma.$queryRaw`
+  const locales = await safe<any[]>('locales', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
     SELECT COALESCE(locale, 'unknown') AS key,
-           COUNT(*)::int                  AS count,
-           COUNT(DISTINCT client_id)::int AS devices
-    FROM analytics_events
-    WHERE created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'
-    GROUP BY locale ORDER BY count DESC`, []);
+           COUNT(*)::int AS count,
+           COUNT(DISTINCT uid)::int AS devices
+    FROM ev GROUP BY locale ORDER BY count DESC`, []), []);
 
   // ── 6) 对局质量（来自 params）────────────────────────────────
-  // 难度分布：判断「自适应 AI」有没有真的按新手发简单难度
-  const difficulty = await safe<any[]>('difficulty', () => prisma.$queryRaw`
-    SELECT COALESCE(params->>'difficulty', 'unknown') AS key,
-           COUNT(*)::int AS count
-    FROM analytics_events
-    WHERE name = 'battle_begin'
-      AND created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'
-    GROUP BY 1 ORDER BY count DESC`, []);
+  const difficulty = await safe<any[]>('difficulty', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
+    SELECT COALESCE(params->>'difficulty', 'unknown') AS key, COUNT(*)::int AS count
+    FROM ev WHERE name = 'battle_begin' GROUP BY 1 ORDER BY count DESC`, []), []);
 
-  // 对局结果分布：胜率是最直观的体验指标
-  const results = await safe<any[]>('results', () => prisma.$queryRaw`
-    SELECT COALESCE(params->>'result', 'unknown') AS key,
-           COUNT(*)::int AS count
-    FROM analytics_events
-    WHERE name = 'battle_end'
-      AND created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'
-    GROUP BY 1 ORDER BY count DESC`, []);
+  const results = await safe<any[]>('results', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
+    SELECT COALESCE(params->>'result', 'unknown') AS key, COUNT(*)::int AS count
+    FROM ev WHERE name = 'battle_end' GROUP BY 1 ORDER BY count DESC`, []), []);
 
-  // 帧耗时/对局时长分布：粗看牌桌有没有明显卡顿或速崩
-  const durations = await safe<any[]>('durations', () => prisma.$queryRaw`
+  const durations = await safe<any[]>('durations', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
     SELECT COUNT(*)::int AS samples,
            PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY (params->>'duration_ms')::numeric)::int AS p50,
            PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY (params->>'duration_ms')::numeric)::int AS p90
-    FROM analytics_events
-    WHERE name = 'battle_end'
-      AND params ? 'duration_ms'
-      AND created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'`, [{ samples: 0, p50: null, p90: null }]);
+    FROM ev WHERE name = 'battle_end' AND params ? 'duration_ms'`,
+    [{ samples: 0, p50: null, p90: null }]), [{ samples: 0, p50: null, p90: null }]);
 
-  // 匹配等待：match_start → 出结果 的耗时，直接反映「PK 是否有人」
-  const matchWait = await safe<any[]>('match_wait', () => prisma.$queryRaw`
+  const matchWait = await safe<any[]>('match_wait', () => prisma.$queryRawUnsafe(`
+    ${identityCte}
     SELECT COUNT(*)::int AS samples,
            PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY (params->>'wait_ms')::numeric)::int AS p50,
            PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY (params->>'wait_ms')::numeric)::int AS p90
-    FROM analytics_events
+    FROM ev
     WHERE name IN ('match_found', 'match_fallback_ai', 'match_cancel')
-      AND params ? 'wait_ms'
-      AND created_at > NOW() - (${win})::interval
-      AND client_id NOT LIKE 't-%'`, [{ samples: 0, p50: null, p90: null }]);
+      AND params ? 'wait_ms'`,
+    [{ samples: 0, p50: null, p90: null }]), [{ samples: 0, p50: null, p90: null }]);
 
   return {
     days,
     generatedAt: new Date().toISOString(),
     kpi: {
       events: k0.events ?? 0,
-      devices: k0.devices ?? 0,
+      // users = 归一后的用户数（同账号多设备、登录前后都只算一个）
+      devices: k0.users ?? 0,
+      users: k0.users ?? 0,
       dau: k0.dau ?? 0,
       since: k0.since ?? null,
-      // 下面几个是派生指标，直接给结论，省得看表自己算
       tutorialCompletion: conv['tutorial_done'] ?? null,
       battleEntry: conv['battle_begin'] ?? null,
       battleCompletion: conv['battle_end'] ?? null,
     },
+    guestSplit,
     timeseries,
     funnel,
     conv,

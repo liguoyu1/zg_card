@@ -5,6 +5,7 @@
 Future<void> sendBatch({
   required String endpoint,
   required String? clientId,
+  required String? accountId,
   required String? locale,
   required String platform,
   required List<Map<String, Object?>> events,

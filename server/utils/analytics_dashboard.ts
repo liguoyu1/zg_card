@@ -71,15 +71,15 @@ export const analyticsDashboardHtml = `<!DOCTYPE html>
   <div id="chart"></div>
   <div class="legend">
     <span><i style="background:#d9a441"></i>事件数</span>
-    <span><i style="background:#5b8db8"></i>活跃设备</span>
+    <span><i style="background:#5b8db8"></i>活跃用户</span>
     <span><i style="background:#27ae60"></i>对局开始</span>
     <span><i style="background:#c0392b"></i>降级为 AI</span>
   </div>
 </div>
 
 <div class="card">
-  <h2>转化漏斗（按独立设备）</h2>
-  <div class="row head"><div>事件</div><div></div><div class="pct">次数</div><div class="pct">设备</div><div class="pct">转化</div></div>
+  <h2>转化漏斗（按独立用户）</h2>
+  <div class="row head"><div>事件</div><div></div><div class="pct">次数</div><div class="pct">用户</div><div class="pct">转化</div></div>
   <div id="funnel"></div>
 </div>
 
@@ -164,8 +164,8 @@ function renderKpi(d){
   const box = document.getElementById('kpis');
   box.textContent = '';
   box.append(
-    kpi('活跃设备 DAU', fmt(d.kpi.dau)),
-    kpi('总设备', fmt(d.kpi.devices)),
+    kpi('日活用户 DAU', fmt(d.kpi.dau), '已按账号合并多设备'),
+    kpi('总用户', fmt(d.kpi.users ?? d.kpi.devices), '同账号多设备只算一个'),
     kpi('总事件', fmt(d.kpi.events)),
     kpi('教程完成率', d.kpi.tutorialCompletion === null ? '—' : d.kpi.tutorialCompletion + '%',
         d.kpi.tutorialCompletion === null ? '' : '看教程的人里完成的占比',
@@ -278,7 +278,7 @@ function renderFunnel(list, conv){
 function renderRetention(rows){
   const t = document.getElementById('retention');
   t.textContent = '';
-  const cols = [['分组日期',''],['新增设备','n'],['D0','n'],['D1','n'],['D3','n'],['D7','n']];
+  const cols = [['分组日期',''],['新增用户','n'],['D0','n'],['D1','n'],['D3','n'],['D7','n']];
   const thead = document.createElement('thead'); const hr = document.createElement('tr');
   for (const [txt, cls] of cols){ const th = document.createElement('th'); th.textContent = txt; if (cls) th.className = cls; hr.appendChild(th); }
   thead.appendChild(hr); t.appendChild(thead);
@@ -314,7 +314,7 @@ function renderTable(id, rows, label){
   const t = document.getElementById(id);
   t.textContent = '';
   const thead = document.createElement('thead'); const hr = document.createElement('tr');
-  for (const [txt, cls] of [[label,''],['次数','n'],['设备','n']]){
+  for (const [txt, cls] of [[label,''],['次数','n'],['用户','n']]){
     const th = document.createElement('th'); th.textContent = txt; if (cls) th.className = cls; hr.appendChild(th);
   }
   thead.appendChild(hr); t.appendChild(thead);

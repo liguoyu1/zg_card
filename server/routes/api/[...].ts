@@ -459,6 +459,8 @@ export default defineEventHandler(async (event) => {
       // 单条事件里也可覆盖（兼容少量特殊场景）。
       const shared = {
         clientId: b?.clientId ? String(b.clientId).slice(0, 64) : null,
+        // 登录账号 id（可选）。与 clientId 一起用于把多设备合并成一个用户
+        accountId: b?.accountId ? String(b.accountId).slice(0, 64) : null,
         platform: String(b?.platform || 'web').slice(0, 16),
         locale: b?.locale ? String(b.locale).slice(0, 16) : null,
       };
@@ -467,6 +469,7 @@ export default defineEventHandler(async (event) => {
       const rows = batch.map((e: any) => ({
         name: String(e?.name || '').slice(0, 48),
         clientId: e?.clientId ? String(e.clientId).slice(0, 64) : shared.clientId,
+        accountId: e?.accountId ? String(e.accountId).slice(0, 64) : shared.accountId,
         params: e?.params && typeof e.params === 'object' ? e.params : null,
         platform: e?.platform ? String(e.platform).slice(0, 16) : shared.platform,
         locale: e?.locale ? String(e.locale).slice(0, 16) : shared.locale,

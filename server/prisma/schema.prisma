@@ -254,6 +254,9 @@ model AnalyticsEvent {
   // 同一台设备的随机标识（localStorage 持久），无账号也能算 D1/D7。
   // 不存 IP、不存 UA 明文以外的可识别信息。
   clientId  String?  @map("client_id")
+  // 登录账号 id（u-<playerId>）。与 clientId 分开存，用于把
+  // 「同一设备的不同时期」和「同一账号的不同设备」合并成一个用户。
+  accountId String?  @map("account_id")
   // 事件参数（扁平 JSON：mode/result/wait_ms/is_guest...），查询时按需取键
   params    Json?
   platform  String   @default("web")  // web / android / ios
@@ -265,5 +268,6 @@ model AnalyticsEvent {
   @@map("analytics_events")
   @@index([name, createdAt])
   @@index([clientId, createdAt])
+  @@index([accountId, createdAt])
   @@index([createdAt])
 }

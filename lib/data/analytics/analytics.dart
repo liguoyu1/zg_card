@@ -91,6 +91,7 @@ class Analytics {
       await sink.sendBatch(
         endpoint: _endpoint,
         clientId: _clientId,
+        accountId: _accountId,
         locale: _locale,
         platform: kIsWeb
             ? 'web'
@@ -102,24 +103,20 @@ class Analytics {
     }
   }
 
-  /// 当前登录账号 id。登录后 clientId 会切成 `u-<playerId>`，
-  /// 这样同一个人在手机和电脑上登录只算**一个**设备，而不是两个。
+  /// 当前登录账号 id（未登录为 null）。
+  ///
+  /// 与 [clientId] **分开上报**，不互相覆盖：
+  ///   · clientId 永远是「这台设备」的稳定随机串；
+  ///   · accountId 只有登录后才有值。
+  ///
+  /// 后台据此建「设备 → 账号」映射：一个 clientId 只要**曾经**带着
+  /// accountId 上报过，它历史上的全部事件都归到那个账号名下。
+  /// 这样同一个人换设备登录、或登录前的游客阶段，都只算一个用户。
   static String? _accountId;
 
   /// 切换账号归属（登录 / 退出时调用，传 null 表示退出登录）。
-  ///
-  /// 为什么需要：原始 clientId 只是「这台浏览器」的随机串。
-  /// 玩家换设备登录、或清了缓存，就会被当成新设备，留存和 DAU 全部失真。
-  /// 登录后改用账号 id，跨设备合并；未登录仍退回浏览器 id。
-  static Future<void> setAccountId(String? id) async {
-    if (_accountId == id) return;
-    _accountId = id;
-    if (id == null || id.isEmpty) {
-      _accountId = null;
-      _clientId = await _ensureClientId();
-    } else {
-      _clientId = 'u-$id';
-    }
+  static void setAccountId(String? id) {
+    _accountId = (id == null || id.isEmpty) ? null : id;
   }
 
   static Future<String> _ensureClientId() async {

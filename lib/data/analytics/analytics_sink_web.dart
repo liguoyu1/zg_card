@@ -14,6 +14,7 @@ import 'dart:js_interop_unsafe';
 Future<void> sendBatch({
   required String endpoint,
   required String? clientId,
+  required String? accountId,
   required String? locale,
   required String platform,
   required List<Map<String, Object?>> events,
@@ -21,6 +22,7 @@ Future<void> sendBatch({
   if (events.isEmpty) return;
   final body = jsonEncode({
     'clientId': clientId,
+    'accountId': accountId,
     'locale': locale,
     'platform': platform,
     'events': events,
