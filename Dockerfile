@@ -3,9 +3,47 @@
 # 阶段 2：nginx 托管静态产物
 #
 # 本镜像供 Railway（GitHub 集成）/ Docker 直接构建，无需本机 flutter build。
-# 如需本地自定义 API 地址，可在构建参数中传入：
-#   docker build --build-arg API_BASE_URL=https://wscard.games --build-arg API_HOST=wscard.games .
-FROM ghcr.io/cirruslabs/flutter:3.44.0 AS build
+#
+# 为什么自己装 SDK 而不用 ghcr.io/cirruslabs/flutter 镜像：
+# 该镜像最新只到 3.44.0，落后本地开发环境（3.50.1）。版本不一致会导致
+# 「本地构建通过、线上构建失败」的隐性偏差，且线上产物与本地无法对比。
+# 这里直接从官方发布地址下载指定版本，一处参数即可对齐。
+#
+# 中国大陆本地构建（速度差约 200 倍，实测 61KB/s vs 18MB/s）：
+#   docker build \
+#     --build-arg FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn \
+#     --build-arg PUB_HOSTED_URL=https://pub.flutter-io.cn \
+#     --build-arg APT_MIRROR=mirrors.aliyun.com .
+# Railway 构建机在海外，保持默认官方源最快。
+FROM debian:bookworm-slim AS build
+
+ARG FLUTTER_VERSION=3.50.1
+ARG FLUTTER_STORAGE_BASE_URL=https://storage.googleapis.com
+ARG PUB_HOSTED_URL=https://pub.dev
+ARG APT_MIRROR=""
+
+# git 是 flutter 命令的硬依赖（SDK 版本检测走 git describe）；
+# xz-utils 用于解压 tar.xz；libglu1-mesa 供部分图形工具链接。
+RUN if [ -n "$APT_MIRROR" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources 2>/dev/null || true; \
+    fi; \
+    apt-get update && apt-get install -y --no-install-recommends \
+      curl ca-certificates git unzip xz-utils zip libglu1-mesa \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    curl -fsSL -o /tmp/flutter.tar.xz \
+      "${FLUTTER_STORAGE_BASE_URL}/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"; \
+    tar -xf /tmp/flutter.tar.xz -C /opt; \
+    rm /tmp/flutter.tar.xz; \
+    git config --global --add safe.directory /opt/flutter
+
+ENV PATH="/opt/flutter/bin:${PATH}"
+# 关闭统计上报，避免构建期联网等待
+ENV FLUTTER_SUPPRESS_ANALYTICS=true
+# pub 包源：国内构建时由 build-arg 覆盖
+ENV PUB_HOSTED_URL=${PUB_HOSTED_URL}
+
 WORKDIR /app
 
 # 复制 pubspec 依赖清单（利用构建缓存）
