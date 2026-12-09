@@ -252,15 +252,20 @@ class _GameScreenState extends ConsumerState<GameScreen>
         _onOnlineStateChanged(prev, cur);
       });
     }
-    // 广告时序：开局前展示插屏（Web=Adsterra，原生=AdMob），再开打。
-    // 广告未就绪或无填充时不阻塞对局。
+    // 开局前不再弹插屏广告。
+    //
+    // 原来的实现是在牌桌初始化前调 showInterstitialAd()，而 Web 端的「插屏」
+    // 落地方式是 Adsterra Smart Link = `window.open(新标签页)`。后果：
+    //   1. 玩家点「开始对战」→ 游戏标签页立刻失焦跳到广告页，体感等同被劫持；
+    //   2. 浏览器把非直接用户手势的 window.open 判为弹窗直接拦截，
+    //      代码里那句「通常被浏览器判为非用户手势而拦截」就是自认命中率极低；
+    //   3. 真正想玩的人在这一步流失，不想玩的人看到广告也不会留下。
+    // 净收益为负，故移除。战后「翻倍金币」激励位（ad_gold_bonus）保留：
+    // 那是玩家主动点、有明确回报的，不打断对局节奏。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await getAdService().showInterstitialAd(
-          placementId: AdPlacement.interstitial);
-      if (!mounted) return;
       _initializeGame();
       // 牌桌真正可玩：battle_start(点按钮) → battle_begin(进入牌桌) 的差值
-      // 就是「广告插屏 + 初始化」造成的额外等待，是首局流失的第二道闸门。
+      // 反映初始化耗时，是首局流失的观察指标。
       Analytics.log(Ev.battleBegin, {
         P.mode: widget.isOnline ? 'online' : 'solo',
         P.isOnline: widget.isOnline,
