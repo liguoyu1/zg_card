@@ -270,6 +270,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
         P.mode: widget.isOnline ? 'online' : 'solo',
         P.isOnline: widget.isOnline,
         P.heroId: widget.playerHero.id,
+        // AI 难度：用来验证「自适应匹配」是否真的给新手发了简单难度。
+        // 不带这个参数，后台只能看到一堆 unknown，等于没法验证。
+        P.difficulty: widget.difficulty.name,
       });
       getAdService().gameplayStart();
       _adGameplayActive = true;

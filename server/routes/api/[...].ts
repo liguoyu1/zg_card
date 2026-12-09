@@ -3,6 +3,7 @@ import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, po
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma } from '../../utils/database';
 import { createPaymentToken, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
+import { buildReport } from '../../utils/analytics_report';
 
 /** 埋点事件白名单：与 lib/data/analytics/analytics_event.dart 的 Ev 保持一致 */
 const ANALYTICS_EVENTS = new Set([
@@ -488,55 +489,12 @@ export default defineEventHandler(async (event) => {
       return analyticsDashboardHtml;
     }
 
-    // 漏斗汇总：按事件名计数 + 独立设备数，最近 N 天
+    // BI 报表：漏斗 / 趋势 / 留存 / 分段 / 对局质量，一次查完。
     // 必须鉴权：这里能看到真实玩家行为数据，不能公开。
-    if (path === '/api/analytics/funnel' && method === 'GET') {
+    if (path === '/api/analytics/report' && method === 'GET') {
       if (!isSupportAdmin(event)) { setResponseStatus(event, 403); return { error: 'Forbidden' }; }
-      const days = Math.min(parseInt(getQuery(event).days as string) || 7, 365);
-      const rows = await prisma.$queryRaw`
-        SELECT name,
-               COUNT(*)::int AS count,
-               COUNT(DISTINCT client_id)::int AS devices,
-               MAX(created_at) AS last_at
-        FROM analytics_events
-        WHERE created_at > NOW() - (${days} || ' days')::interval
-        GROUP BY name
-        ORDER BY count DESC`;
-      // 按漏斗顺序输出，直接能看出在哪一步掉下去
-      const order = ['web_load','web_stuck','app_boot','home_ready','tutorial_show','tutorial_done',
-                     'battle_start','battle_begin','battle_end',
-                     'match_start','match_found','match_fallback_ai','match_cancel',
-                     'day_return'];
-      const byName = new Map((rows as any[]).map((r) => [r.name, r]));
-      const funnel = order.map((n) => {
-        const r: any = byName.get(n);
-        return { name: n, count: r?.count ?? 0, devices: r?.devices ?? 0, last_at: r?.last_at ?? null };
-      });
-      return { days, funnel, raw: rows };
-    }
-
-    // 分平台 / 分语言的漏斗切片：回答「哪个平台或哪个语言的人掉得更多」。
-    // 全局汇总看不出这种差异，而它恰恰决定了该先修哪一端。
-    if (path === '/api/analytics/segments' && method === 'GET') {
-      if (!isSupportAdmin(event)) { setResponseStatus(event, 403); return { error: 'Forbidden' }; }
-      const days = Math.min(parseInt(getQuery(event).days as string) || 7, 365);
-      const rows = await prisma.$queryRaw`
-        SELECT COALESCE(platform, 'unknown') AS key,
-               COUNT(*)::int AS count,
-               COUNT(DISTINCT client_id)::int AS devices
-        FROM analytics_events
-        WHERE created_at > NOW() - (${days} || ' days')::interval
-        GROUP BY platform
-        ORDER BY count DESC`;
-      const locales = await prisma.$queryRaw`
-        SELECT COALESCE(locale, 'unknown') AS key,
-               COUNT(*)::int AS count,
-               COUNT(DISTINCT client_id)::int AS devices
-        FROM analytics_events
-        WHERE created_at > NOW() - (${days} || ' days')::interval
-        GROUP BY locale
-        ORDER BY count DESC`;
-      return { days, platforms: rows, locales };
+      const days = parseInt(getQuery(event).days as string) || 7;
+      return await buildReport(days);
     }
 
     console.error('Route not matched:', method, path);
