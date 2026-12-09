@@ -1,7 +1,7 @@
 name: warring_states_card
 description: Warring States themed card battle game
 publish_to: 'none'
-version: 1.1.7+17
+version: 1.1.8+18
 
 environment:
   sdk: '>=3.3.0 <4.0.0'  # extension type / JS interop（Poki SDK 桥接）需要 3.3+

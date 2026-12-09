@@ -52,14 +52,19 @@ unzip -p dist/*.aab base/manifest/AndroidManifest.xml | strings | grep gms.permi
 
 ## 三、iOS 提审必备配置（强制）
 
-- Game Center entitlement 必须存在：`ios/Runner/Runner.entitlements` 中保留
-  `<key>com.apple.developer.game-center</key><true/>`，且 Xcode Runner target 的
-  `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements`（三个配置都要有）。
-  缺它会在 App Store Connect 报「You must add the com.apple.developer.game-center key」，
-  无法提交审核。
-- 该 entitlement 要求 **App ID `com.game.Warringstates` 已在开发者后台开启 Game Center 能力**，
-  且本机 Xcode 已登录 Apple ID（自动签名会据此重新生成 profile）。否则归档报
-  「Provisioning profile doesn't include the Game Center capability」。
+- **本项目不使用 Apple Game Center**，排行榜由自建服务端 `/api/leaderboard` 实现。
+  App Store Connect 上该 App 的 Game Center 能力**已取消**，因此
+  `ios/Runner/Runner.entitlements` 里**不要**再声明
+  `com.apple.developer.game-center`。
+
+  历史教训：曾经因为「App Store Connect 要求 Game Center key」而强行加上该
+  entitlement，后来在后台取消了 Game Center，但本地 entitlement 没跟着改，
+  归档直接卡在
+  「Provisioning profile doesn't include the Game Center capability」——
+  entitlement 必须与 App ID 实际能力一致，**后台开/关能力时本地要同步改**。
+
+  `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements`（三个配置）仍需保留，
+  它同时承载后续可能新增的其他 entitlement。
 - 本项目**不使用 Apple Pay**，entitlements 里不要再放 `com.apple.developer.in-app-payments`。
 - 含 `NSUserTrackingUsageDescription` 时，App Store Connect 的「App 隐私」必须声明
   「用于跟踪的数据」（广告标识符），否则同样无法提审——这一步只能在网页控制台完成。
@@ -69,16 +74,70 @@ unzip -p dist/*.aab base/manifest/AndroidManifest.xml | strings | grep gms.permi
   `notDetermined` 时请求一次，延迟 1s 等 App 进入前台）。改动该文件后应确认二进制链接了
   `AppTrackingTransparency.framework`。
 
-## 四、发布说明
+## 四、发布说明（强制：多语言 + 可直接复制粘贴）
 
-每次发版准备中英文（必要时日/韩）更新文案，格式带语言标签：
+**两条硬性要求，任何发版都不可省略：**
+
+### 1. 必须覆盖全部 11 种语言
+
+与 `assets/l10n/` 支持的语言**完全一致**，一个都不能少：
+`zh` `zh_TW` `en` `ja` `de` `es` `fr` `ru` `th` `ms` `fil`
+
+格式带语言标签，正文为**纯文本**：
 
 ```
 <zh-CN>…</zh-CN>
 <en-US>…</en-US>
 ```
 
-Play 单语言上限 500 字符，注意卡牌名与 `assets/l10n/*.json` 中的既有译名保持一致。
+### 2. 正文必须能直接复制粘贴
+
+- 语言标签内**只放正文**，不要混入 Markdown 标记（`**`、列表符号、表格、代码块）
+- 不要用 `\n` 转义，不要夹杂说明性文字
+- 文件里单独划出「复制粘贴区 / COPY-PASTE ZONE」，用户全选即可用
+- 技术明细、校验记录、提审清单等放在复制区**之外**
+
+### 3. 长度限制
+
+Play 单语言上限 **500 字符**（含换行）。交付前必须逐语言核验：
+
+```bash
+python3 - <<'PY'
+import re
+s=open('RELEASE_NOTES-x.y.z.md',encoding='utf-8').read()
+for tag in ['zh-CN','zh-TW','en-US','ja-JP','de-DE','es-ES','fr-FR','ru-RU','th-TH','ms-MY','fil-PH']:
+    m=re.search(rf'<{tag}>(.*?)</{tag}>', s, re.S)
+    n=len(m.group(1).strip())
+    print(f'{tag:8s} {n:4d}  {"OK" if n<=500 else "超限 "+str(n-500)}')
+PY
+```
+
+欧洲语言（de/es/fr/ru）和菲律宾语极易超限，需用短句、条目式表述，避免从句。
+
+### 4. 卡牌译名一致性
+
+卡牌名必须与 `assets/l10n/*.json` 中的既有译名保持一致，不要自创。
+
+## 四点五、iOS 与 Android 版本号必须同步
+
+**同一个版本号同时覆盖两个平台**，不允许某个平台单独升版。每次发版：
+
+1. `pubspec.yaml` 的 `version: x.y.z+n` 同时决定 Android `versionCode/versionName`
+   和 iOS `CFBundleVersion/CFBundleShortVersionString`
+2. 两端产物**必须**是同一次 `./scripts/package_release.sh --build` 的产物
+3. 交付前核验两端版本号一致：
+
+```bash
+# Android
+aapt2 dump badging dist/*.apk | grep ^package:
+# iOS
+unzip -p dist/*.ipa 'Payload/*.app/Info.plist' | plutil -extract CFBundleShortVersionString raw -
+unzip -p dist/*.ipa 'Payload/*.app/Info.plist' | plutil -extract CFBundleVersion raw -
+```
+
+历史教训：曾因 iOS 单独升到 `1.1.8+18` 而 Android 停在 `1.1.7+17`，
+`dist/` 里同时存在两个版本，容易误传。**任何平台打包失败，先修好再一起重打，
+不要只打成功的那个平台。**
 
 ## 五、Web 部署
 

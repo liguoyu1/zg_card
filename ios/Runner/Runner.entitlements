@@ -2,8 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Game Center：App Store 提审要求该 entitlement（App Store Connect 该 App 已启用 Game Center） -->
-	<key>com.apple.developer.game-center</key>
-	<true/>
+	<!--
+	  本项目**不使用 Apple Game Center**，排行榜由自建服务端实现
+	  （/api/leaderboard），App Store Connect 上也已取消 Game Center。
+
+	  因此这里不能声明 com.apple.developer.game-center：entitlement 必须与
+	  App ID 的能力一致，否则 Xcode 归档会报
+	  「Provisioning profile doesn't include the Game Center capability」。
+
+	  Apple Pay（com.apple.developer.in-app-payments）同样不使用，不要加回来。
+	-->
 </dict>
 </plist>
