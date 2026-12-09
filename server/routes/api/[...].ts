@@ -497,7 +497,9 @@ export default defineEventHandler(async (event) => {
     if (path === '/api/analytics/report' && method === 'GET') {
       if (!isSupportAdmin(event)) { setResponseStatus(event, 403); return { error: 'Forbidden' }; }
       const days = parseInt(getQuery(event).days as string) || 7;
-      return await buildReport(days);
+      // includeTest=1 时把自动化测试流量也算进来（排查上报是否通时用）
+      const includeTest = getQuery(event).includeTest === '1';
+      return await buildReport(days, includeTest);
     }
 
     console.error('Route not matched:', method, path);

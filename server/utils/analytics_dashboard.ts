@@ -61,6 +61,9 @@ export const analyticsDashboardHtml = `<!DOCTYPE html>
   <button data-d="7" class="on">7 天</button>
   <button data-d="30">30 天</button>
   <button data-d="90">90 天</button>
+  <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim);cursor:pointer">
+    <input type="checkbox" id="incTest"> 含测试流量
+  </label>
   <span id="msg"></span>
 </div>
 
@@ -101,6 +104,7 @@ export const analyticsDashboardHtml = `<!DOCTYPE html>
 
 <script>
 const KEY = new URLSearchParams(location.search).get('key') || '';
+document.getElementById('incTest').onchange = () => load();
 let days = 7;
 document.querySelectorAll('button[data-d]').forEach(b => {
   b.onclick = () => {
@@ -139,7 +143,8 @@ async function load(){
   const msg = document.getElementById('msg');
   msg.textContent = '加载中…';
   try {
-    const r = await fetch('/api/analytics/report?days=' + days + '&key=' + encodeURIComponent(KEY));
+    const incTest = document.getElementById('incTest').checked ? '&includeTest=1' : '';
+    const r = await fetch('/api/analytics/report?days=' + days + incTest + '&key=' + encodeURIComponent(KEY));
     if (!r.ok) throw new Error('HTTP ' + r.status + (r.status === 403 ? '（密钥错误）' : ''));
     const d = await r.json();
     renderKpi(d);

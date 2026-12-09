@@ -47,9 +47,12 @@ async function safe<T>(label: string, fn: () => Promise<T>, fallback: T): Promis
   }
 }
 
-export async function buildReport(rawDays: number) {
+export async function buildReport(rawDays: number, includeTest = false) {
   const days = Math.min(Math.max(rawDays || 7, 1), 365);
   const win = `${days} days`;
+  // 默认排除自己自动化测试的流量（clientId 带 t- 前缀）。
+  // 但排查「埋点到底通不通」时必须能看到它，否则会误以为上报坏了。
+  const testFilter = includeTest ? '' : "AND e.client_id NOT LIKE 't-%'";
 
   // ── 0) 身份归一：设备 → 账号 ──────────────────────────────
   // 只扫最近 90 天的 account_id，避免全表 group by。
@@ -68,7 +71,7 @@ export async function buildReport(rawDays: number) {
       FROM analytics_events e
       LEFT JOIN identity i ON i.client_id = e.client_id
       WHERE e.created_at > NOW() - ('${win}')::interval
-        AND e.client_id NOT LIKE 't-%'
+        ${testFilter}
     )`;
 
   // ── 1) 总览 ────────────────────────────────────────────────
@@ -78,7 +81,7 @@ export async function buildReport(rawDays: number) {
            COUNT(DISTINCT uid)::int            AS users,
            COUNT(DISTINCT uid) FILTER (WHERE created_at::date = CURRENT_DATE)::int AS dau,
            MIN(created_at)::date               AS since
-    FROM ev`, []), []);
+    FROM ev`), []);
   const k0 = kpiRows[0] || {};
 
   // 已登录 / 未登录用户拆分：判断是不是「全是游客」
@@ -100,7 +103,7 @@ export async function buildReport(rawDays: number) {
            COUNT(*) FILTER (WHERE name = 'battle_end')::int        AS battle_end,
            COUNT(*) FILTER (WHERE name = 'match_fallback_ai')::int AS fallback,
            COUNT(*) FILTER (WHERE name = 'l10n_miss')::int         AS l10n_miss
-    FROM ev GROUP BY 1 ORDER BY 1`, []), []);
+    FROM ev GROUP BY 1 ORDER BY 1`), []);
 
   // ── 3) 漏斗 ───────────────────────────────────────────────
   const funnelRows = await safe<any[]>('funnel', () => prisma.$queryRawUnsafe(`
@@ -109,7 +112,7 @@ export async function buildReport(rawDays: number) {
            COUNT(*)::int          AS count,
            COUNT(DISTINCT uid)::int AS devices,
            MAX(created_at)        AS last_at
-    FROM ev GROUP BY name`, []), []);
+    FROM ev GROUP BY name`), []);
   const byName = new Map(funnelRows.map((r: any) => [r.name, r]));
   const funnel = FUNNEL_ORDER.map((name) => {
     const r: any = byName.get(name);
@@ -137,7 +140,7 @@ export async function buildReport(rawDays: number) {
       FROM analytics_events e
       LEFT JOIN identity i ON i.client_id = e.client_id
       WHERE e.client_id IS NOT NULL
-        AND e.client_id NOT LIKE 't-%'
+        ${testFilter}
         AND e.created_at > NOW() - INTERVAL '45 days'
     ),
     first_seen AS (
@@ -155,7 +158,7 @@ export async function buildReport(rawDays: number) {
     FROM first_seen f
     JOIN activity a ON a.uid = f.uid
     WHERE f.cohort > CURRENT_DATE - INTERVAL '14 days'
-    GROUP BY f.cohort ORDER BY f.cohort DESC`, []), []);
+    GROUP BY f.cohort ORDER BY f.cohort DESC`), []);
 
   // ── 5) 分段 ────────────────────────────────────────────────
   const platforms = await safe<any[]>('platforms', () => prisma.$queryRawUnsafe(`
@@ -163,25 +166,25 @@ export async function buildReport(rawDays: number) {
     SELECT COALESCE(platform, 'unknown') AS key,
            COUNT(*)::int AS count,
            COUNT(DISTINCT uid)::int AS devices
-    FROM ev GROUP BY platform ORDER BY count DESC`, []), []);
+    FROM ev GROUP BY platform ORDER BY count DESC`), []);
 
   const locales = await safe<any[]>('locales', () => prisma.$queryRawUnsafe(`
     ${identityCte}
     SELECT COALESCE(locale, 'unknown') AS key,
            COUNT(*)::int AS count,
            COUNT(DISTINCT uid)::int AS devices
-    FROM ev GROUP BY locale ORDER BY count DESC`, []), []);
+    FROM ev GROUP BY locale ORDER BY count DESC`), []);
 
   // ── 6) 对局质量（来自 params）────────────────────────────────
   const difficulty = await safe<any[]>('difficulty', () => prisma.$queryRawUnsafe(`
     ${identityCte}
     SELECT COALESCE(params->>'difficulty', 'unknown') AS key, COUNT(*)::int AS count
-    FROM ev WHERE name = 'battle_begin' GROUP BY 1 ORDER BY count DESC`, []), []);
+    FROM ev WHERE name = 'battle_begin' GROUP BY 1 ORDER BY count DESC`), []);
 
   const results = await safe<any[]>('results', () => prisma.$queryRawUnsafe(`
     ${identityCte}
     SELECT COALESCE(params->>'result', 'unknown') AS key, COUNT(*)::int AS count
-    FROM ev WHERE name = 'battle_end' GROUP BY 1 ORDER BY count DESC`, []), []);
+    FROM ev WHERE name = 'battle_end' GROUP BY 1 ORDER BY count DESC`), []);
 
   const durations = await safe<any[]>('durations', () => prisma.$queryRawUnsafe(`
     ${identityCte}
@@ -203,6 +206,7 @@ export async function buildReport(rawDays: number) {
 
   return {
     days,
+    includeTest,
     generatedAt: new Date().toISOString(),
     kpi: {
       events: k0.events ?? 0,
