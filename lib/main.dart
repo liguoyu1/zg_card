@@ -53,6 +53,12 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // ── 埋点基线 ──
+  // 0) 先定语言，再发任何事件。
+  //    语言标记是「整批共享」的，随请求体外层只带一次；如果 app_boot 抢在
+  //    读 prefs 之前发出，这批事件就没有 locale，后台分语言统计里会全部
+  //    落进 unknown（实测 51 台设备 100% 是 unknown）。这里先用系统语言
+  //    占位（同步、无 IO），读到用户显式选择后再覆盖。
+  Analytics.setLocale(_detectSystemLocale());
   // 1) 标记 Dart 已跑起来（index.html 的 web_stuck 兜底据此判断）
   markAppBooted();
   // 2) 取走 index.html 在 Dart 启动前记下的 web_load（白屏时长），
