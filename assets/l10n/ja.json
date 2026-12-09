@@ -1645,5 +1645,11 @@
   "home.delete_account_confirm_btn": "完全に削除",
   "home.delete_account_success": "アカウントを削除しました",
   "game.discover_title": "発見",
-  "game.discover_hint": "カードを1枚選んで手札に加える"
+  "game.discover_hint": "カードを1枚選んで手札に加える",
+  "game.confirm_exit_pk_content": "今退出すると途中放棄とみなされ、次回のPKで{seconds}秒待つ必要があります。退出しますか？",
+  "game.confirm_exit_pk_title": "対戦を放棄しますか？",
+  "match.penalty_title": "退出ペナルティ",
+  "match.penalty_content": "前回のPK対戦を途中で退出しました。あと{seconds}秒待つ必要があります。",
+  "match.penalty_ready": "マッチング可能",
+  "match.penalty_note": "再度途中退出すると待ち時間が長くなります。"
 }

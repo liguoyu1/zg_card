@@ -1717,5 +1717,11 @@
   "home.delete_account_confirm_btn": "永久删除账号",
   "home.delete_account_success": "账号已删除",
   "game.discover_title": "发现",
-  "game.discover_hint": "选择一张加入手牌"
+  "game.discover_hint": "选择一张加入手牌",
+  "game.confirm_exit_pk_content": "现在退出算一次中途退出，下次进 PK 需等待 {seconds} 秒。确定退出？",
+  "game.confirm_exit_pk_title": "确认放弃对局？",
+  "match.penalty_title": "退出惩罚",
+  "match.penalty_content": "你上一局 PK 中途退出了，还需等待 {seconds} 秒才能再次匹配。",
+  "match.penalty_ready": "可以匹配",
+  "match.penalty_note": "再次中途退出，等待时间会更长。"
 }

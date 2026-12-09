@@ -49,7 +49,8 @@ export async function buildReport(rawDays: number) {
              FILTER (WHERE created_at::date = CURRENT_DATE)::int AS dau,
            MIN(created_at)::date                      AS since
     FROM analytics_events
-    WHERE created_at > NOW() - (${win})::interval`, []);
+    WHERE created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'`, []);
   const k0 = kpiRows[0] || {};
 
   // ── 2) 按天趋势 ────────────────────────────────────────────
@@ -67,6 +68,7 @@ export async function buildReport(rawDays: number) {
            COUNT(*) FILTER (WHERE name = 'l10n_miss')::int         AS l10n_miss
     FROM analytics_events
     WHERE created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'
     GROUP BY 1 ORDER BY 1`, []);
 
   // ── 3) 漏斗（次数 + 独立设备）────────────────────────────────
@@ -77,6 +79,7 @@ export async function buildReport(rawDays: number) {
            MAX(created_at)                  AS last_at
     FROM analytics_events
     WHERE created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'
     GROUP BY name`, []);
   const byName = new Map(funnelRows.map((r: any) => [r.name, r]));
   const funnel = FUNNEL_ORDER.map((name) => {
@@ -99,12 +102,14 @@ export async function buildReport(rawDays: number) {
       SELECT client_id, MIN(created_at::date) AS cohort
       FROM analytics_events
       WHERE client_id IS NOT NULL
+        AND client_id NOT LIKE 't-%'
       GROUP BY client_id
     ),
     activity AS (
       SELECT DISTINCT client_id, created_at::date AS day
       FROM analytics_events
       WHERE client_id IS NOT NULL
+        AND client_id NOT LIKE 't-%'
         AND created_at > NOW() - INTERVAL '45 days'
     )
     SELECT TO_CHAR(f.cohort, 'YYYY-MM-DD') AS cohort,
@@ -126,6 +131,7 @@ export async function buildReport(rawDays: number) {
            COUNT(DISTINCT client_id)::int AS devices
     FROM analytics_events
     WHERE created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'
     GROUP BY platform ORDER BY count DESC`, []);
 
   const locales = await safe<any[]>('locales', () => prisma.$queryRaw`
@@ -134,6 +140,7 @@ export async function buildReport(rawDays: number) {
            COUNT(DISTINCT client_id)::int AS devices
     FROM analytics_events
     WHERE created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'
     GROUP BY locale ORDER BY count DESC`, []);
 
   // ── 6) 对局质量（来自 params）────────────────────────────────
@@ -144,6 +151,7 @@ export async function buildReport(rawDays: number) {
     FROM analytics_events
     WHERE name = 'battle_begin'
       AND created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'
     GROUP BY 1 ORDER BY count DESC`, []);
 
   // 对局结果分布：胜率是最直观的体验指标
@@ -153,6 +161,7 @@ export async function buildReport(rawDays: number) {
     FROM analytics_events
     WHERE name = 'battle_end'
       AND created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'
     GROUP BY 1 ORDER BY count DESC`, []);
 
   // 帧耗时/对局时长分布：粗看牌桌有没有明显卡顿或速崩
@@ -163,7 +172,8 @@ export async function buildReport(rawDays: number) {
     FROM analytics_events
     WHERE name = 'battle_end'
       AND params ? 'duration_ms'
-      AND created_at > NOW() - (${win})::interval`, [{ samples: 0, p50: null, p90: null }]);
+      AND created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'`, [{ samples: 0, p50: null, p90: null }]);
 
   // 匹配等待：match_start → 出结果 的耗时，直接反映「PK 是否有人」
   const matchWait = await safe<any[]>('match_wait', () => prisma.$queryRaw`
@@ -173,7 +183,8 @@ export async function buildReport(rawDays: number) {
     FROM analytics_events
     WHERE name IN ('match_found', 'match_fallback_ai', 'match_cancel')
       AND params ? 'wait_ms'
-      AND created_at > NOW() - (${win})::interval`, [{ samples: 0, p50: null, p90: null }]);
+      AND created_at > NOW() - (${win})::interval
+      AND client_id NOT LIKE 't-%'`, [{ samples: 0, p50: null, p90: null }]);
 
   return {
     days,

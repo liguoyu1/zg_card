@@ -71,6 +71,7 @@ class AppRouter {
             missionContext: args.missionContext,
             runHp: args.runHp,
             opponentHero: args.opponentHero,
+            isPkFlow: args.isPkFlow,
           );
         },
       ),
@@ -91,6 +92,7 @@ class AppRouter {
             isOnline: args.isOnline,
             opponentHero: args.opponentHero,
             isHost: args.isHost,
+            isPkFlow: args.isPkFlow,
             matchId: args.matchId,
             oppId: args.oppId,
           );

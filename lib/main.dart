@@ -19,6 +19,7 @@ import 'domain/services/ad_service_factory.dart';
 import 'domain/services/purchase_service.dart';
 import 'domain/services/quest_manager.dart';
 import 'l10n/locale_service.dart';
+import 'domain/services/auth_service.dart' show AuthState;
 import 'presentation/providers/auth_provider.dart';
 import 'routing/app_router.dart';
 
@@ -178,6 +179,14 @@ class _WarringStatesAppState extends ConsumerState<WarringStatesApp>
 
   @override
   Widget build(BuildContext context) {
+    // 埋点设备标识跟随登录账号：
+    // 登录后同一账号在多台设备上算一个设备（clientId = u-<playerId>），
+    // 否则换个设备、清个缓存就变成「新设备」，DAU 和留存全失真。
+    // 初始态由 initState 里的 loadSession() 触发，这里只处理后续变更。
+    ref.listen<AuthState?>(authProvider, (_, next) {
+      Analytics.setAccountId(next?.playerId);
+    });
+
     return MaterialApp.router(
       title: '\u6218\u56FD\u5361\u724C',
       debugShowCheckedModeBanner: false,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide Card, Hero;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,7 @@ import '../../l10n/locale_service.dart';
 import '../../data/analytics/analytics.dart';
 import '../../data/analytics/analytics_event.dart';
 import '../../data/persistence/save_manager.dart';
+import '../../domain/services/abandon_penalty.dart';
 import '../../domain/services/match_policy.dart';
 import '../../domain/services/services.dart' show AIDifficulty;
 import 'game_screen_args.dart';
@@ -57,10 +60,45 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
   /// 降级时使用的 AI 难度
   AIDifficulty _fallbackDifficulty = AIDifficulty.normal;
 
+  /// 中途退出惩罚的剩余冷却。> 0 时不发起匹配，只显示倒计时。
+  Duration _cooldownLeft = Duration.zero;
+  Timer? _cooldownTimer;
+
   @override
   void initState() {
     super.initState();
-    _startMatching();
+    _bootMatching();
+  }
+
+  /// 进匹配页的第一件事：先看有没有「中途退出」的冷却。
+  ///
+  /// 为什么在客户端拦而不是服务端：这事只需要让「随手退」有点成本，
+  /// 不是反作弊。为它加服务端计数与鉴权不值得，本地一份就够。
+  Future<void> _bootMatching() async {
+    final left = await AbandonPenalty.remainingCooldown();
+    if (!mounted) return;
+    if (left <= Duration.zero) {
+      await _startMatching();
+      return;
+    }
+    setState(() => _cooldownLeft = left);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      final next = _cooldownLeft - const Duration(seconds: 1);
+      if (next <= Duration.zero) {
+        t.cancel();
+        setState(() => _cooldownLeft = Duration.zero);
+        _startMatching();
+      } else {
+        setState(() => _cooldownLeft = next);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _cooldownTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _startMatching() async {
@@ -233,6 +271,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
         playerId: 'player_1',
         playerHero: widget.selectedHero,
         difficulty: _fallbackDifficulty,
+        // 虽然是单机引擎在跑，但玩家是从匹配页进来的，退出要算中途退出
+        isPkFlow: true,
       ));
       return;
     }
@@ -256,6 +296,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
       opponentHero: opponentHero,
       isOnline: true,
       isHost: isHost,
+      isPkFlow: true,
       matchId: _matchId,
       oppId: _opponentId,
     ));
@@ -271,6 +312,44 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
         foregroundColor: AppTheme.parchment,
       ),
       body: Center(child: _buildContent()),
+    );
+  }
+
+  /// 中途退出的冷却界面：告诉玩家要等多久、为什么，而不是干等一个转圈。
+  Widget _buildCooldown() {
+    final shown = _cooldownLeft.inSeconds < 1 ? 1 : _cooldownLeft.inSeconds;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.hourglass_bottom_rounded, size: 72, color: AppTheme.goldAccent),
+        const SizedBox(height: 24),
+        Text(LocaleService.I.t('match.penalty_title'),
+            style: const TextStyle(color: AppTheme.parchment, fontSize: 22, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Text(
+            LocaleService.I.t('match.penalty_content', args: {'seconds': '$shown'}),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 14, height: 1.5),
+          ),
+        ),
+        const SizedBox(height: 20),
+        // 倒计时本身要大而清楚，玩家才知道这不是卡住了
+        Text('$shown',
+            style: const TextStyle(
+                color: AppTheme.goldAccent, fontSize: 48, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Text(LocaleService.I.t('match.penalty_note'),
+            style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+        const SizedBox(height: 28),
+        OutlinedButton.icon(
+          onPressed: () { if (context.canPop()) context.pop(); },
+          icon: const Icon(Icons.arrow_back),
+          label: Text(LocaleService.I.t('common.cancel')),
+          style: OutlinedButton.styleFrom(foregroundColor: AppTheme.parchment),
+        ),
+      ],
     );
   }
 
@@ -294,6 +373,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
   }
 
   Widget _buildContent() {
+    // 冷却优先于一切状态：没冷却完就不发起匹配
+    if (_cooldownLeft > Duration.zero) return _buildCooldown();
     switch (_status) {
       case MatchQueueStatus.idle:
         return Text(LocaleService.I.t('matchmaking.connecting'), style: const TextStyle(color: AppTheme.parchment));

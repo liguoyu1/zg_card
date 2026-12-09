@@ -7,6 +7,7 @@ import '../../domain/models/hero.dart' as hero;
 import '../../domain/models/card.dart' as domain;
 import '../../domain/models/player.dart';
 import '../../domain/models/game_state.dart';
+import '../../domain/services/abandon_penalty.dart';
 import '../../domain/services/services.dart';
 import '../../data/balance_service.dart';
 import '../../presentation/providers/online_game_provider.dart';
@@ -149,6 +150,8 @@ class GameScreen extends ConsumerStatefulWidget {
   final hero.Hero? opponentHero; // Roguelite: 指定对手
   final bool isOnline;
   final bool isHost;
+  /// 是否经 PK 匹配进入（含降级成 AI 的对局），决定中途退出是否要冷却
+  final bool isPkFlow;
   final String? matchId;
   final String? oppId;
 
@@ -162,6 +165,7 @@ class GameScreen extends ConsumerStatefulWidget {
     this.opponentHero,
     this.isOnline = false,
     this.isHost = false,
+    this.isPkFlow = false,
     this.matchId,
     this.oppId,
   });
@@ -867,6 +871,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
         P.durationMs: DateTime.now().difference(_gameStartTime).inMilliseconds,
         P.heroId: widget.playerHero.id,
       });
+      // 完整打完一局 → 之前的「中途退出」记录一笔勾销
+      if (widget.isPkFlow) AbandonPenalty.clearOnFinish();
       getAdService().gameplayStop();
       _adGameplayActive = false;
       if (isPlayerWinner) _generateReward();
@@ -1765,8 +1771,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
   /// 法术目标是否有效
   bool _isValidSpellTarget(String id) => _spellTargetIds.contains(id);
 
+  /// 退出按钮。
+  /// 图标用「门+箭头」而不是旗子：旗子在卡牌游戏里是「投降/认输」，
+  /// 玩家不会把它理解为「离开牌桌」，容易被当成装饰忽略掉。
   Widget _confirmExitButton() =>
-      _roundIconBtn(Icons.flag_rounded, _confirmExit, tooltip: LocaleService.I.t('game.exit'));
+      _roundIconBtn(Icons.exit_to_app_rounded, _confirmExit, tooltip: LocaleService.I.t('game.exit'));
 
   /// 底栏圆形图标按钮（日志/认输）
   Widget _roundIconBtn(IconData icon, VoidCallback onTap, {String? badge, String? tooltip}) {
@@ -1854,15 +1863,50 @@ class _GameScreenState extends ConsumerState<GameScreen>
     );
   }
 
-  void _confirmExit() {
+  /// 退出确认。
+  ///
+  /// PK/联机对局额外告知代价：中途退出下次进 PK 要等 N 秒。
+  /// 单人打 AI 不罚——那是玩家自己的时间，罚了只会让人关游戏。
+  Future<void> _confirmExit() async {
+    // 先把这个代价算出来再弹窗，避免弹窗出现后数字才跳变
+    int penaltySeconds = 0;
+    if (widget.isPkFlow && !_gameEndProcessed) {
+      penaltySeconds = await AbandonPenalty.secondsIfAbandonNow();
+    }
+    if (!mounted) return;
+
+    final willPunish = penaltySeconds > 0;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(LocaleService.I.t('game.confirm_exit_title')),
-        content: Text(LocaleService.I.t('game.confirm_exit_content')),
+        title: Text(LocaleService.I.t(
+            willPunish ? 'game.confirm_exit_pk_title' : 'game.confirm_exit_title')),
+        content: Text(willPunish
+            ? LocaleService.I.t('game.confirm_exit_pk_content',
+                args: {'seconds': '$penaltySeconds'})
+            : LocaleService.I.t('game.confirm_exit_content')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(LocaleService.I.t('common.cancel'), style: const TextStyle(color: AppTheme.textSecondary))),
-          FilledButton(onPressed: () { Navigator.pop(ctx); context.go('/'); }, child: Text(LocaleService.I.t('game.confirm_exit_action'))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(LocaleService.I.t('common.cancel'),
+                  style: const TextStyle(color: AppTheme.textSecondary))),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              if (willPunish) await AbandonPenalty.recordAbandon();
+              // 退出行为本身记一笔：后台能回答「有多少局是被中途放弃的」
+              Analytics.log(Ev.battleEnd, {
+                P.mode: widget.isOnline ? 'online' : 'solo',
+                P.result: 'abandon',
+                P.durationMs:
+                    DateTime.now().difference(_gameStartTime).inMilliseconds,
+                P.heroId: widget.playerHero.id,
+              });
+              if (!mounted) return;
+              context.go('/');
+            },
+            child: Text(LocaleService.I.t('game.confirm_exit_action')),
+          ),
         ],
       ),
     );

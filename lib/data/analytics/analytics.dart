@@ -102,7 +102,34 @@ class Analytics {
     }
   }
 
+  /// 当前登录账号 id。登录后 clientId 会切成 `u-<playerId>`，
+  /// 这样同一个人在手机和电脑上登录只算**一个**设备，而不是两个。
+  static String? _accountId;
+
+  /// 切换账号归属（登录 / 退出时调用，传 null 表示退出登录）。
+  ///
+  /// 为什么需要：原始 clientId 只是「这台浏览器」的随机串。
+  /// 玩家换设备登录、或清了缓存，就会被当成新设备，留存和 DAU 全部失真。
+  /// 登录后改用账号 id，跨设备合并；未登录仍退回浏览器 id。
+  static Future<void> setAccountId(String? id) async {
+    if (_accountId == id) return;
+    _accountId = id;
+    if (id == null || id.isEmpty) {
+      _accountId = null;
+      _clientId = await _ensureClientId();
+    } else {
+      _clientId = 'u-$id';
+    }
+  }
+
   static Future<String> _ensureClientId() async {
+    // 测试流量：URL 带 ?t=1 打开的会话，clientId 一律 `t-` 前缀。
+    // 后台报表默认排除这批数据——否则自己反复点页面的流量会全部混进
+    // 真实指标（每开一个无痕窗口或新 context 都是一台「新设备」）。
+    if (Uri.base.queryParameters['t'] == '1') {
+      final rnd = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+      return 't-$rnd';
+    }
     final prefs = await SharedPreferences.getInstance();
     var id = prefs.getString('analytics_client_id');
     if (id == null || id.isEmpty) {
