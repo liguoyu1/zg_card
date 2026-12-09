@@ -635,15 +635,32 @@ class ProtectRoleEffect implements CardEffect {
   }
 }
 
-/// 记录全体友方随从为下回合开始时死亡
+/// 「破釜沉舟」B014：使所有友方随从获得 +2/+2，下回合开始时全部死亡。
+///
+/// 注意这是**两段效果**，早先只实现了后半段（标记待死亡），
+/// 面板 buff 完全没加 —— 卡面写着「+2/+2，下回合全死」，
+/// 实际打出去只是让全排白白送死，是一张纯亏卡的假牌。
 class PendingDeathEffect implements CardEffect {
   const PendingDeathEffect();
   @override
-  String get name => '下回合全体随从死亡';
+  String get name => '全体友方随从 +2/+2，下回合开始时死亡';
   @override
   GameState execute(GameState state, String playerId, String? targetId) {
     final p = state.getCurrentPlayer(playerId);
-    return state.updatePlayer(p.copyWith(pendingDeathIds: p.board.map((c) => c.id).toList()));
+    if (p.board.isEmpty) return state; // 空场无事发生
+    // 先加 buff，再记录待死亡。
+    // maxHealth 必须同步抬升，否则随从会在回合结束时被「治疗」回原上限。
+    final buffed = p.board
+        .map((c) => c.copyWith(
+              attack: c.attack + 2,
+              health: c.health + 2,
+              maxHealth: c.maxHealth + 2,
+            ))
+        .toList();
+    return state.updatePlayer(p.copyWith(
+      board: buffed,
+      pendingDeathIds: buffed.map((c) => c.id).toList(),
+    ));
   }
 }
 
