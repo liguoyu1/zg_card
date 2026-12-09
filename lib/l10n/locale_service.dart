@@ -1,7 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+
+import 'l10n_text_loader.dart';
 
 /// 轻量 i18n 服务 — 字符串 Map 方案
 /// 加载 assets/l10n/{locale}.json 并通过 t() 方法提供键值查找
@@ -32,12 +33,11 @@ class LocaleService {
     _localeCode = localeCode;
     try {
       _enData ??= json.decode(
-              await rootBundle.loadString('assets/l10n/en.json'))
+              await loadL10nText('assets/l10n/en.json'))
           as Map<String, dynamic>;
     } catch (_) {}
     try {
-      final jsonStr =
-          await rootBundle.loadString('assets/l10n/$localeCode.json');
+      final jsonStr = await loadL10nText('assets/l10n/$localeCode.json');
       _data = json.decode(jsonStr) as Map<String, dynamic>;
     } catch (e) {
       debugPrint('LocaleService: 加载 $localeCode.json 失败 ($e)，回退 en');
