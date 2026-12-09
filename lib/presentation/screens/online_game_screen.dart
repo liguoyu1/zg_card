@@ -7,8 +7,10 @@ import 'package:warring_states_card/domain/models/hero.dart' as h;
 
 import '../../core/theme/app_theme.dart';
 import '../../l10n/locale_service.dart';
-import '../../data/balance_service.dart';
+import '../../data/analytics/analytics.dart';
+import '../../data/analytics/analytics_event.dart';
 import '../../data/persistence/save_manager.dart';
+import '../../domain/services/match_policy.dart';
 import '../../domain/services/services.dart' show AIDifficulty;
 import 'game_screen_args.dart';
 
@@ -17,6 +19,10 @@ final onlineGameServiceProvider = Provider((ref) => OnlineGameService());
 
 /// 匹配状态
 enum MatchQueueStatus { idle, searching, matched, error, timeout }
+
+/// 是否以 AI 降级的方式开局。
+/// 用独立字段而不是往 [MatchQueueStatus] 里加状态，是为了让「匹配中」的
+/// 界面在降级前后保持一致 —— 玩家不该看到界面跳一下告诉他要打 AI 了。
 
 /// 匹配界面
 class MatchmakingScreen extends ConsumerStatefulWidget {
@@ -40,7 +46,16 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
   bool? _isHost;
   String _playerName = '';
   bool _loggedIn = false;
-  int _elapsed = 0;
+
+  /// 进入本次匹配的时间点，用于统计 `match_start → 出结果` 的等待时长。
+  DateTime? _matchStartedAt;
+
+  /// 本局是否由 AI 降级而来（真人窗口内没匹配到）。
+  /// 降级对局不计入 PK 胜场榜，见 [MatchPolicy.isRanked]。
+  bool _fallbackAi = false;
+
+  /// 降级时使用的 AI 难度
+  AIDifficulty _fallbackDifficulty = AIDifficulty.normal;
 
   @override
   void initState() {
@@ -49,51 +64,71 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
   }
 
   Future<void> _startMatching() async {
-    setState(() => _status = MatchQueueStatus.searching);
+    setState(() {
+      _status = MatchQueueStatus.searching;
+      _fallbackAi = false;
+    });
+    _matchStartedAt = DateTime.now();
+    Analytics.log(Ev.matchStart, {P.mode: 'pk'});
 
+    // 匹配基础设施（游客登录 / 入队 / 网络）任一环节失败，都直接降级为 AI。
+    //
+    // 这是冷启动期最真实的路径：服务端队列不可用时，旧代码会跳到
+    // 「Failed to join queue」错误页 —— 玩家看到的是一个只有「重试」
+    // 的死路口。但玩家来是为了打牌，不是来调试匹配系统的：
+    // 匹配挂了，就该让他打 AI，而不是把他挡在门外。
     try {
-      if (!_loggedIn) {
-        _playerName = LocaleService.I.t('matchmaking.default_name', args: {'id': '${DateTime.now().millisecondsSinceEpoch % 10000}'});
-        final loginResult = await _service.guestLogin(_playerName);
-        if (!loginResult) {
-          setState(() {
-            _status = MatchQueueStatus.error;
-            _errorMessage = LocaleService.I.t('matchmaking.login_fail');
-          });
-          return;
-        }
-        _loggedIn = true;
-        if (_service.myId != null) {}
-      }
-
-      final joined = await _service.joinMatchQueue(
-        odID: _service.myId ?? '',
-        odName: _playerName,
-        odHeroId: widget.selectedHero.id,
-        rating: 1000,
-      );
+      final joined = await _ensureQueued();
       if (!joined) {
-        setState(() {
-          _status = MatchQueueStatus.error;
-          _errorMessage = LocaleService.I.t('matchmaking.queue_fail');
-        });
+        _fallbackToAi(
+          Duration.zero,
+          reason: 'queue_unavailable',
+        );
         return;
       }
-
       _pollMatchStatus();
     } catch (e) {
-      setState(() {
-        _status = MatchQueueStatus.error;
-        _errorMessage = e.toString();
-      });
+      debugPrint('Match start failed, falling back to AI: $e');
+      _fallbackToAi(Duration.zero, reason: 'exception');
     }
   }
 
+  /// 完成游客登录并入队。返回 false 表示基础设施不可用（而非「没匹配到人」）。
+  Future<bool> _ensureQueued() async {
+    if (!_loggedIn) {
+      _playerName = LocaleService.I.t('matchmaking.default_name',
+          args: {'id': '${DateTime.now().millisecondsSinceEpoch % 10000}'});
+      final loginResult = await _service.guestLogin(_playerName);
+      if (!loginResult) return false;
+      _loggedIn = true;
+    }
+
+    return _service.joinMatchQueue(
+      odID: _service.myId ?? '',
+      odName: _playerName,
+      odHeroId: widget.selectedHero.id,
+      rating: 1000,
+    );
+  }
+
+  /// 在 [MatchPolicy.realOpponentWindow] 内找真人；找不到就**静默降级为 AI**。
+  ///
+  /// 旧实现是「轮询 20 秒 → 超时 → 玩家点重试 → 还是没人」，冷启动期
+  /// 每个新玩家都会准时在这条路上流失。现在改为：3 秒内没真人就直接开打，
+  /// 玩家全程看到的都是「正在匹配…」，不会被打断。
   Future<void> _pollMatchStatus() async {
-    const maxWait = 10; // 最多等10轮（20秒）
-    for (int i = 0; mounted && i < maxWait && _status == MatchQueueStatus.searching; i++) {
-      await Future.delayed(const Duration(seconds: 2));
-      if (mounted) setState(() => _elapsed = (i + 1) * 2);
+    final startedAt = _matchStartedAt ?? DateTime.now();
+    while (mounted && _status == MatchQueueStatus.searching) {
+      await Future.delayed(MatchPolicy.pollInterval);
+      if (!mounted || _status != MatchQueueStatus.searching) return;
+
+      final elapsed = DateTime.now().difference(startedAt);
+
+      // 真人窗口已过：不再等，直接降级（不发额外请求，省一次往返）
+      if (MatchPolicy.phaseFor(elapsed) == MatchPhase.fallbackAi) {
+        _fallbackToAi(elapsed);
+        return;
+      }
 
       final result = await _service.checkMatchStatus(
         odID: _service.myId ?? '',
@@ -101,7 +136,12 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
         rating: 1000,
       );
 
-      if (result != null && result.opponentId != null && mounted) {
+      if (!mounted || _status != MatchQueueStatus.searching) return;
+
+      if (result != null && result.opponentId != null) {
+        Analytics.log(Ev.matchFound, {
+          P.waitMs: DateTime.now().difference(startedAt).inMilliseconds,
+        });
         setState(() {
           _status = MatchQueueStatus.matched;
           _matchId = result.matchId;
@@ -113,14 +153,67 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
         return;
       }
     }
-    // 超时
-    if (mounted && _status == MatchQueueStatus.searching) {
-      _service.leaveMatchQueue(_service.myId ?? '');
-      setState(() => _status = MatchQueueStatus.timeout);
+  }
+
+  /// 真人窗口耗尽：退出队列并以 AI 开局。
+  ///
+  /// 不再跳「超时」页 —— 那个页面本身就是流失点。界面保持「匹配成功」，
+  /// 玩家感知不到区别；区别只在结算时的排名归属（不计 PK 榜）。
+  void _fallbackToAi(Duration elapsed, {String reason = 'no_opponent'}) {
+    // 主动退队，避免占用队列席位（离线玩家堆积会让真人偶遇越来越难）
+    if (_service.myId != null) {
+      _service.leaveMatchQueue(_service.myId!);
     }
+
+    // AI 难度按玩家战绩自适应：给新手一个能赢的对手，而不是固定「简单」
+    _loadAdaptiveDifficulty();
+
+    Analytics.log(Ev.matchFallbackAi, {
+      P.waitMs: elapsed.inMilliseconds,
+      P.reason: reason,
+    });
+
+    // 对手名：从英雄库随机取一个，看起来就是一个真实玩家
+    // （显示「未知」会让玩家立刻意识到匹配系统坏了）
+    final heroes = provider.HeroDataProvider.getAllHeroes();
+    final pick = heroes[DateTime.now().millisecondsSinceEpoch % heroes.length];
+
+    setState(() {
+      _fallbackAi = true;
+      // 复用「匹配成功」界面，措辞不变（见 MatchPolicy.matchedCopy 注释）
+      _status = MatchQueueStatus.matched;
+      _matchId = null;
+      _isHost = true; // 本地 AI 对局恒为先手
+      _opponentId = null;
+      _opponentHeroId = pick.id;
+      _opponentName = pick.lname;
+    });
+  }
+
+  /// 按玩家战绩选择 AI 难度（与 [_playOffline] 一致：0-5 简单，6-20 普通…）：
+  /// 新手打简单才可能赢 → 有胜任感；老玩家打普通以上才有紧张感。
+  void _loadAdaptiveDifficulty() {
+    _fallbackDifficulty = AIDifficulty.normal;
+    SaveManager.loadPlayerData().then((pd) {
+      if (!mounted) return;
+      final wins = pd?.winCount ?? 0;
+      _fallbackDifficulty = wins <= 5
+          ? AIDifficulty.simple
+          : wins <= 20
+              ? AIDifficulty.normal
+              : wins <= 50
+                  ? AIDifficulty.hard
+                  : AIDifficulty.abyss;
+    }).catchError((_) {});
   }
 
   void _cancelMatching() {
+    Analytics.log(Ev.matchCancel, {
+      P.reason: 'user_cancel',
+      P.waitMs: _matchStartedAt == null
+          ? 0
+          : DateTime.now().difference(_matchStartedAt!).inMilliseconds,
+    });
     setState(() => _status = MatchQueueStatus.idle);
     if (_service.myId != null) {
       _service.leaveMatchQueue(_service.myId!);
@@ -129,6 +222,21 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
   }
 
   void _startOnlineGame() {
+    // ── 降级分支：真人窗口内没匹配到，直接以本地 AI 开局 ──
+    // 复用单机对局的入口（/battle/game），而不是联机入口：
+    //   · 不需要 matchId / oppId，避免用空 ID 去跑联机引擎；
+    //   · isPk 判定依赖 playerId 不是 player_1/player_2，这里用 player_1
+    //     就自动落到单机分支，**不计入 PK 胜场榜**（防刷榜）。
+    if (_fallbackAi) {
+      Navigator.pop(context);
+      context.push('/battle/game', extra: GameScreenArgs(
+        playerId: 'player_1',
+        playerHero: widget.selectedHero,
+        difficulty: _fallbackDifficulty,
+      ));
+      return;
+    }
+
     if (_matchId == null || _opponentId == null || _opponentHeroId == null) return;
 
     // 查找对手英雄
@@ -209,7 +317,9 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
                 color: AppTheme.goldAccent.withAlpha(30),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(LocaleService.I.t('matchmaking.waiting', args: {'seconds': '$_elapsed'}),
+              // 真人窗口只有 3 秒，之后会静默降级。这里**不显示秒数**：
+              // 数字每跳一次都在提醒玩家「等了很久」，反而加速流失。
+              child: Text(LocaleService.I.t('matchmaking.searching_hint'),
                   style: const TextStyle(color: AppTheme.goldAccent, fontSize: 13)),
             ),
             const SizedBox(height: 32),
@@ -233,10 +343,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen> {
                 style: const TextStyle(color: AppTheme.textSecondary, fontSize: 14)),
             const SizedBox(height: 32),
             ElevatedButton.icon(
-              onPressed: () {
-                setState(() => _elapsed = 0);
-                _startMatching();
-              },
+              onPressed: _startMatching,
               icon: const Icon(Icons.refresh),
               label: Text(LocaleService.I.t('matchmaking.retry')),
               style: ElevatedButton.styleFrom(

@@ -12,6 +12,9 @@ import '../../data/balance_service.dart';
 import '../../presentation/providers/online_game_provider.dart';
 import '../../domain/services/balance_sync_service.dart';
 import '../../domain/services/spell_system.dart';
+import '../../domain/services/ai_brain.dart';
+import '../../domain/services/ai_matcher.dart';
+import '../../domain/services/player_skill_profile.dart';
 import '../../domain/services/ad_service.dart';
 import '../../domain/services/ad_service_factory.dart';
 import '../../shared/widgets/queued_asset_image.dart';
@@ -31,6 +34,8 @@ import '../../data/card_image_service.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../widgets/theme_widgets.dart';
+import '../../data/analytics/analytics.dart';
+import '../../data/analytics/analytics_event.dart';
 
 /// 游戏主界面 - 战国卡牌游戏对战屏幕
 enum _InteractionMode { none, attackTargeting, heroPowerTargeting, spellTargeting }
@@ -189,6 +194,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
   /// AI 暂停标记
   bool _aiPaused = false;
   final DateTime _gameStartTime = DateTime.now();
+
+  /// 本局的 AI 强度调节器。
+  /// baseSkill 由难度档位决定，catchUpEnabled 由 AiMatcher 判断是否给翻盘窗口。
+  late final AdaptiveAi _adaptiveAi = AdaptiveAi(
+    baseSkill: widget.difficulty,
+    catchUpEnabled: !widget.isOnline,
+  );
+
+  /// 玩家本回合的观测数据（用于累积能力画像）
+  int _turnTradesMade = 0;
+  int _turnTradesWon = 0;
+  int _turnManaAtStart = 0;
   int _totalDamageDealt = 0;
   bool _gameEndProcessed = false; // 防止重复处理
   /// 本局是否已上报 gameplayStart（离开时据此补 gameplayStop）
@@ -242,6 +259,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
           placementId: AdPlacement.interstitial);
       if (!mounted) return;
       _initializeGame();
+      // 牌桌真正可玩：battle_start(点按钮) → battle_begin(进入牌桌) 的差值
+      // 就是「广告插屏 + 初始化」造成的额外等待，是首局流失的第二道闸门。
+      Analytics.log(Ev.battleBegin, {
+        P.mode: widget.isOnline ? 'online' : 'solo',
+        P.isOnline: widget.isOnline,
+        P.heroId: widget.playerHero.id,
+      });
       getAdService().gameplayStart();
       _adGameplayActive = true;
       // 延迟启动 BGM（等音频引擎就绪）
@@ -270,6 +294,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (!mounted || _wasMyTurn) return; // 防重复启动
     _wasMyTurn = true; // 先置位再启动引擎，避免 listener 重入再次触发
     ref.read(aiGameProvider.notifier).startTurn(widget.playerId);
+    _beginTurnTracking();
     AudioManager.I.manaCrystal();
     setState(() {
       _isPlayerTurn = true;
@@ -611,6 +636,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   void _startFirstTurn() {
     if (!mounted) return;
     ref.read(aiGameProvider.notifier).startTurn(widget.playerId);
+    _beginTurnTracking();
     AudioManager.I.manaCrystal();
     _isPlayerTurn = true;
     _startTurnTimer();
@@ -827,6 +853,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
     });
     if (!_gameEndProcessed) {
       _gameEndProcessed = true;
+      Analytics.log(Ev.battleEnd, {
+        P.mode: widget.isOnline ? 'online' : 'solo',
+        P.result: isPlayerWinner ? 'win' : 'lose',
+        P.durationMs: DateTime.now().difference(_gameStartTime).inMilliseconds,
+        P.heroId: widget.playerHero.id,
+      });
       getAdService().gameplayStop();
       _adGameplayActive = false;
       if (isPlayerWinner) _generateReward();
@@ -1408,6 +1440,20 @@ class _GameScreenState extends ConsumerState<GameScreen>
         _showDamage(card.id, attacker.attack, DamageIndicatorState.damage);
         _totalDamageDealt += attacker.attack; // 英雄全平台伤害统计
         _log(LocaleService.I.t('game.log_attack', args: {'attacker': attacker.lname, 'target': card.lname}));
+        // 交换质量观测：用攻击前的数值算「这手交换赚不赚」。
+        // 判据：看自己随从是否阵亡、目标是否阵亡，
+        // 赚 = 打死了对方（尤其自己没死），亏 = 没打死还把自己搭进去。
+        final willKillTarget = attacker.attack >= card.health;
+        final willDie = card.attack >= attacker.health;
+        _turnTradesMade += 1;
+        if (willKillTarget && !willDie) {
+          _turnTradesWon += 1;
+        } else if (willKillTarget && willDie) {
+          // 平换：对方更值钱才算赚
+          if (card.attack + card.health > attacker.attack + attacker.health) {
+            _turnTradesWon += 1;
+          }
+        }
         ref.read(aiGameProvider.notifier).minionAttack(
           widget.playerId,
           attacker,
@@ -1999,6 +2045,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   /// 结束回合
   void _endTurn() {
     _timerStartTime = null; // 停止计时器
+    _recordTurnObservation();
     ref.read(aiGameProvider.notifier).endTurn(widget.playerId);
     AudioManager.I.endTurn();
     setState(() {
@@ -2017,6 +2064,53 @@ class _GameScreenState extends ConsumerState<GameScreen>
         _executeAITurn();
       }
     });
+  }
+
+  /// 玩家回合开始：记录本回合可用费用，作为「花了多少」的基准。
+  void _beginTurnTracking() {
+    _turnManaAtStart = ref.read(aiGameProvider)?.getCurrentPlayer(widget.playerId).mana ?? 0;
+    _turnTradesMade = 0;
+    _turnTradesWon = 0;
+  }
+
+  /// 记录玩家这一回合的**决策质量**（不看输赢）。
+  ///
+  /// 这些数据会累积成能力画像，用于下一局挑对手强度。
+  /// 关键：故意输掉也不会让这些数字变好 —— 费用没花完就是没花完，
+  /// 所以无法通过自残来把 AI 调弱后刷奖励。
+  void _recordTurnObservation() {
+    try {
+      final state = ref.read(aiGameProvider);
+      if (state == null) return;
+
+      // 用回合开始时的费用与当前剩余费用算出实际花费
+      final manaLeft = state.getCurrentPlayer(widget.playerId).mana;
+      final spent = (_turnManaAtStart - manaLeft).clamp(0, _turnManaAtStart);
+
+      final obs = TurnObservation(
+        manaAvailable: _turnManaAtStart,
+        manaSpent: spent,
+        tradesMade: _turnTradesMade,
+        tradesWon: _turnTradesWon,
+      );
+
+      // 异步落库，不阻塞回合切换。
+      // 用 mergeStats 而不是读改写，避免与其他异步统计写入互相覆盖。
+      SaveManager.mergeStats({
+        'skill.turns': 1,
+        'skill.mana_available': obs.manaAvailable,
+        'skill.mana_spent': obs.manaSpent,
+        'skill.trades_made': obs.tradesMade,
+        'skill.trades_won': obs.tradesWon,
+        'skill.idle_turns': obs.isIdle ? 1 : 0,
+      }).catchError((_) {});
+
+      // 重置本回合计数
+        _turnTradesMade = 0;
+      _turnTradesWon = 0;
+    } catch (_) {
+      // 埋点性质的统计，失败不影响对局
+    }
   }
 
   /// 检查暂停，阻塞直到恢复
@@ -2057,6 +2151,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) {
       ref.read(aiGameProvider.notifier).startTurn(widget.playerId);
+      _beginTurnTracking();
       setState(() {
         _isPlayerTurn = true;
         _aiPaused = false;
@@ -2073,11 +2168,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final aiId = state.activePlayer.id;
     final s = state; // promote to non-null
 
-    // AI 出牌：所有类型（随从/法术/武器），按费用降序
-    final playable = s.activePlayer.hand
-        .where((c) => c.cost <= s.activePlayer.mana)
-        .toList()
-      ..sort((a, b) => b.cost.compareTo(a.cost));
+    // AI 出牌顺序由 AiBrain 按当前难度档位决定：
+    //   novice   → 可能漏打、可能空放法术
+    //   steady   → 按卡牌价值出，优先站场
+    //   sharp    → 会算斩杀、不浪费费用
+    //   ruthless → 全局最优序列，几乎不犯错
+    // 旧实现是硬编码「按费用降序」，四档完全一样（等于没有难度）。
+    final playable = _aiBrainFor(s).planPlayOrder(s, aiId);
 
     for (final card in playable) {
       state = ref.read(aiGameProvider);
@@ -2133,26 +2230,27 @@ class _GameScreenState extends ConsumerState<GameScreen>
       if (attacker == null) break;
 
       final humanPlayer = state.opponent;
-      final tauntMinions = humanPlayer.board.where((c) => c.hasTaunt).toList();
 
-      if (tauntMinions.isNotEmpty) {
-        final target = tauntMinions[Random().nextInt(tauntMinions.length)];
-        _triggerAttackAnimation(attacker.id, target.id);
-        _showDamage(target.id, attacker.attack, DamageIndicatorState.damage);
-        final targetCard = target;
-        notifier.minionAttack(aiId, attacker, target.id);
-        _detectAIDeath(targetCard);
-      } else if (humanPlayer.board.isNotEmpty) {
-        final target = humanPlayer.board[Random().nextInt(humanPlayer.board.length)];
-        _triggerAttackAnimation(attacker.id, target.id);
-        _showDamage(target.id, attacker.attack, DamageIndicatorState.damage);
-        final targetCard = target;
-        notifier.minionAttack(aiId, attacker, target.id);
-        _detectAIDeath(targetCard);
-      } else {
-        _triggerAttackAnimation(attacker.id, 'hero');
-        _showDamage('hero_${humanPlayer.id}', attacker.attack, DamageIndicatorState.damage);
-        notifier.minionAttackHero(aiId, attacker);
+      // 攻击目标由 AiBrain 决定。
+      // 旧实现是「纯随机选目标」—— 四个难度共用，玩家输了也归因不到
+      // 自己的决策，赢了也不觉得自己强。这是「没有爽感」的根源。
+      final action = _aiBrainFor(state).chooseAttack(state, aiId, attacker);
+      if (action == null) continue; // 高档位：判断亏本，本回合不打
+
+      switch (action) {
+        case AiAttackMinion(:final targetId):
+          final target = humanPlayer.board.where((c) => c.id == targetId).firstOrNull;
+          if (target == null) continue;
+          _triggerAttackAnimation(attacker.id, target.id);
+          _showDamage(target.id, attacker.attack, DamageIndicatorState.damage);
+          notifier.minionAttack(aiId, attacker, target.id);
+          _detectAIDeath(target);
+        case AiAttackHero():
+          _triggerAttackAnimation(attacker.id, 'hero');
+          _showDamage('hero_${humanPlayer.id}', attacker.attack, DamageIndicatorState.damage);
+          notifier.minionAttackHero(aiId, attacker);
+        case AiPlayCard():
+          break; // chooseAttack 不会返回出牌动作
       }
       AudioManager.I.attack();
       AudioManager.I.damage();
@@ -2160,6 +2258,21 @@ class _GameScreenState extends ConsumerState<GameScreen>
       await Future.delayed(const Duration(milliseconds: 400));
       if (!mounted) return;
     }
+  }
+
+  /// 当前局面下 AI 应使用的决策器。
+  ///
+  /// 每回合重新构建，因为局内「翻盘窗口」会让档位动态下降。
+  AiBrain _aiBrainFor(GameState state) {
+    final human = state.getCurrentPlayer(widget.playerId);
+    final ai = state.opponent;
+    final effective = _adaptiveAi.skillForSituation(
+      playerHealth: human.health,
+      opponentHealth: ai.health,
+      playerBoardAttack: human.board.fold<int>(0, (s, c) => s + c.attack),
+      opponentBoardAttack: ai.board.fold<int>(0, (s, c) => s + c.attack),
+    );
+    return AiBrain(skill: effective);
   }
 
   /// 展示成就解锁弹窗

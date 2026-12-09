@@ -16,6 +16,8 @@ import '../../shared/widgets/queued_asset_image.dart';
 import '../../shared/widgets/ad_banner_slot.dart';
 import '../../shared/widgets/announcement_bar.dart';
 import '../../data/activity_service.dart';
+import '../../data/analytics/analytics.dart';
+import '../../data/analytics/analytics_event.dart';
 import '../../domain/models/card.dart' as domain;
 import '../../domain/services/card_data_provider.dart';
 import '../../domain/services/balance_sync_service.dart';
@@ -86,9 +88,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // 启动全局预加载：全部英雄 + 前一半卡牌（按展示顺序）进入后台队列（3 并发），
-    // 避免启动时一次性加载全部卡牌造成带宽压力；剩余卡牌由卡牌页/对局按需补齐。
-    AssetPreloadQueue.I.queueAll(CardImageService.getStartupPreloadPaths());
+    // 首页首屏**不需要任何卡牌图片**：头图是纯装饰，首屏只有 4 个入口按钮，
+    // 唯一用到卡图的地方是「每周试炼」弹窗（用户主动点开才渲染）。
+    //
+    // 以前这里预加载「全部英雄 + 一半卡牌」共 82 张图（实测约 2.9MB），
+    // 与 wasm / main.dart.wasm 抢带宽，是首屏最大的单项流量——
+    // 而用户在这一屏上看不到其中任何一张。
+    //
+    // 已移除。下游页面各自负责：
+    //   · hero_select_screen 进入时 queueAll(getAllHeroPaths())
+    //   · game_screen 进入时只加载本局双方用到的卡
+    //   · responsive_layout 切到卡牌页时补齐全部卡图
     _init();
   }
 
@@ -100,6 +110,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               .then((p) => p.getBool('tutorial_done') ?? false);
       if (!done && mounted) {
         setState(() => _showTutorial = true);
+        Analytics.log(Ev.tutorialShow);
       }
     } catch (_) {}
     // Xsolla 支付返回：优先消费 URL 状态并立即跳回商店（不依赖登录/云同步，避免卡在主页）
@@ -114,11 +125,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     // 先用本地存档渲染，避免账号同步期间空白/初始状态停留
     var d = await SaveManager.loadPlayerData();
-    if (mounted)
+    if (mounted) {
       setState(() {
         _cachedData = d;
         _loading = false;
       });
+      // 首屏可交互时刻：与 app_boot 一起构成「进得去吗」的判断，
+      // 与「愿不愿意玩」的 battle_start 分开统计。
+      Analytics.log(Ev.homeReady, {
+        P.isGuest: ref.read(authProvider)?.email == null,
+      });
+    }
     // 恢复登录态并等待首次云端同步完成，同步后刷新为账号最新资产
     await ref.read(authProvider.notifier).loadSession();
     final auth = ref.read(authProvider);
@@ -213,14 +230,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       icon: Icons.sports_kabaddi,
                                       label: LocaleService.I.t('home.pk').replaceAll('⚔', '').trim(),
                                       color: AppTheme.goldAccent,
-                                      onTap: () => context.push('/battle/hero-select?mode=pk'))),
+                                      onTap: () {
+                                        Analytics.log(Ev.battleStart, {P.mode: 'pk'});
+                                        context.push('/battle/hero-select?mode=pk');
+                                      })),
                               const SizedBox(width: 12),
                               Expanded(
                                   child: _buildModeTile(
                                       icon: Icons.explore_outlined,
                                       label: LocaleService.I.t('home.btn_adventure'),
                                       color: AppTheme.jade,
-                                      onTap: () => context.push('/shop/adventure'))),
+                                      onTap: () {
+                                        Analytics.log(Ev.battleStart, {P.mode: 'adventure'});
+                                        context.push('/shop/adventure');
+                                      })),
                             ]),
                           ),
                         ),
@@ -279,6 +302,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           TutorialOverlay(onComplete: () {
             SharedPreferences.getInstance().then(
                 (p) => p.setBool('tutorial_done', true));
+            Analytics.log(Ev.tutorialDone);
             if (mounted) setState(() => _showTutorial = false);
           }),
       ],
@@ -899,7 +923,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: WPressable(
-        onTap: () => context.push('/battle/hero-select'),
+        onTap: () {
+          Analytics.log(Ev.battleStart, {P.mode: 'solo_banner'});
+          context.push('/battle/hero-select');
+        },
         scale: 0.975,
         child: Container(
           height: 148,

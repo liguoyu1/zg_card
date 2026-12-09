@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/audio/audio.dart';
 import 'core/theme/app_theme.dart';
+import 'data/analytics/analytics.dart';
+import 'data/analytics/analytics_event.dart';
+import 'data/analytics/analytics_pending.dart';
 import 'data/persistence/save_manager.dart';
 import 'data/device_report_service.dart';
 import 'domain/services/battle_pass_service.dart';
@@ -21,6 +24,21 @@ import 'routing/app_router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // ── 埋点基线 ──
+  // 1) 标记 Dart 已跑起来（index.html 的 web_stuck 兜底据此判断）
+  markAppBooted();
+  // 2) 取走 index.html 在 Dart 启动前记下的 web_load（白屏时长），
+  //    即使玩家在首屏就关掉页面也不会丢。
+  final pending = await takePendingEvents();
+  for (final e in pending) {
+    final name = e['name'];
+    if (name is! String) continue;
+    final params = e['params'];
+    Analytics.log(name, params is Map ? Map<String, Object?>.from(params) : null);
+  }
+  Analytics.log(Ev.appBoot);
+  Analytics.logReturningVisitor();
 
   // 使用 path 策略（而非默认 hash 策略），使 /collection 等深层链接
   // 直接被 go_router 识别，否则 /collection 会被当作根路径 / 处理。
@@ -43,6 +61,8 @@ void main() async {
   }
  final savedLocale = prefs.getString('locale_code') ?? 'en';
   await LocaleService.I.init(localeCode: savedLocale);
+  // 埋点带语言标记，后台可按语言切分留存（不进每条事件参数，省体积）
+  Analytics.setLocale(savedLocale);
 
   // 先 runApp 显示界面，再后台初始化其他
   runApp(const ProviderScope(child: WarringStatesApp()));

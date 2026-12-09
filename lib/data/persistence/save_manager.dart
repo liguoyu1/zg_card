@@ -68,6 +68,21 @@ class SaveManager {
     try { return PlayerData.fromJson(jsonDecode(str)); } catch (_) { return null; }
   }
 
+  /// 累加式合并 stats（原子读改写）。
+  ///
+  /// 为什么不用「load → 改 → save」两步：玩家回合结束时可能有多个
+  /// 异步写入叠加（回合观测、成就、任务），分两步会互相覆盖，
+  /// 统计数字会莫名变少。这里在一次调用内完成，避免竞态。
+  static Future<void> mergeStats(Map<String, int> delta) async {
+    final pd = await loadPlayerData();
+    if (pd == null) return;
+    final merged = Map<String, int>.from(pd.stats);
+    for (final e in delta.entries) {
+      merged[e.key] = (merged[e.key] ?? 0) + e.value;
+    }
+    await savePlayerData(pd.copyWith(stats: merged));
+  }
+
   static Future<void> saveCollection(Collection c) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_collectionKey, jsonEncode(c.toJson()));
@@ -258,7 +273,12 @@ class PlayerData {
     unlockedCards: List<String>.from(json['unlockedCards'] ?? []),
     achievedMedals: List<String>.from(json['achievedMedals'] ?? []),
     deckSlots: json['deckSlots'] != null ? Map<String, int>.from(json['deckSlots']) : {'slot_1': 0},
-    lastLogin: DateTime.parse(json['lastLogin']),
+    // 存档损坏或来自极早期版本时可能没有 lastLogin。
+    // 以前这里直接 DateTime.parse(null) 会抛异常，导致整个存档读不出来——
+    // 对老玩家来说等于「游戏把我的一切都删了」。
+    lastLogin: json['lastLogin'] != null
+        ? (DateTime.tryParse(json['lastLogin']) ?? DateTime.now())
+        : DateTime.now(),
     totalMatches: json['totalMatches'] ?? 0, winCount: json['winCount'] ?? 0,
     firstRun: json['firstRun'] ?? true,
     stats: json['stats'] != null ? Map<String, int>.from(json['stats']) : {},

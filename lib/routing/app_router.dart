@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/navigator_key.dart';
+import '../data/analytics/analytics.dart';
 import '../domain/models/hero.dart' as hero;
 import '../presentation/screens/achievement_screen.dart';
 import '../presentation/screens/adventure_screen.dart';
@@ -31,6 +33,8 @@ class AppRouter {
     refreshListenable: refreshListenable,
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
+    // 路由级 page_view：用来回答「玩家进来了但停在哪一页」。
+    observers: [_AnalyticsRouteObserver()],
     routes: [
       ShellRoute(
         builder: (context, state, child) => ResponsiveShell(child: child, initialPath: state.uri.path),
@@ -100,4 +104,26 @@ class AppRouter {
           builder: (_, __) => const XsollaCallbackScreen()),
     ],
   );
+}
+
+
+/// 把每次路由跳转上报为一次 page_view（落到自有 analytics_events 表）。
+class _AnalyticsRouteObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didPush(route, previousRoute);
+    _track(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    if (newRoute != null) _track(newRoute);
+  }
+
+  void _track(Route<dynamic> route) {
+    final name = route.settings.name;
+    if (name == null || name.isEmpty) return;
+    Analytics.page(name);
+  }
 }

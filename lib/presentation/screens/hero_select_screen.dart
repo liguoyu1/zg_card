@@ -6,6 +6,8 @@ import 'package:flutter/material.dart' hide Card, Hero;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:warring_states_card/core/theme/app_theme.dart';
+import 'package:warring_states_card/data/analytics/analytics.dart';
+import 'package:warring_states_card/data/analytics/analytics_event.dart';
 import 'package:warring_states_card/data/card_image_service.dart';
 import 'package:warring_states_card/data/data_version.dart';
 import 'package:warring_states_card/data/persistence/save_manager.dart';
@@ -15,6 +17,9 @@ import 'package:warring_states_card/domain/models/hero.dart' as h;
 import 'package:warring_states_card/domain/services/card_pool.dart';
 import 'package:warring_states_card/domain/services/hero_data_provider.dart' as provider;
 import 'package:warring_states_card/domain/services/services.dart';
+import 'package:warring_states_card/domain/services/ai_brain.dart';
+import 'package:warring_states_card/domain/services/ai_matcher.dart';
+import 'package:warring_states_card/domain/services/player_skill_profile.dart';
 import 'package:warring_states_card/l10n/locale_service.dart';
 import 'package:warring_states_card/shared/widgets/queued_asset_image.dart';
 
@@ -35,6 +40,12 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
   /// 历史对局数：0 表示第一局，跳过难度选择，直接简单难度开局
   int _totalMatches = 0;
   final _rng = Random();
+
+  /// 玩家能力画像（决策质量），用于推荐对手强度
+  PlayerSkillProfile _skillProfile = const PlayerSkillProfile();
+
+  /// 系统推荐的难度（按能力画像 + 对局阶段算出）
+  AIDifficulty _recommended = AIDifficulty.simple;
 
   @override
   void initState() {
@@ -100,10 +111,21 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
       ids = {pool[_rng.nextInt(pool.length)]};
       await SaveManager.savePlayerData(pd.copyWith(unlockedHeroes: ids.toList(), firstRun: false));
     }
+    // 能力画像 → 推荐难度。
+    // 这一步是「AI 适配玩家」的入口：玩家不需要懂难度分级，
+    // 系统根据他的实际决策质量给出一个能力相近的对手。
+    final profile = PlayerSkillProfile.fromStats(pd.stats);
+    final recommended = AiMatcher.skillFor(
+      profile: profile,
+      matchCount: pd.totalMatches,
+    );
+
     if (mounted) {
       setState(() {
         _unlockedHeroes = ids;
         _totalMatches = pd.totalMatches;
+        _skillProfile = profile;
+        _recommended = recommended;
         _loading = false;
       });
     }
@@ -154,18 +176,16 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
                   hero: hero,
                   unlocked: unlocked,
                   onTap: unlocked ? () {
-                    // 在线匹配（PK）仅注册登录用户可用；游客固定单机体验
-                    // （固定英雄+预设卡组，不记档不同步服务端）。
-                    final isGuest = ref.read(authProvider)?.email == null;
-                    if (widget.isPkMode && isGuest) {
-                      _showGuestPkLock(context);
-                      return;
-                    }
+                    // PK 不再对游客设登录墙。
+                    // 原因：冷启动期几乎全是游客，登录墙把 PK 入口变成了死路——
+                    // 而 PK 恰恰是首页除「对战」外最显眼的第二个入口。
+                    // 现在游客进 PK 会走「3 秒等真人 → 静默打 AI」的降级路径，
+                    // 体验与登录用户一致；注册动机改到结算页再提。
                     if (widget.isPkMode) {
                       context.push('/battle/online-match', extra: hero);
                     } else if (_totalMatches == 0) {
                       // 第一局不给难度选项：直接简单难度开局（少一次决策，先进牌桌）
-                      _startGame(context, hero, AIDifficulty.simple);
+                      _startGame(context, hero, _recommended);
                     } else {
                       _showDifficultyDialog(context, hero);
                     }
@@ -203,36 +223,6 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
     );
   }
 
-  /// 游客点击在线匹配（PK）时的提示：需注册登录后可用。
-  void _showGuestPkLock(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.agedWood,
-        title: Text(LocaleService.I.t('matchmaking.need_login_title', fallback: '在线匹配需登录'),
-            style: const TextStyle(color: AppTheme.parchment, fontSize: 16)),
-        content: Text(LocaleService.I.t('matchmaking.need_login', fallback: '游客模式暂不支持在线匹配。注册登录后可与其他玩家对战，并保存进度。'),
-            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(LocaleService.I.t('common.cancel', fallback: '取消'),
-                style: const TextStyle(color: AppTheme.textSecondary)),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.push('/auth/login');
-            },
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.goldAccent, foregroundColor: Colors.black),
-            child: Text(LocaleService.I.t('home.guest_register'),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showDifficultyDialog(BuildContext context, h.Hero hero) {
     showDialog(
       context: context,
@@ -255,28 +245,32 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
             label: LocaleService.I.t('difficulty.easy'),
             color: AppTheme.healGreen,
             icon: Icons.shield_outlined,
-            onTap: () => _startGame(ctx, hero, AIDifficulty.simple),
+                        onTap: () => _startGame(ctx, hero, AIDifficulty.simple),
+            recommended: _recommended == AIDifficulty.simple,
           ),
           const SizedBox(height: 8),
           _DifficultyButton(
             label: LocaleService.I.t('difficulty.normal'),
             color: AppTheme.manaBlue,
             icon: Icons.sports_martial_arts,
-            onTap: () => _startGame(ctx, hero, AIDifficulty.normal),
+                        onTap: () => _startGame(ctx, hero, AIDifficulty.normal),
+            recommended: _recommended == AIDifficulty.normal,
           ),
           const SizedBox(height: 8),
           _DifficultyButton(
             label: LocaleService.I.t('difficulty.hard'),
             color: AppTheme.damageOrange,
             icon: Icons.local_fire_department_outlined,
-            onTap: () => _startGame(ctx, hero, AIDifficulty.hard),
+                        onTap: () => _startGame(ctx, hero, AIDifficulty.hard),
+            recommended: _recommended == AIDifficulty.hard,
           ),
           const SizedBox(height: 8),
           _DifficultyButton(
             label: LocaleService.I.t('difficulty.extreme'),
             color: AppTheme.healthRed,
             icon: Icons.bolt,
-            onTap: () => _startGame(ctx, hero, AIDifficulty.abyss),
+                        onTap: () => _startGame(ctx, hero, AIDifficulty.abyss),
+            recommended: _recommended == AIDifficulty.abyss,
           ),
         ]),
       ),
@@ -285,6 +279,11 @@ class _HeroSelectScreenState extends ConsumerState<HeroSelectScreen> {
 
   void _startGame(BuildContext ctx, h.Hero hero, AIDifficulty difficulty) {
     Navigator.pop(ctx);
+    Analytics.log(Ev.battleStart, {
+      P.mode: 'solo',
+      P.difficulty: difficulty.name,
+      P.heroId: hero.id,
+    });
     context.push('/battle/game', extra: GameScreenArgs(
       playerId: 'player_1', playerHero: hero, difficulty: difficulty,
     ));
@@ -378,8 +377,17 @@ class _HeroCard extends StatelessWidget {
 }
 
 class _DifficultyButton extends StatelessWidget {
-  const _DifficultyButton({required this.label, required this.color, required this.icon, required this.onTap});
+  const _DifficultyButton({
+    required this.label,
+    required this.color,
+    required this.icon,
+    required this.onTap,
+    this.recommended = false,
+  });
   final String label; final Color color; final IconData icon; final VoidCallback onTap;
+
+  /// 是否为本局系统推荐的档位（按玩家能力画像算出）
+  final bool recommended;
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -425,6 +433,23 @@ class _DifficultyButton extends StatelessWidget {
                       letterSpacing: 2,
                     ),
                   ),
+                  // 推荐档位：让玩家知道这是「按你的水平算出来的对手」，
+                  // 而不是随便给的难度。这也顺带解释了为什么难度会变。
+                  if (recommended) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: color.withAlpha(70),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: color.withAlpha(160), width: 1),
+                      ),
+                      child: Text(
+                        LocaleService.I.t('difficulty.recommended', fallback: '推荐'),
+                        style: TextStyle(fontSize: 10, color: color, letterSpacing: 1),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
