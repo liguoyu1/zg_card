@@ -120,20 +120,20 @@ class Analytics {
   }
 
   static Future<String> _ensureClientId() async {
-    // 测试流量：URL 带 ?t=1 打开的会话，clientId 一律 `t-` 前缀。
-    // 后台报表默认排除这批数据——否则自己反复点页面的流量会全部混进
-    // 真实指标（每开一个无痕窗口或新 context 都是一台「新设备」）。
-    if (Uri.base.queryParameters['t'] == '1') {
-      final rnd = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
-      return 't-$rnd';
-    }
     final prefs = await SharedPreferences.getInstance();
+    // 设备标识**永远**先生成并持久化，测试标记只在外层加前缀。
+    //
+    // 早先的写法是「检测到 ?t=1 就返回一个临时 id 并且不落盘」，结果同一台
+    // 浏览器先看测试链接、再正常访问，会拿到两个不同的设备 id，
+    // 同一个人被算成两个用户。设备身份必须稳定，标不标测试是另一回事。
     var id = prefs.getString('analytics_client_id');
     if (id == null || id.isEmpty) {
       final rnd = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
       id = 'c-$rnd';
       await prefs.setString('analytics_client_id', id);
     }
+    // 测试流量：加 t- 前缀供报表排除，但保留底层设备 id 以便随时对账
+    if (Uri.base.queryParameters['t'] == '1') return 't-$id';
     return id;
   }
 
