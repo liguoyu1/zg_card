@@ -1,4 +1,8 @@
-import 'analytics_sink_stub.dart'
+// 按平台选择上报实现：
+//   Web    → sendBeacon（页面关闭也能发）
+//   Android/iOS → http.post（切后台时发）
+// 两者协议完全一致，服务端靠 platform 字段区分。
+import 'analytics_sink_native.dart'
     if (dart.library.js_interop) 'analytics_sink_web.dart' as sink;
 
 import 'package:flutter/foundation.dart';
