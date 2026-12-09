@@ -24,10 +24,11 @@ Future<String> loadL10nText(String path) async {
     try {
       final fetchFn = globalContext.getProperty<JSFunction?>('fetch'.toJS);
       if (fetchFn != null) {
-        final respAny = fetchFn.callAsFunction(
-          globalContext,
-          '$path?b=$buildId'.toJS,
-        );
+        // 注意路径：Flutter 资源的 key 是 `assets/l10n/zh.json`，但构建产物里
+        // 真实文件在 `assets/assets/l10n/zh.json`（Flutter 会给资源树再加一层
+        // `assets/` 前缀）。少这一层就是 404，界面会退化成占位文案。
+        final url = 'assets/$path?b=$buildId';
+        final respAny = fetchFn.callAsFunction(globalContext, url.toJS);
         final resp = await (respAny as JSPromise<JSAny?>).toDart;
         if (resp != null) {
           final textAny =
@@ -35,7 +36,10 @@ Future<String> loadL10nText(String path) async {
           final textJs = await (textAny as JSPromise<JSAny?>).toDart;
           if (textJs is JSString) {
             final text = textJs.toDart;
-            if (text.isNotEmpty) return text;
+            // 404 时 body 是 HTML 错误页，不能当 JSON 用
+            if (text.isNotEmpty && text.trimLeft().startsWith('{')) {
+              return text;
+            }
           }
         }
       }
