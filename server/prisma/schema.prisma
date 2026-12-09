@@ -244,3 +244,26 @@ model Announcement {
   @@map("announcements")
   @@index([locale, startsAt, endsAt, sort])
 }
+
+// 产品埋点（漏斗诊断）——与 ad_events 分开：
+// ad_events 回答「广告有没有展示」，本表回答「玩家走到哪一步停了」。
+// 只落漏斗节点，不记录逐次点击，避免表膨胀和隐私面扩大。
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  name      String                    // app_boot / home_ready / battle_start / ...
+  // 同一台设备的随机标识（localStorage 持久），无账号也能算 D1/D7。
+  // 不存 IP、不存 UA 明文以外的可识别信息。
+  clientId  String?  @map("client_id")
+  // 事件参数（扁平 JSON：mode/result/wait_ms/is_guest...），查询时按需取键
+  params    Json?
+  platform  String   @default("web")  // web / android / ios
+  locale    String?                   // zh / en / ...
+  // 客户端时间戳（可能与服务器时钟有偏差，统计以 createdAt 为准）
+  clientTs  DateTime? @map("client_ts")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("analytics_events")
+  @@index([name, createdAt])
+  @@index([clientId, createdAt])
+  @@index([createdAt])
+}

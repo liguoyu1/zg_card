@@ -3,6 +3,15 @@ import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, po
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma } from '../../utils/database';
 import { createPaymentToken, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
 
+/** 埋点事件白名单：与 lib/data/analytics/analytics_event.dart 的 Ev 保持一致 */
+const ANALYTICS_EVENTS = new Set([
+  'app_boot', 'web_load', 'web_stuck', 'home_ready',
+  'tutorial_show', 'tutorial_done',
+  'battle_start', 'battle_begin', 'battle_end',
+  'match_start', 'match_found', 'match_fallback_ai', 'match_cancel',
+  'day_return',
+]);
+
 /** 客服后台鉴权：x-admin-key 头或 ?key= 查询参数，需配置 SUPPORT_ADMIN_KEY */
 function isSupportAdmin(event: any): boolean {
   const key = getQuery(event).key || getRequestHeader(event, 'x-admin-key') || '';
@@ -16,8 +25,18 @@ export default defineEventHandler(async (event) => {
   // 请求日志：默认开（测试阶段）；上线后设 LOG_REQUESTS=false 关闭；错误日志始终保留
   if (process.env.LOG_REQUESTS !== 'false') console.log('[API]', method, path);
   
+  // CORS：回显具体 Origin 而不是 '*'。
+  // 原因：埋点走 navigator.sendBeacon，而 sendBeacon 按规范**强制** credentials=include，
+  // 浏览器此时会拒绝 Access-Control-Allow-Origin: '*'（"must not be the wildcard '*'
+  // when the request's credentials mode is 'include'"）。回显 Origin + 允许凭证即可，
+  // 对不使用凭证的普通 fetch 请求同样有效（仍是全放行，只是换了写法）。
+  const origin = getRequestHeader(event, 'origin');
   setResponseHeaders(event, {
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': origin || '*',
+    'Access-Control-Allow-Credentials': 'true',
+    // 回显 Origin 后必须声明 Vary，否则 CDN/中间层会把某个 Origin 的响应
+    // 缓存给另一个 Origin，造成随机 CORS 失败。
+    'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   });
@@ -421,6 +440,65 @@ export default defineEventHandler(async (event) => {
         GROUP BY placement, outcome
         ORDER BY placement, count DESC`;
       return { days, rows };
+    }
+
+    // ---- 产品埋点（漏斗诊断）----------------------------------------
+    // 与 /api/ad-event 分开：ad-event 回答「广告有没有展示」，
+    // 这里回答「玩家走到哪一步停了」。只接收漏斗节点事件，不做逐点击。
+    if (path === '/api/analytics/event' && method === 'POST') {
+      const b = await readBody(event);
+
+      // 批量：一次请求最多 50 条，减少移动端请求数。
+      // 兼容单条（无 events 数组时，请求体本身即为一条事件）。
+      const batch: any[] = Array.isArray(b?.events) ? b.events.slice(0, 50) : [b];
+      if (!batch.length) return { error: 'empty batch' };
+
+      // 设备/语言/平台是「整批共享」的，客户端只在请求体外层带一次；
+      // 单条事件里也可覆盖（兼容少量特殊场景）。
+      const shared = {
+        clientId: b?.clientId ? String(b.clientId).slice(0, 64) : null,
+        platform: String(b?.platform || 'web').slice(0, 16),
+        locale: b?.locale ? String(b.locale).slice(0, 16) : null,
+      };
+
+      // 白名单在映射阶段逐个校验：只接受已知事件，防止被刷库写入任意字符串
+      const rows = batch.map((e: any) => ({
+        name: String(e?.name || '').slice(0, 48),
+        clientId: e?.clientId ? String(e.clientId).slice(0, 64) : shared.clientId,
+        params: e?.params && typeof e.params === 'object' ? e.params : null,
+        platform: e?.platform ? String(e.platform).slice(0, 16) : shared.platform,
+        locale: e?.locale ? String(e.locale).slice(0, 16) : shared.locale,
+        clientTs: Number.isFinite(e?.ts) ? new Date(Number(e.ts)) : null,
+      })).filter((r: any) => r.name && ANALYTICS_EVENTS.has(r.name));
+
+      if (!rows.length) return { error: 'no valid events' };
+      await prisma.analyticsEvent.createMany({ data: rows });
+      return { status: 'ok', stored: rows.length };
+    }
+
+    // 漏斗汇总：按事件名计数 + 独立设备数，最近 N 天
+    if (path === '/api/analytics/funnel' && method === 'GET') {
+      const days = Math.min(parseInt(getQuery(event).days as string) || 7, 365);
+      const rows = await prisma.$queryRaw`
+        SELECT name,
+               COUNT(*)::int AS count,
+               COUNT(DISTINCT client_id)::int AS devices,
+               MAX(created_at) AS last_at
+        FROM analytics_events
+        WHERE created_at > NOW() - (${days} || ' days')::interval
+        GROUP BY name
+        ORDER BY count DESC`;
+      // 按漏斗顺序输出，直接能看出在哪一步掉下去
+      const order = ['web_load','web_stuck','app_boot','home_ready','tutorial_show','tutorial_done',
+                     'battle_start','battle_begin','battle_end',
+                     'match_start','match_found','match_fallback_ai','match_cancel',
+                     'day_return'];
+      const byName = new Map((rows as any[]).map((r) => [r.name, r]));
+      const funnel = order.map((n) => {
+        const r: any = byName.get(n);
+        return { name: n, count: r?.count ?? 0, devices: r?.devices ?? 0, last_at: r?.last_at ?? null };
+      });
+      return { days, funnel, raw: rows };
     }
 
     console.error('Route not matched:', method, path);

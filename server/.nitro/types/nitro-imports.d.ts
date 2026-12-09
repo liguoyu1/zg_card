@@ -49,7 +49,9 @@ declare global {
   const defineTask: typeof import('../../../../../../node_modules/nitropack/dist/runtime/internal/task').defineTask
   const defineWebSocket: typeof import('../../../../../../node_modules/h3').defineWebSocket
   const defineWebSocketHandler: typeof import('../../../../../../node_modules/h3').defineWebSocketHandler
+  const deleteAccount: typeof import('../../utils/database').deleteAccount
   const deleteCookie: typeof import('../../../../../../node_modules/h3').deleteCookie
+  const deviceLogin: typeof import('../../utils/database').deviceLogin
   const dynamicEventHandler: typeof import('../../../../../../node_modules/h3').dynamicEventHandler
   const ensurePlayerSaveTable: typeof import('../../utils/database').ensurePlayerSaveTable
   const ensureSupportTicketTable: typeof import('../../utils/database').ensureSupportTicketTable
@@ -113,6 +115,7 @@ declare global {
   const login: typeof import('../../utils/database').login
   const nitroPlugin: typeof import('../../../../../../node_modules/nitropack/dist/runtime/internal/plugin').nitroPlugin
   const parseCookies: typeof import('../../../../../../node_modules/h3').parseCookies
+  const platformLogin: typeof import('../../utils/database').platformLogin
   const pollGameActions: typeof import('../../utils/database').pollGameActions
   const prisma: typeof import('../../utils/database').prisma
   const promisifyNodeListener: typeof import('../../../../../../node_modules/h3').promisifyNodeListener
@@ -166,6 +169,7 @@ declare global {
   const useRuntimeConfig: typeof import('../../../../../../node_modules/nitropack/dist/runtime/internal/config').useRuntimeConfig
   const useSession: typeof import('../../../../../../node_modules/h3').useSession
   const useStorage: typeof import('../../../../../../node_modules/nitropack/dist/runtime/internal/storage').useStorage
+  const validateXsollaUserToken: typeof import('../../utils/xsolla').validateXsollaUserToken
   const verifyAppleReceipt: typeof import('../../utils/apple_iap').verifyAppleReceipt
   const verifyIAPReceipt: typeof import('../../utils/database').verifyIAPReceipt
   const verifyJws: typeof import('../../utils/apple_iap').verifyJws
@@ -193,5 +197,5 @@ export { defineTask, runTask } from 'nitropack/runtime/internal/task';
 export { defineNitroErrorHandler } from 'nitropack/runtime/internal/error/utils';
 export { appendCorsHeaders, appendCorsPreflightHeaders, appendHeader, appendHeaders, appendResponseHeader, appendResponseHeaders, assertMethod, callNodeListener, clearResponseHeaders, clearSession, createApp, createAppEventHandler, createError, createEvent, createEventStream, createRouter, defaultContentType, defineEventHandler, defineLazyEventHandler, defineNodeListener, defineNodeMiddleware, defineRequestMiddleware, defineResponseMiddleware, defineWebSocket, defineWebSocketHandler, deleteCookie, dynamicEventHandler, eventHandler, fetchWithEvent, fromNodeMiddleware, fromPlainHandler, fromWebHandler, getCookie, getHeader, getHeaders, getMethod, getProxyRequestHeaders, getQuery, getRequestFingerprint, getRequestHeader, getRequestHeaders, getRequestHost, getRequestIP, getRequestPath, getRequestProtocol, getRequestURL, getRequestWebStream, getResponseHeader, getResponseHeaders, getResponseStatus, getResponseStatusText, getRouterParam, getRouterParams, getSession, getValidatedQuery, getValidatedRouterParams, handleCacheHeaders, handleCors, isCorsOriginAllowed, isError, isEvent, isEventHandler, isMethod, isPreflightRequest, isStream, isWebResponse, lazyEventHandler, parseCookies, promisifyNodeListener, proxyRequest, readBody, readFormData, readMultipartFormData, readRawBody, readValidatedBody, removeResponseHeader, sanitizeStatusCode, sanitizeStatusMessage, sealSession, send, sendError, sendIterable, sendNoContent, sendProxy, sendRedirect, sendStream, sendWebResponse, serveStatic, setCookie, setHeader, setHeaders, setResponseHeader, setResponseHeaders, setResponseStatus, splitCookiesString, toEventHandler, toNodeListener, toPlainHandler, toWebHandler, toWebRequest, unsealSession, updateSession, useBase, useSession, writeEarlyHints } from 'h3';
 export { IAP_GEM_MAP, verifyJws, verifyStoreKit2Jws, verifyAppleReceipt } from '/Users/guoyuli/Documents/code_s/zg_card/server/utils/apple_iap';
-export { prisma, ensurePlayerSaveTable, ensureSupportTicketTable, verifyToken, createToken, calculateElo, calculateRank, getRankName, guestLogin, register, login, getPlayerProfile, updatePlayerStats, getLeaderboard, getPlayerRank, joinMatchQueue, leaveMatchQueue, checkMatchStatus, createRoom, submitGameAction, pollGameActions, getBalance, addGemsFromXsolla, verifyIAPReceipt, addGems, exchangeCurrency, syncBalance, purchasePlayerAsset, savePlayerArchive, getPlayerSaveVersion, getPlayerArchive, spendGems, addGold, checkin, listAnnouncements, createAnnouncement, spendGold, getTransactions, createSupportTicket, listSupportTickets, closeSupportTicket, initDatabase, closeConnections } from '/Users/guoyuli/Documents/code_s/zg_card/server/utils/database';
-export { GEM_SKU_MAP, createPaymentToken, handleUserValidation, resolveXsollaAmount, verifyWebhookSignature } from '/Users/guoyuli/Documents/code_s/zg_card/server/utils/xsolla';
+export { prisma, ensurePlayerSaveTable, ensureSupportTicketTable, verifyToken, createToken, calculateElo, calculateRank, getRankName, guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, getPlayerProfile, updatePlayerStats, getLeaderboard, getPlayerRank, joinMatchQueue, leaveMatchQueue, checkMatchStatus, createRoom, submitGameAction, pollGameActions, getBalance, addGemsFromXsolla, verifyIAPReceipt, addGems, exchangeCurrency, syncBalance, purchasePlayerAsset, savePlayerArchive, getPlayerSaveVersion, getPlayerArchive, spendGems, addGold, checkin, listAnnouncements, createAnnouncement, spendGold, getTransactions, createSupportTicket, listSupportTickets, closeSupportTicket, initDatabase, closeConnections } from '/Users/guoyuli/Documents/code_s/zg_card/server/utils/database';
+export { validateXsollaUserToken, GEM_SKU_MAP, createPaymentToken, handleUserValidation, resolveXsollaAmount, verifyWebhookSignature } from '/Users/guoyuli/Documents/code_s/zg_card/server/utils/xsolla';
