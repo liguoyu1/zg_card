@@ -1080,14 +1080,15 @@ func _avatar(p: PlayerState, mine: bool) -> Control:
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel",
 			UI.stylebox(Color(tint, 0.18), 6, Color(tint.lightened(0.2), 0.85), 1, 1))
-	frame.custom_minimum_size = Vector2(40, 40)
+	# 同样是 2:3 立绘，方框会裁脸，改竖框
+	frame.custom_minimum_size = Vector2(30, 40)
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var face := TextureRect.new()
 	var tex := Database.hero_texture(p.hero.id) if p.hero != null else null
 	if tex != null:
 		face.texture = tex
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.clip_contents = true
 	face.modulate = Color(1, 1, 1) if mine else Color(0.82, 0.8, 0.82)
 	frame.add_child(face)
@@ -1176,7 +1177,9 @@ func _hand_size_for(n: int) -> Vector2:
 	var vw := get_viewport_rect().size.x - 40.0
 	var visible := clampi(n, 1, 6)
 	var w := clampf((vw - 6.0 * float(visible - 1)) / float(visible), 92.0, 126.0)
-	return Vector2(w, round(w * 1.412))
+	# 1.412 是旧比例（比原图 0.67 宽），插画只能占一半宽度。
+	# 改成 1.613（= 1/0.62）贴合卡面原图比例，立绘能占满卡宽。
+	return Vector2(w, round(w * 1.613))
 
 
 ## 随从尺寸：同样按可用宽度反算，最多 7 张
@@ -1818,7 +1821,7 @@ func _show_mulligan() -> void:
 	var me := engine.state.player(_my_pid)
 	var pw := clampf((get_viewport_rect().size.x - 120.0) / float(maxi(me.hand.size(), 1)) - 14.0,
 			124.0, 176.0)
-	var psize := Vector2(pw, round(pw * 1.412))
+	var psize := Vector2(pw, round(pw * 1.613))
 	for c in me.hand:
 		var view := CardView.new()
 		view.setup(c, "preview")

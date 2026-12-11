@@ -296,7 +296,9 @@ func _fill_detail() -> void:
 	var h := _selected
 	var tint := UI.class_color(h.class_id)
 
-	# 大立绘：2:3 裁切，底部渐变上压英雄名
+	# 大立绘：原图是 341×512 的竖图。原来固定 336 高又撑满宽度再 COVERED，
+	# 面板越宽裁得越狠（420 宽时只剩 53% 画面，头和脚都被切掉）。
+	# 改成 contain：整张立绘完整显示，两侧余白由底色补，底部渐变照旧压名字。
 	var frame := Control.new()
 	frame.custom_minimum_size = Vector2(0, 336)
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -308,7 +310,7 @@ func _fill_detail() -> void:
 		var pic := TextureRect.new()
 		pic.texture = art
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		frame.add_child(pic)
 	else:

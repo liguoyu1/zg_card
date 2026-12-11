@@ -7,9 +7,12 @@ extends Control
 
 signal clicked(uid: String)
 
-const SIZE_HAND := Vector2(126, 178)
+# 手牌 / 预览卡改为更接近原图的瘦高比例（0.62）。
+# 原来是 126:178 = 0.71，比原图 0.67 宽，导致 2:3 插画只能占一半宽度、
+# 两侧各空 25%。高瘦之后插画能占 60% 以上，观感明显改善。
+const SIZE_HAND := Vector2(126, 203)
 const SIZE_BOARD := Vector2(100, 132)
-const SIZE_PREVIEW := Vector2(170, 240)
+const SIZE_PREVIEW := Vector2(170, 274)
 const SIZE_SMALL := Vector2(84, 112)
 
 var card: CardData = null
@@ -105,16 +108,49 @@ func _gui_input(event: InputEvent) -> void:
 
 ## 立绘矩形：收藏格（small）铺满整卡，手牌留出描述区，详情以图为主。
 ## 抽成静态函数是为了让无头测试能断言几何，不用真的渲染。
+# 卡面插画原尺寸 341×512。所有插画框都按这个比例定高，
+# 这样 contain 绘制时既不会裁掉画面，也不会在上下留出大片底色。
+const ART_ASPECT := 341.0 / 512.0
+
 static func art_rect(mode: String, desc: bool, sz: Vector2) -> Rect2:
 	var w := sz.x
 	var h := sz.y
 	var s := w / 126.0
 	if mode == "small":
 		return Rect2(2 * s, 2 * s, w - 4 * s, h - 4 * s)
+	var top := 25 * s
 	if mode == "board":
-		return Rect2(7 * s, 25 * s, w - 14 * s, h - 25 * s - 24 * s)
-	var ratio := 0.44 if mode == "hand" else (0.48 if mode == "small" else 0.52)
-	return Rect2(7 * s, 25 * s, w - 14 * s, h * ratio)
+		# 场上随从：底部要留攻防圈，拿到剩余高度后按原图比例收窄
+		var avail_h := h - top - 24 * s
+		var avail_w := w - 14 * s
+		return _fit_aspect(Rect2(7 * s, top, avail_w, avail_h))
+	# 手牌 / 预览：先按原图比例定高，但不允许窄到失去画面——
+	# 卡宽 128 时 2:3 只能占 50% 宽，两侧各空 25%，整张卡看着像中间
+	# 夹了一张小邮票。折中：插画至少占 78% 卡宽，多出来的高度靠
+	# 上下各裁一点（见 _draw 的 cover 分支），并且优先保住画面顶部。
+	# 手牌 / 预览：插画框严格按原图 2:3，在剩余空间内取最大。
+	# 必须先把「名字 / 描述 / 攻防」的位置扣掉再给插画，
+	# 否则插画会一路吃到卡底，把描述和攻防数字全挤没。
+	var stat_r := clampf(11.0 * s, 9.0, 15.0)
+	var stats_h := stat_r * 2.0 + 5.0 * s
+	var fs := clampf(10.5 * s, 9.0, 15.0)
+	var desc_h := 2.0 * fs * 1.4 + 3.0 * s
+	var bottom_reserve := 5.0 * s + desc_h + stats_h + 3.0 * s
+	var avail := Rect2(7 * s, top, w - 14 * s, maxf(h - top - bottom_reserve, 1.0))
+	return _fit_aspect(avail)
+
+
+## 在给定区域内放一个符合原图比例的矩形（居中、取最大）。
+## 宽高同时受限于容器时以更紧的那一边为准，保证不裁切、不留多余空白。
+static func _fit_aspect(box: Rect2) -> Rect2:
+	# 按宽度铺满时需要的理论高度
+	var h_at_full_w := box.size.x / ART_ASPECT
+	if h_at_full_w <= box.size.y:
+		# 高度够用：整宽、等比高度
+		return Rect2(box.position.x, box.position.y, box.size.x, h_at_full_w)
+	# 高度不够：以高度为准反推宽度，并在水平方向居中
+	var ww := box.size.y * ART_ASPECT
+	return Rect2(box.position.x + (box.size.x - ww) * 0.5, box.position.y, ww, box.size.y)
 
 
 ## 卡面版式：把「名字 / 插画 / 描述 / 攻防」四段的高度一次算清。
@@ -136,8 +172,10 @@ func layout_box() -> Dictionary:
 		var est := int(ceil(float(text.length()) / float(max(per_line, 1))))
 		lines = clampi(maxi(est, 1), 1, 5)
 		var need_h := lines * fs * 1.4 + 3.0 * s
+		# 描述优先：先把描述要的高度扣掉，剩下的才给插画。
+		# 插画仍按原图 2:3 定尺寸（宽高一起收），绝不为塞满而拉扁或裁切。
 		var avail := h - art.position.y - stats_h - need_h - 4.0 * s
-		art.size.y = clampf(avail, h * 0.28, h * 0.55)
+		art = _fit_aspect(Rect2(art.position.x, art.position.y, w - 14 * s, maxf(avail, 1.0)))
 	var desc_y := art.end.y + 5.0 * s
 	var desc_h := h - desc_y - stats_h - 3.0 * s
 	return {"s": s, "art": art, "desc_y": desc_y, "desc_h": desc_h,
@@ -200,10 +238,23 @@ func _draw() -> void:
 			var dst := Rect2(art.position + (art.size - Vector2(dw, dh)) * 0.5, Vector2(dw, dh))
 			draw_texture_rect(tex, dst, false, Color(1, 1, 1, 1))
 		else:
-			var scale_cover := maxf(art.size.x / tex_size.x, art.size.y / tex_size.y)
-			var src_size := art.size / scale_cover
-			var src := Rect2((tex_size - src_size) * 0.5, src_size)
-			draw_texture_rect_region(tex, art, src, Color(1, 1, 1, 1))
+			# 只做等比缩放，绝不非等比拉伸。
+			# 高度够就 contain（整张可见）；高度不够才 cover，且只裁下沿，
+			# 保住画面顶部的人物头部——原来居中裁会把头和脚一起切掉。
+			var sc2 := minf(art.size.x / tex_size.x, art.size.y / tex_size.y)
+			if sc2 * tex_size.y <= art.size.y + 0.5:
+				var fw := tex_size.x * sc2
+				var fh := tex_size.y * sc2
+				var fdst := Rect2(art.position + (art.size - Vector2(fw, fh)) * 0.5,
+						Vector2(fw, fh))
+				draw_texture_rect(tex, fdst, false, Color(1, 1, 1, 1))
+			else:
+				var sc3 := maxf(art.size.x / tex_size.x, art.size.y / tex_size.y)
+				var src_w := art.size.x / sc3
+				var src_h := art.size.y / sc3
+				# 顶部对齐：留 0 顶部偏移，往下裁
+				var src := Rect2((tex_size.x - src_w) * 0.5, 0.0, src_w, src_h)
+				draw_texture_rect_region(tex, art, src, Color(1, 1, 1, 1))
 		# 插画下沿分 6 段渐变融进卡身底色，去掉插画与描述区之间的硬边
 		var fade_h := art.size.y * (0.20 if full_art else 0.32)
 		var steps := 6

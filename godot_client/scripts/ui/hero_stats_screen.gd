@@ -101,8 +101,9 @@ func _row(title: String, tint: Color, wl: String, rate: String, damage: String, 
 		if art != null:
 			thumb.texture = art
 			thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			thumb.custom_minimum_size = Vector2(34, 46)
+			thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			# 34x46 比原图 2:3 略宽，会裁掉左右各 5%；收到 31x46 正好贴合
+			thumb.custom_minimum_size = Vector2(31, 46)
 			thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			h.add_child(thumb)
 		else:

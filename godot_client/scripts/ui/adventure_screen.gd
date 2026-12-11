@@ -222,9 +222,11 @@ func _pick_hero_for_run() -> void:
 		if art != null:
 			var tr := TextureRect.new()
 			tr.texture = art
-			tr.custom_minimum_size = Vector2(48, 48)
+			# 立绘是 2:3 竖图，方框 COVERED 会裁掉上下各三分之一。
+			# 改成竖框 + contain：整张立绘完整可见，高度仍是 48。
+			tr.custom_minimum_size = Vector2(32, 48)
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			inner.add_child(tr)
 		var info := UI.vbox(2)
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL

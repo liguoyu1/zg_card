@@ -887,10 +887,17 @@ func _test_card_face() -> void:
 	var a := CardView.art_rect("small", false, small)
 	check(a.position.x <= 3.0, "small 立绘横向铺满")
 	check(a.size.y >= small.y * 0.95, "small 立绘覆盖卡高 95% 以上")
-	# 手牌要读描述，立绘仍然只占上半
+	# 手牌要读描述 —— 真正要守的是「描述有地方写」，
+	# 不是「立绘高度必须小于一半」。立绘现在按原图 2:3 定尺寸，
+	# 高度会随卡宽变化，用固定比例卡它既不准确也会挡住等比渲染。
 	var hand := CardView.SIZE_HAND
 	var b := CardView.art_rect("hand", true, hand)
-	check(b.size.y < hand.y * 0.5, "手牌立绘不超过半张")
+	# 立绘必须保持原图 2:3（等比，不变形）
+	var aspect_err := absf((b.size.x / b.size.y) - CardView.ART_ASPECT)
+	check(aspect_err < 0.02, "手牌立绘保持原图 2:3 比例")
+	# 立绘下方必须留出描述 + 攻防的高度
+	var below := hand.y - b.end.y
+	check(below > hand.y * 0.22, "手牌立绘下方留出描述区")
 	# 场上牌保留顶部名字与底部攻血
 	var board := CardView.SIZE_BOARD
 	var c := CardView.art_rect("board", false, board)
