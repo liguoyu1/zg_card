@@ -70,6 +70,9 @@ export async function createPaymentToken(
   sku: string,
   userName?: string,
   userEmail?: string,
+  /* 由调用方显式指定沙盒/生产；不传则回落到 XSOLLA_SANDBOX 环境变量。
+     线上默认 false，但 Godot Web 版测试时可以在请求里要沙盒，互不影响。 */
+  sandboxOverride?: boolean,
 ): Promise<{ url: string } | { error: string }> {
   if (!MERCHANT_ID || !API_KEY) {
     return { error: 'Xsolla not configured' };
@@ -114,7 +117,7 @@ export async function createPaymentToken(
     }
 
     // 官方流程：先取用户 token，再创建带商品的订单，拿到支付 token
-    const sandbox = process.env.XSOLLA_SANDBOX !== 'false';
+    const sandbox = sandboxOverride ?? (process.env.XSOLLA_SANDBOX !== 'false');
     const orderResp = await fetch(
       `${XSOLLA_STORE}/v2/project/${PROJECT_ID}/payment/item/${sku}`,
       {
