@@ -569,8 +569,7 @@ func _ask_currency(asset_id: String, gold_price: int, gem_price: int,
 			title_text = Locale.hero_name(h)
 		elif CardBackDefs.spec(asset_id)["id"] == asset_id:
 			title_text = CardBackDefs.display_name(asset_id)
-	_overlay = _make_overlay(title_text)
-	var body: VBoxContainer = _overlay.get_meta("body")
+	var body: VBoxContainer = _make_overlay(title_text).get_meta("body")
 	body.add_child(UI.label(Locale.t("shop.choose_payment", {}, "Choose payment"),
 			UI.FS_SMALL, UI.TEXT_DIM))
 	var row := UI.hbox(10)
@@ -614,16 +613,30 @@ func _claim_checkin(btn: Button) -> void:
 		toast(Locale.t("matchmaking.error", {}, "Network unavailable"))
 
 
+## 弹窗骨架：遮罩 + 居中面板。
+##
+## 两个坑都在这一个函数里，改之前踩过：
+##   1. 忘了把 layer 记到 `_overlay`，`_close_overlay()` 永远 no-op —— 弹窗关不掉，
+##      按钮点了没反应（账号提示弹窗就是这么「失灵」的）；
+##   2. 曾经在 panel 之后又加了一层全屏透明 Button 用来「点空白关闭」。
+##      CanvasLayer 里后加的节点在上层，那层按钮把弹窗内的按钮点击全吞了，
+##      连「取消」都点不到。现在改成遮罩自己接点击：遮罩在 panel 之前，
+##      panel 在上面正常吃事件，点空白才关。
 func _make_overlay(title_text: String) -> CanvasLayer:
+	_close_overlay()
 	var layer := CanvasLayer.new()
 	layer.layer = 90
 	add_child(layer)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+			_close_overlay())
 	layer.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(center)
 	var panel := UI.panel(UI.PANEL, 16, UI.GOLD_DIM)
 	panel.custom_minimum_size = Vector2(520, 0)
@@ -632,12 +645,7 @@ func _make_overlay(title_text: String) -> CanvasLayer:
 	panel.add_child(body)
 	body.add_child(UI.title(title_text, UI.FS_H3, UI.GOLD))
 	layer.set_meta("body", body)
-	var close_on_click := Button.new()
-	close_on_click.flat = true
-	close_on_click.set_anchors_preset(Control.PRESET_FULL_RECT)
-	close_on_click.modulate = Color(1, 1, 1, 0)
-	layer.add_child(close_on_click)
-	close_on_click.pressed.connect(func() -> void: _close_overlay())
+	_overlay = layer
 	return layer
 
 

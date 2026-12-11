@@ -38,6 +38,7 @@ func _ready() -> void:
 	_test_ledger()
 	_test_hero_stats()
 	_test_analytics()
+	await _test_shop_overlay()
 	await _test_screens()
 	_test_card_face()
 	_test_art()
@@ -712,6 +713,38 @@ func _test_hero_stats() -> void:
 	var by_class := Meta.class_scope_records("all")
 	check(by_class.has("bingjia"), "学派汇总应出现兵家")
 	check(int(by_class["bingjia"]["matches"]) >= 1, "学派对局数应 ≥1")
+
+# ── 商店弹窗 ───────────────────────────────────────────────
+
+## 回归「未登录购买 → 提示注册」那个弹窗：它曾经点了没反应。
+## 两个成因：`_overlay` 没赋值（关不掉）、全屏透明按钮压在面板之上（吞点击）。
+func _test_shop_overlay() -> void:
+	print("[shop-overlay]")
+	var packed := load("res://scenes/shop.tscn") as PackedScene
+	check(packed != null, "shop 场景加载失败")
+	if packed == null:
+		return
+	var shop := packed.instantiate()
+	add_child(shop)
+	await get_tree().process_frame
+	shop.call("_prompt_account", "T", "D")
+	await get_tree().process_frame
+	var layer: CanvasLayer = shop.get("_overlay")
+	check(layer != null, "账号提示弹窗没有记到 _overlay，_close_overlay 会是 no-op")
+	if layer == null:
+		shop.queue_free()
+		return
+	# 只有遮罩 + 居中容器两层；多出来的全屏按钮会盖住面板吞掉点击
+	check(layer.get_child_count() == 2, "overlay 结构不对（%d 层）" % layer.get_child_count())
+	var body: VBoxContainer = layer.get_meta("body")
+	var row := body.get_child(body.get_child_count() - 1) as HBoxContainer
+	check(row != null and row.get_child_count() == 2, "账号弹窗应有取消 / 登录两个按钮")
+	if row != null and row.get_child_count() == 2:
+		(row.get_child(0) as Button).pressed.emit()
+		await get_tree().process_frame
+		check(shop.get("_overlay") == null, "点取消后弹窗没关掉（按钮点击无效）")
+	shop.queue_free()
+	await get_tree().process_frame
 
 # ── 埋点 ───────────────────────────────────────────────────
 
