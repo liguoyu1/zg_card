@@ -75,16 +75,16 @@ func _on_resized() -> void:
 
 func _build() -> void:
 	if _rail:
-		set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 		offset_right = RAIL_W
 		offset_left = 0.0
 	else:
-		set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		offset_top = -BAR_H
 		offset_bottom = 0.0
 
 	var bg := Panel.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(UI.PANEL_DEEP, 0.96)
@@ -97,7 +97,7 @@ func _build() -> void:
 	add_child(bg)
 
 	var col: BoxContainer = VBoxContainer.new() if _rail else HBoxContainer.new()
-	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	col.add_theme_constant_override("separation", 2)
 	if _rail:
 		col.add_theme_constant_override("margin_top", 10)
@@ -127,7 +127,7 @@ func _tab_button(index: int) -> Button:
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 	var inner := VBoxContainer.new()
-	inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
 	inner.add_theme_constant_override("separation", 2)

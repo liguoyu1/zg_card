@@ -12,6 +12,8 @@ var _difficulty: int = 1
 var _recommended: int = 0
 var _grid: GridContainer = null
 var _detail: VBoxContainer = null
+## 固定在侧栏底部、不随详情滚动的操作区（开始对战 / PK）
+var _footer: VBoxContainer = null
 var _start_btn: Button = null
 var _deck_btn: Button = null
 
@@ -85,13 +87,18 @@ func _build() -> void:
 
 	var side := UI.panel(Color("#121a26"), 14, UI.LINE)
 	side.custom_minimum_size = Vector2(336, 0)
+	var side_v := UI.vbox(8)
+	side.add_child(side_v)
 	var side_scroll := ScrollContainer.new()
 	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side.add_child(side_scroll)
+	side_v.add_child(side_scroll)
 	_detail = UI.vbox(10)
 	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_scroll.add_child(_detail)
+	# 720p 下详情必然放不下，CTA 跟着滚下去就找不到了 —— 固定在底部
+	_footer = UI.vbox(8)
+	side_v.add_child(_footer)
 	body.add_child(side)
 	content.add_child(body)
 
@@ -132,7 +139,7 @@ func _gradient_scrim(strength: float = 1.0) -> TextureRect:
 	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	r.stretch_mode = TextureRect.STRETCH_SCALE
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return r
 
 
@@ -194,7 +201,7 @@ func _hero_card(h: HeroData) -> Control:
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		pic.offset_left = 2
 		pic.offset_top = 2
 		pic.offset_right = -2
@@ -206,13 +213,13 @@ func _hero_card(h: HeroData) -> Control:
 		var fallback := ColorRect.new()
 		fallback.color = Color(tint, 0.22)
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+		fallback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		card.add_child(fallback)
 
 	# 文字层压在立绘下方
 	var box := UI.vbox(2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	box.anchor_top = 0.0
 	box.offset_left = 12
 	box.offset_right = -12
@@ -247,7 +254,7 @@ func _hero_card(h: HeroData) -> Control:
 	var band := ColorRect.new()
 	band.color = tint
 	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	band.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	band.offset_bottom = 6
 	band.offset_left = 2
 	band.offset_right = -2
@@ -257,7 +264,7 @@ func _hero_card(h: HeroData) -> Control:
 		var tick := UI.label("✦ " + Locale.t("hero_select.selected", {}, "Selected"),
 				UI.FS_TINY, UI.GOLD)
 		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tick.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		tick.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		tick.offset_left = -110
 		tick.offset_top = 8
 		tick.offset_right = -10
@@ -301,17 +308,17 @@ func _fill_detail() -> void:
 		pic.texture = art
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		frame.add_child(pic)
 	else:
 		var block := ColorRect.new()
 		block.color = Color(tint, 0.25)
-		block.set_anchors_preset(Control.PRESET_FULL_RECT)
+		block.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		frame.add_child(block)
 	frame.add_child(_gradient_scrim(1.0))
 
 	var over := UI.vbox(0)
-	over.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	over.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	over.offset_left = 14
 	over.offset_right = -14
 	over.offset_bottom = -10
@@ -362,18 +369,27 @@ func _fill_detail() -> void:
 		var rec := UI.label("· " + Locale.t("difficulty.recommended", {}, "Recommended") +
 				" · " + str(diff_names[_recommended]), UI.FS_TINY, UI.GOLD)
 		_detail.add_child(rec)
-	_detail.add_child(UI.vspace(6))
+	_fill_footer()
 
+
+## 底部固定操作区：开始对战 + PK。选择变化时只重建这一块。
+func _fill_footer() -> void:
+	if _footer == null:
+		return
+	for child in _footer.get_children():
+		child.queue_free()
+	if _selected == null:
+		return
 	_start_btn = UI.primary_button(Locale.t("home.btn_battle", {}, "Battle"))
+	_start_btn.custom_minimum_size = Vector2(0, 50)
 	_start_btn.pressed.connect(_start_battle)
-	_detail.add_child(_start_btn)
+	_footer.add_child(_start_btn)
 
 	# 联机入口：走正式后台匹配，3 秒没真人自动降级为 AI（不另开错误页）
 	var pk_btn := UI.button(Locale.t("home.btn_pk", {}, "Ranked Match / PvP"), UI.FS_BODY)
 	pk_btn.custom_minimum_size = Vector2(0, 44)
 	pk_btn.pressed.connect(_start_pk)
-	_detail.add_child(pk_btn)
-
+	_footer.add_child(pk_btn)
 
 ## 选完组后只改这一行文案，不重建整页
 func _refresh_deck_btn() -> void:
@@ -397,11 +413,11 @@ func _pick_deck() -> void:
 
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.62)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(center)
 	var panel := UI.panel(UI.PANEL, 14, UI.GOLD_DIM)
 	panel.custom_minimum_size = Vector2(480, 0)

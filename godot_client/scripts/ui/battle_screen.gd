@@ -95,7 +95,7 @@ func _ready() -> void:
 	_started_msec = Time.get_ticks_msec()
 	UI.apply_base_size(get_window(), portrait_base())
 	theme = UI.theme()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(Backdrop.new())
 	_read_payload()
 	if _online and not _is_host:
@@ -112,6 +112,8 @@ func _ready() -> void:
 		UI.apply_base_size(get_window(), portrait_base())
 		_layout_rows())
 	_refresh_all()
+	# 首帧的固定行高度还没算完，刷新完再收敛一次，否则底部操作条会被顶出屏幕
+	call_deferred("_layout_rows")
 	if _online:
 		_start_poll()
 		if _is_host:
@@ -183,11 +185,11 @@ func _battle_prep() -> void:
 		return
 	_prep_layer = ColorRect.new()
 	(_prep_layer as ColorRect).color = UI.INK
-	_prep_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_prep_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_prep_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_prep_layer)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_prep_layer.add_child(center)
 	var box := UI.vbox(12)
 	center.add_child(box)
@@ -291,7 +293,7 @@ func portrait_base() -> bool:
 
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 14)
 	margin.add_theme_constant_override("margin_right", 14)
 	margin.add_theme_constant_override("margin_top", 10)
@@ -356,7 +358,7 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 		var btn := Button.new()
 		btn.flat = true
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+		btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		btn.add_theme_stylebox_override("hover", UI.stylebox(Color(1, 1, 1, 0.05), 10))
@@ -445,13 +447,13 @@ func _bottom_bar() -> Control:
 func _build_pause_overlay() -> void:
 	_pause_overlay = ColorRect.new()
 	(_pause_overlay as ColorRect).color = Color(0, 0, 0, 0.55)
-	_pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_overlay.visible = false
 	add_child(_pause_overlay)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause_overlay.add_child(center)
 	var box := UI.vbox(10)
@@ -503,18 +505,18 @@ func _toggle_log() -> void:
 ## 日志浮层：原来是一块绝对定位的死盒子压在战场上，既挡牌又破坏左右对称
 func _build_log_overlay() -> void:
 	_log_overlay = Control.new()
-	_log_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_log_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_log_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_log_overlay.visible = false
 	add_child(_log_overlay)
 
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.72)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_log_overlay.add_child(dim)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_log_overlay.add_child(center)
 
 	var panel := UI.panel(UI.PANEL, 14, UI.GOLD_DIM)
@@ -583,7 +585,7 @@ func _make_zone() -> PanelContainer:
 ## 飘字/抖动层：必须盖在卡牌之上、遮罩之下
 func _make_fx_layer() -> void:
 	_fx_layer = Control.new()
-	_fx_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fx_layer)
 	_aim_line = Line2D.new()
@@ -597,9 +599,23 @@ func _make_fx_layer() -> void:
 func _layout_rows() -> void:
 	if _opp_board == null or _my_board == null:
 		return
-	var h := get_viewport_rect().size.y - 24.0        # 减去上下外边距
-	var fixed := 88.0 * 2 + 40 + 46 + 188 + 46 + 6.0 * 7.0
-	var bh := clampf((h - fixed) * 0.5, 140.0, 220.0)
+	# 固定行（英雄条 / 对手手牌 / 中线 / 手牌 / 操作条）高度不写在常量里，
+	# 直接从各自的最小高度求和：改文案或换字体时不会突然把底部顶出屏幕。
+	var root := _opp_zone.get_parent() as VBoxContainer
+	if root == null:
+		return
+	var sep := float(root.get_theme_constant("separation"))
+	var avail := get_viewport_rect().size.y - 20.0     # 上下各 10 的外边距
+	var fixed := sep * float(root.get_child_count() - 1)
+	for c in root.get_children():
+		if c == _opp_zone or c == _my_zone:
+			continue
+		var ctl := c as Control
+		# 取「当前高度」与「最小高度」的较大者：内容刚建好时 min 还没算完，
+		# 只看 min 会把固定行算小，多出来的高度全被两块战场吃掉，底部就被顶出屏幕。
+		fixed += maxf(ctl.size.y, ctl.get_combined_minimum_size().y)
+	# 下限 50：720p 下两块战场各 50 仍能放出可点的随从；上限 220 是宽屏的视觉天花板
+	var bh := clampf((avail - fixed) * 0.5, 50.0, 220.0)
 	_opp_zone.custom_minimum_size = Vector2(0, bh)
 	_my_zone.custom_minimum_size = Vector2(0, bh)
 
@@ -959,7 +975,7 @@ func _finisher_flash() -> void:
 		return
 	var flash := ColorRect.new()
 	flash.color = Color(1.0, 0.92, 0.78, 0.0)
-	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fx_layer.add_child(flash)
 	var tw := create_tween()
@@ -1166,7 +1182,7 @@ func _hand_size_for(n: int) -> Vector2:
 ## 随从尺寸：同样按可用宽度反算，最多 7 张
 func _board_size_for(n: int) -> Vector2:
 	var vw := maxf(size.x, get_viewport_rect().size.x) - 36.0
-	var w := clampf((vw - 8.0 * float(maxi(n, 1) - 1)) / float(maxi(n, 1)), 58.0, 108.0)
+	var w := clampf((vw - 8.0 * float(maxi(n, 1) - 1)) / float(maxi(n, 1)), 50.0, 108.0)
 	return Vector2(w, round(w * 1.32))
 
 
@@ -1496,11 +1512,11 @@ func _apply_remote(type: String, data: Dictionary) -> void:
 func _wait_for_seed() -> void:
 	var overlay := ColorRect.new()
 	overlay.color = Color(0.02, 0.03, 0.05, 0.92)
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(overlay)
 	_sync_label = UI.label(Locale.t("matchmaking.syncing", {}, "Synchronizing match..."),
 			UI.FS_H3, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_sync_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sync_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_sync_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_sync_label)
 	var waited := 0.0
@@ -2051,15 +2067,15 @@ class Overlay extends Control:
 	var body: VBoxContainer
 
 	func _init() -> void:
-		set_anchors_preset(Control.PRESET_FULL_RECT)
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		var dim := ColorRect.new()
 		dim.color = Color(0.02, 0.03, 0.05, 0.93)
-		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(dim)
 		var center := CenterContainer.new()
-		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add_child(center)
 		body = VBoxContainer.new()
 		body.alignment = BoxContainer.ALIGNMENT_CENTER

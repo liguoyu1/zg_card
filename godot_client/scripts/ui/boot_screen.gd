@@ -19,10 +19,10 @@ func _ready() -> void:
 	theme = UI.theme()
 	UI.apply_base_size(get_window(), true)
 	get_window().size_changed.connect(func() -> void: UI.apply_base_size(get_window(), true))
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_ink = BootInk.new()
-	_ink.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ink.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_ink)
 
@@ -38,7 +38,7 @@ func _ready() -> void:
 
 func _build_center() -> void:
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
@@ -87,7 +87,7 @@ func _build_center() -> void:
 
 	_version = UI.label("v%s" % AppConfig.GAME_VERSION, UI.FS_TINY, Color(UI.TEXT_DIM, 0.45),
 			HORIZONTAL_ALIGNMENT_CENTER)
-	_version.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_version.offset_top = -34
 	_version.offset_bottom = -14
 	add_child(_version)

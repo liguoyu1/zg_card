@@ -25,7 +25,7 @@ func _ready() -> void:
 	_veil = ColorRect.new()
 	_veil.color = Color(0.02, 0.03, 0.05, 0.0)
 	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_veil.visible = false
 	_layer.add_child(_veil)
 

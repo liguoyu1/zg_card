@@ -151,9 +151,14 @@ func _header(narrow: bool) -> Control:
 	t.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
 	t.add_theme_constant_override("shadow_offset_x", 2)
 	t.add_theme_constant_override("shadow_offset_y", 2)
-	brand.add_child(t)
-	# 版本号与「Godot」只在 设置 → 关于 里出现，首页不再重复展示
-	brand.add_child(_status_line())
+	# 联机状态点跟在标题右侧（版本号只在 设置 → 关于 里出现）
+	var t_row := UI.hbox(8)
+	t_row.add_child(t)
+	var dot := _status_line()
+	if dot != null:
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		t_row.add_child(dot)
+	brand.add_child(t_row)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(brand)
@@ -181,7 +186,9 @@ func _header_narrow() -> Control:
 	var brand := UI.vbox(0)
 	brand.add_theme_constant_override("separation", 1)
 	brand.add_child(UI.title(Locale.t("home.title", {}, "Warring States Card"), 22, UI.GOLD))
-	brand.add_child(_status_line())
+	var narrow_dot := _status_line()
+	if narrow_dot != null:
+		brand.add_child(narrow_dot)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r1.add_child(brand)
 	r1.add_child(_settings_btn())
@@ -245,15 +252,17 @@ func _settings_btn() -> Button:
 	return b
 
 
-## 版本号 + 联机状态合成一行，替代顶栏里那个孤零零的圆圈
+## 顶栏只留联机状态点。版本号统一收在「设置 → 关于」，首页不再重复显示。
 func _status_line() -> Control:
+	# 离线不画：首页只需要「在线」这一个正向信号，故障细节归设置页
+	if not Api.online:
+		return null
 	var row := UI.hbox(6)
 	var dot := UI.label("●" if Api.online else "○", UI.FS_TINY,
 			UI.OK_GREEN if Api.online else UI.TEXT_DIM)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UI.set_tip(dot, ("online · %d ms" % Api.ping_ms) if Api.online else "offline")
 	row.add_child(dot)
-	row.add_child(UI.label("v%s  ·  Godot" % AppConfig.GAME_VERSION, UI.FS_TINY, UI.TEXT_DIM))
 	return row
 
 
@@ -778,10 +787,19 @@ func _guest_row() -> Control:
 		return null
 	var row := UI.hbox(10)
 	row.custom_minimum_size = Vector2(0, 36)
+	# 这句在各语言都不短。直接放进 HBox 时 Label 的最小宽度 = 整句宽度，
+	# 会把「去注册」挤出卡片；换行又会长高把下面的统计卡顶出屏幕。
+	# 所以套一层固定高度的裁剪容器，单行显示 + 省略号。
+	var holder := Control.new()
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.custom_minimum_size = Vector2(0, 20)
+	holder.clip_contents = true
 	var lb := UI.label(Locale.t("home.guest_hint", {}, "Guest mode"), UI.FS_TINY, UI.GOLD_DIM)
-	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	lb.clip_text = true
-	row.add_child(lb)
+	lb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	holder.add_child(lb)
+	row.add_child(holder)
 	var go := UI.button(Locale.t("home.guest_register", {}, "Register"), UI.FS_TINY)
 	go.custom_minimum_size = Vector2(84, 30)
 	go.pressed.connect(func() -> void: Router.go("account", {"mode": "register"}))
@@ -926,13 +944,13 @@ func _overlay(layer_index: int, min_width: float = 340.0) -> CanvasLayer:
 	add_child(layer)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.5)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
 			layer.queue_free())
 	layer.add_child(dim)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 22))
@@ -1005,10 +1023,10 @@ func _show_news() -> void:
 	add_child(layer)
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.86)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 26))

@@ -52,7 +52,7 @@ func _account_panel() -> Control:
 	var head := UI.hbox(10)
 	var name_text := Api.player_name if Api.player_name != "" else Api.player_id
 	head.add_child(UI.title(name_text if Api.has_account() else
-			Locale.t("matchmaking.login_fail", {}, "Not signed in"), UI.FS_H3, UI.TEXT))
+			Locale.t("auth.not_signed_in", {}, "Not signed in"), UI.FS_H3, UI.TEXT))
 	head.add_child(_spacer_h())
 	head.add_child(_net_status())
 	box.add_child(head)
@@ -102,7 +102,8 @@ func _net_status() -> Control:
 	var row := UI.hbox(6)
 	chip.add_child(row)
 	row.add_child(UI.label("●", UI.FS_SMALL, UI.OK_GREEN if Api.online else UI.BLOOD))
-	var text := "%d ms" % Api.ping_ms if Api.online else Locale.t("leaderboard.offline", {}, "Offline")
+	# 这里只放短状态词；排行榜那句「仅显示本机战绩」塞进小药丸会把卡片撑变形
+	var text := "%d ms" % Api.ping_ms if Api.online else Locale.t("common.offline", {}, "Offline")
 	row.add_child(UI.label(text, UI.FS_TINY, UI.TEXT_DIM))
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return chip
@@ -114,10 +115,10 @@ func _confirm_delete() -> void:
 	add_child(layer)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.78)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 26))

@@ -24,7 +24,6 @@ func _build() -> void:
 	content.add_child(topbar(Locale.t("txn.title", {}, "Transactions"), "shop"))
 
 	var head := UI.hbox(10)
-	head.add_child(UI.title(Locale.t("txn.title", {}, "Transactions"), UI.FS_H2, UI.GOLD))
 	var balance := UI.label("%s %d · %s %d" % [
 			Locale.t("common.gold", {}, "Gold"), Meta.gold,
 			Locale.t("shop.gem", {}, "Gems"), Meta.gems],

@@ -20,7 +20,7 @@ func portrait_base() -> bool:
 func _ready() -> void:
 	theme = UI.theme()
 	_apply_base_size()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	get_window().size_changed.connect(_apply_base_size)
 
@@ -39,7 +39,7 @@ func _ready() -> void:
 			pad_bottom += int(MainNav.BAR_H) + 10
 
 	_margin = MarginContainer.new()
-	_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_margin.add_theme_constant_override("margin_left", pad_left)
 	_margin.add_theme_constant_override("margin_right", 30)
 	_margin.add_theme_constant_override("margin_top", 22)
@@ -119,7 +119,7 @@ func toast(text: String) -> void:
 	layer.layer = 100
 	add_child(layer)
 	var box := UI.panel(Color("#161d29"), 10, UI.GOLD_DIM)
-	box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	box.position = Vector2(-140, 22)
 	box.custom_minimum_size = Vector2(280, 0)
 	var l := UI.label(text, UI.FS_BODY, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)

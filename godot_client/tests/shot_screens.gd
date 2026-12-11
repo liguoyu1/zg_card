@@ -1,0 +1,101 @@
+## 离屏截图巡览：把每个界面渲染成 png，用来肉眼验收版式 / 文案 / 图标。
+##
+##   SHOT_DIR=/tmp/ws_shots godot --display-driver headless --rendering-driver vulkan \
+##     --path . tests/shot_screens.tscn
+##
+## 可选：PROBE_SIZE=1280x720（默认）、PROBE_ONLY=shop（只跑一屏）
+## 全程不开窗口、不抢焦点；跑完在 SHOT_DIR 下每屏一张 <key>.png。
+extends Node
+
+const SCREENS := {
+	"menu": "res://scenes/main_menu.tscn",
+	"shop": "res://scenes/shop.tscn",
+	"collection": "res://scenes/collection.tscn",
+	"deck_editor": "res://scenes/deck_editor.tscn",
+	"hero_select": "res://scenes/hero_select.tscn",
+	"rank": "res://scenes/rank.tscn",
+	"achievements": "res://scenes/achievements.tscn",
+	"adventure": "res://scenes/adventure.tscn",
+	"quests": "res://scenes/quests.tscn",
+	"battle_pass": "res://scenes/battle_pass.tscn",
+	"training": "res://scenes/training.tscn",
+	"transactions": "res://scenes/transactions.tscn",
+	"account": "res://scenes/account.tscn",
+	"settings": "res://scenes/settings.tscn",
+	"basic_card": "res://scenes/basic_card.tscn",
+	"hero_stats": "res://scenes/hero_stats.tscn",
+	"legal": "res://scenes/legal.tscn",
+	"battle": "res://scenes/battle.tscn",
+}
+
+func _ready() -> void:
+	get_tree().current_scene = null
+	var size := Vector2(1280, 720)
+	var size_env := OS.get_environment("PROBE_SIZE")
+	if size_env.contains("x"):
+		var parts := size_env.split("x")
+		size = Vector2(float(parts[0]), float(parts[1]))
+	get_window().size = Vector2i(size)
+	await get_tree().process_frame
+
+	var out_dir := OS.get_environment("SHOT_DIR")
+	if out_dir == "":
+		out_dir = "/tmp/ws_shots"
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	var only := OS.get_environment("PROBE_ONLY")
+
+	# 首页要看真实内容：塞几条对局记录，否则「最近对局」是空的看不出排版
+	Meta.history = [
+		{"won": true, "hero": "H_B001", "damage": 12, "rating": 1030,
+			"change": 12, "boss": false, "at": "2026-12-10 12:00:00"},
+		{"won": false, "hero": "H_B001", "damage": 8, "rating": 1018,
+			"change": -9, "boss": false, "at": "2026-12-10 11:40:00"},
+		{"won": true, "hero": "H_B001", "damage": 15, "rating": 1027,
+			"change": 11, "boss": true, "at": "2026-12-10 11:20:00"},
+	]
+	# 新手引导会盖住首页；想看引导就 SHOW_TUTORIAL=1
+	Meta.tutorial_done = OS.get_environment("SHOW_TUTORIAL") == ""
+
+	for key in SCREENS:
+		if only != "" and key != only:
+			continue
+		Router.current = key
+		if key == "battle":
+			Router.payload = {"online": false}
+		elif key == "adventure":
+			Meta.clear_run()
+		elif key == "account":
+			# 未登录态：看登录/注册表单
+			Api.token = ""
+			Api.player_id = ""
+			Api.player_name = ""
+		var packed: PackedScene = load(SCREENS[key]) as PackedScene
+		if packed == null:
+			print("[shot] 场景加载失败: %s" % SCREENS[key])
+			continue
+		var inst := packed.instantiate()
+		add_child(inst)
+		await _wait(1.1)
+		if key == "battle":
+			# 关掉换牌浮层，双方各铺几张牌，才看得出战场行高与卡面缩放
+			inst.set("_pending_fill", true)
+			inst.call("_probe_prepare")
+			await _wait(0.4)
+		await _save(out_dir.path_join(key + ".png"))
+		inst.queue_free()
+		await get_tree().process_frame
+
+	print("[shot] done -> %s" % out_dir)
+	get_tree().quit(0)
+
+func _save(path: String) -> void:
+	for i in range(3):
+		await get_tree().process_frame
+	RenderingServer.force_draw(true)
+	await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	var err := img.save_png(path)
+	print("[shot] %s %s err=%d" % [path, img.get_size(), err])
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout

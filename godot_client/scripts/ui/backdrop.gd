@@ -13,7 +13,7 @@ var _tex: Texture2D = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if ResourceLoader.exists(BG_PATH):
 		var res := ResourceLoader.load(BG_PATH)
 		if res is Texture2D:

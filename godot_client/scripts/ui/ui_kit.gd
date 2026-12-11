@@ -534,7 +534,7 @@ static func badge(text: String, diameter: int, bg: Color, fg: Color = TEXT,
 	p.custom_minimum_size = Vector2(diameter, diameter)
 	var l := label(text, font_size, fg, HORIZONTAL_ALIGNMENT_CENTER)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	p.add_child(l)
 	return p
 

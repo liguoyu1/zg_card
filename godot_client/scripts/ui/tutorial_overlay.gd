@@ -26,7 +26,7 @@ static func maybe_show(parent: Control) -> TutorialOverlay:
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 200
 	_build()
@@ -47,21 +47,21 @@ func _build() -> void:
 	# 遮罩：源端 Colors.black.withAlpha(184)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 184.0 / 255.0)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 
 	# 点任意处关闭
 	var hit := Button.new()
 	hit.flat = true
-	hit.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hit.focus_mode = Control.FOCUS_NONE
 	hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	hit.pressed.connect(_close)
 	add_child(hit)
 
 	var wrap := CenterContainer.new()
-	wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wrap)
 
