@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warring States: Card Battles — Free to Play Strategy Card Game</title>
+<meta name="description" content="Free strategy card battler in the Warring States era. 7 schools, 196 cards, 21 legendary heroes, 3-minute matches. Play free in your browser or download the app.">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Warring States: Card Battles">
+<meta property="og:title" content="Warring States: Card Battles — Free Strategy Card Game">
+<meta property="og:description" content="7 schools of thought become 7 playstyles. 196 cards, 21 heroes, 3-minute matches. Free.">
+<meta property="og:url" content="https://wscard.games/promo.html">
+<meta property="og:image" content="https://wscard.games/screens/cover.webp">
+<link rel="canonical" href="https://wscard.games/promo.html">
+<link rel="alternate" hreflang="en" href="https://wscard.games/promo.html">
+<link rel="alternate" hreflang="zh" href="https://wscard.games/promo.html?lang=zh">
+<link rel="alternate" hreflang="ja" href="https://wscard.games/promo.html?lang=ja">
+<link rel="alternate" hreflang="x-default" href="https://wscard.games/promo.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800&family=Noto+Sans:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0F0C0A; --surface:#161210; --surface-2:#1E1915;
+    --border:#2A2420; --text:#E9E2D6; --text-muted:#A69B8A; --text-dim:#6E6457;
+    --accent:#D4A017; --accent-ink:#171005;
+    --bing:#C0392B; --fa:#2E86C1; --ru:#27AE60; --dao:#8E44AD;
+    --mo:#D35400; --yin:#1ABC9C; --zong:#F39C12; --neu:#95A5A6;
+    --r-sm:8px; --r-md:12px;
+    --sans:'Noto Sans','Noto Serif SC',sans-serif;
+    --disp:'Archivo','Noto Sans',sans-serif;
+    --ease:cubic-bezier(.16,1,.3,1);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  a{color:inherit;text-decoration:none}
+  ::selection{background:var(--accent);color:var(--accent-ink)}
+  .wrap{max-width:1140px;margin:0 auto;padding:0 28px}
+
+  .topbar{position:sticky;top:0;z-index:50;background:rgba(15,12,10,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+  .topbar-in{max-width:1140px;margin:0 auto;padding:0 28px;height:60px;display:flex;align-items:center;justify-content:space-between}
+  .wordmark{font-family:var(--disp);font-weight:800;letter-spacing:.02em;font-size:15px}
+  .wordmark em{font-style:normal;color:var(--accent)}
+  .langbar{display:flex;gap:2px}
+  .langbar button{font-family:var(--sans);font-size:12px;letter-spacing:.04em;background:transparent;color:var(--text-muted);border:1px solid transparent;border-radius:6px;padding:6px 11px;cursor:pointer;transition:color .16s var(--ease),background .16s var(--ease),border-color .16s var(--ease)}
+  .langbar button:hover{color:var(--text)}
+  .langbar button.active{color:var(--text);border-color:var(--border);background:var(--surface-2)}
+  .langbar button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+  .hero{position:relative;min-height:88vh;display:flex;align-items:flex-end;overflow:hidden}
+  .hero-bg{position:absolute;inset:0;z-index:0}
+  .hero-bg img{width:100%;height:100%;object-fit:cover;object-position:center}
+  .hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,12,10,.62) 0%,rgba(15,12,10,.22) 42%,rgba(15,12,10,.97) 100%)}
+  .hero-in{position:relative;z-index:1;width:100%;padding:120px 0 84px}
+  .kicker{display:inline-flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin-bottom:20px}
+  .kicker::before{content:"";width:28px;height:1px;background:var(--accent)}
+  .hero h1{font-family:var(--disp);font-weight:800;font-size:clamp(42px,7vw,86px);line-height:.96;letter-spacing:-.02em;max-width:12ch}
+  .hero .lead{color:var(--text-muted);font-size:clamp(17px,2vw,20px);max-width:52ch;margin-top:22px}
+  .cta-row{display:flex;flex-wrap:wrap;gap:14px;margin-top:34px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;font-family:var(--sans);font-weight:700;font-size:15px;border-radius:var(--r-sm);padding:14px 26px;border:1px solid transparent;cursor:pointer;transition:transform .16s var(--ease),box-shadow .16s var(--ease),background .16s var(--ease),border-color .16s var(--ease)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover{background:#E0B32A;box-shadow:0 10px 30px rgba(212,160,23,.28)}
+  .btn.ghost{border-color:var(--border);color:var(--text);background:rgba(22,18,16,.6)}
+  .btn.ghost:hover{border-color:var(--text-muted);background:var(--surface-2)}
+  .btn svg{width:16px;height:16px}
+  .btn.sm{padding:10px 18px;font-size:13px}
+
+  /* Stats band */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .stat{background:var(--bg);padding:40px 28px;text-align:left}
+  .stat .num{font-family:var(--disp);font-weight:800;font-size:clamp(34px,4vw,52px);letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+  .stat .lbl{color:var(--text-muted);font-size:13.5px;margin-top:8px;letter-spacing:.02em}
+
+  section{padding:96px 0}
+  .sect-head{max-width:680px;margin-bottom:52px}
+  .sect-eyebrow{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--text-dim);margin-bottom:14px}
+  .sect-title{font-family:var(--disp);font-weight:700;font-size:clamp(28px,3.6vw,40px);letter-spacing:-.01em;line-height:1.08}
+  .sect-desc{color:var(--text-muted);font-size:16px;margin-top:16px;max-width:56ch}
+
+  /* Schools color chips */
+  .schools{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .school{border:1px solid var(--border);border-radius:var(--r-md);padding:22px 20px;background:var(--surface);transition:border-color .2s var(--ease),transform .2s var(--ease)}
+  .school:hover{border-color:var(--text-dim);transform:translateY(-3px)}
+  .school .swatch{width:26px;height:4px;border-radius:2px;margin-bottom:16px}
+  .school .nm{font-family:var(--disp);font-weight:700;font-size:16px}
+  .school .de{color:var(--text-muted);font-size:13.5px;margin-top:5px}
+
+  /* Why */
+  .why{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:start}
+  .why-list{border-top:1px solid var(--border)}
+  .why-item{padding:22px 0;border-bottom:1px solid var(--border);display:flex;gap:20px}
+  .why-item .no{font-family:var(--disp);font-weight:800;color:var(--text-dim);font-size:14px;min-width:34px;font-variant-numeric:tabular-nums}
+  .why-item h3{font-family:var(--disp);font-weight:700;font-size:18px}
+  .why-item p{color:var(--text-muted);font-size:14.5px;margin-top:6px}
+  .why-visual{position:sticky;top:88px;border-radius:var(--r-md);overflow:hidden;border:1px solid var(--border)}
+  .why-visual img{width:100%;display:block;aspect-ratio:4/3;object-fit:cover}
+  .why-visual .cap{padding:18px 22px;background:var(--surface);color:var(--text-muted);font-size:13.5px}
+  .why-visual .cap b{color:var(--text);font-family:var(--disp);font-weight:700;display:block;margin-bottom:4px}
+
+  /* Platforms */
+  .plats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border:1px solid var(--border)}
+  .plat{background:var(--surface);padding:28px 22px;display:flex;flex-direction:column;gap:6px}
+  .plat b{font-family:var(--disp);font-weight:700;font-size:15px}
+  .plat .tag{color:var(--text-dim);font-size:12px;letter-spacing:.04em}
+  .plat a{margin-top:14px;font-weight:700;font-size:13.5px;color:var(--accent)}
+  .plat a:hover{color:#E0B32A}
+
+  /* Final */
+  .final{position:relative;border-radius:var(--r-md);overflow:hidden;border:1px solid var(--border)}
+  .final img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .final::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(15,12,10,.96) 0%,rgba(15,12,10,.72) 55%,rgba(15,12,10,.45) 100%)}
+  .final-in{position:relative;z-index:1;padding:72px 56px;max-width:560px}
+  .final-in h2{font-family:var(--disp);font-weight:800;font-size:clamp(28px,3.6vw,38px);line-height:1.05;letter-spacing:-.01em}
+  .final-in p{color:var(--text-muted);font-size:16px;margin-top:16px}
+  .final-in .cta-row{margin-top:30px}
+
+  footer{border-top:1px solid var(--border);padding:40px 0 56px;color:var(--text-dim);font-size:13px}
+  footer .foot-in{max-width:1140px;margin:0 auto;padding:0 28px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:center}
+  footer nav{display:flex;gap:22px}
+  footer nav a{color:var(--text-muted)}
+  footer nav a:hover{color:var(--text)}
+
+  @media(max-width:900px){
+    .schools{grid-template-columns:repeat(2,1fr)}
+    .why{grid-template-columns:1fr}
+    .why-visual{position:static}
+    .plats{grid-template-columns:repeat(2,1fr)}
+    .stats{grid-template-columns:repeat(2,1fr)}
+  }
+  @media(max-width:620px){
+    .hero{min-height:0}
+    .final-in{padding:52px 30px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *{scroll-behavior:auto}
+    .school,.btn{transition:none}
+  }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "Warring States: Card Battles",
+  "alternateName": "战国卡牌",
+  "url": "https://wscard.games/promo.html",
+  "description": "Free strategy card battler in the Warring States era. Seven playstyles, 196 cards, 21 legendary heroes, 3-minute matches. Play free in your browser or download the app.",
+  "genre": ["Card game", "Strategy"],
+  "gamePlatform": "Web",
+  "applicationCategory": "Game",
+  "inLanguage": ["en", "zh-CN", "ja"],
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" },
+  "image": "https://wscard.games/screens/cover.webp"
+}
+</script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wordmark" href="https://wscard.games/">Warring States <em>Card</em></a>
+    <div class="langbar">
+      <button data-lang="en">EN</button>
+      <button data-lang="zh">中文</button>
+      <button data-lang="ja">日本語</button>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="hero-bg"><img src="https://wscard.games/screens/heroes.webp" alt="Warring States Card heroes" fetchpriority="high"></div>
+  <div class="hero-in">
+    <div class="wrap">
+      <div class="kicker" data-i18n="kicker">Free Strategy Card Battler</div>
+      <h1 data-i18n="h1">Lead the Hundred Schools into battle.</h1>
+      <p class="lead" data-i18n="lead">Seven playstyles. 196 cards. 21 legendary heroes. Free to play, in your browser or on mobile.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://wscard.games/">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span data-i18n="ctaPlay">Play Free</span>
+        </a>
+        <a class="btn ghost" href="https://wscard.games/download.html" data-i18n="ctaDownload">Download the app</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="stats">
+  <div class="stat"><div class="num" data-i18n="stCards">196</div><div class="lbl" data-i18n="stCardsLbl">cards</div></div>
+  <div class="stat"><div class="num" data-i18n="stHeroes">21</div><div class="lbl" data-i18n="stHeroesLbl">legendary heroes</div></div>
+  <div class="stat"><div class="num" data-i18n="stSchools">7</div><div class="lbl" data-i18n="stSchoolsLbl">schools</div></div>
+  <div class="stat"><div class="num" data-i18n="stLang">11</div><div class="lbl" data-i18n="stLangLbl">languages</div></div>
+</div>
+
+<section>
+  <div class="wrap">
+    <div class="sect-head">
+      <div class="sect-eyebrow" data-i18n="schEyebrow">The Schools</div>
+      <h2 class="sect-title" data-i18n="schTitle">Seven philosophies. Seven ways to win.</h2>
+    </div>
+    <div class="schools">
+      <div class="school"><div class="swatch" style="background:var(--bing)"></div><div class="nm" data-i18n="sc1Nm">Military</div><div class="de" data-i18n="sc1De">Charge fast, strike hard.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--fa)"></div><div class="nm" data-i18n="sc2Nm">Legalist</div><div class="de" data-i18n="sc2De">Control the board with law.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--ru)"></div><div class="nm" data-i18n="sc3Nm">Confucian</div><div class="de" data-i18n="sc3De">Grow through rites and order.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--dao)"></div><div class="nm" data-i18n="sc4Nm">Daoist</div><div class="de" data-i18n="sc4De">Outlast with patience.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--mo)"></div><div class="nm" data-i18n="sc5Nm">Mohist</div><div class="de" data-i18n="sc5De">Build siege engines.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--yin)"></div><div class="nm" data-i18n="sc6Nm">Yin-Yang</div><div class="de" data-i18n="sc6De">Weave the five elements.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--zong)"></div><div class="nm" data-i18n="sc7Nm">Strategist</div><div class="de" data-i18n="sc7De">Alliance and betrayal.</div></div>
+      <div class="school"><div class="swatch" style="background:var(--neu)"></div><div class="nm" data-i18n="sc8Nm">Neutral</div><div class="de" data-i18n="sc8De">Universal tools.</div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sect-head">
+      <div class="sect-eyebrow" data-i18n="whyEyebrow">Why it wins</div>
+      <h2 class="sect-title" data-i18n="whyTitle">Made for people who love a real decision.</h2>
+    </div>
+    <div class="why">
+      <div class="why-list">
+        <div class="why-item"><span class="no">01</span><div><h3 data-i18n="w1t">Free, with no strings</h3><p data-i18n="w1d">No gambling, no pay-to-win traps. Strategy decides the match.</p></div></div>
+        <div class="why-item"><span class="no">02</span><div><h3 data-i18n="w2t">Every school plays different</h3><p data-i18n="w2d">A new identity, a new puzzle, every time you switch schools.</p></div></div>
+        <div class="why-item"><span class="no">03</span><div><h3 data-i18n="w3t">Three minutes, deep decisions</h3><p data-i18n="w3d">Fast enough to fit anywhere, deep enough to master.</p></div></div>
+        <div class="why-item"><span class="no">04</span><div><h3 data-i18n="w4t">Play anywhere</h3><p data-i18n="w4d">Browser on desktop or mobile, with progress that syncs.</p></div></div>
+      </div>
+      <figure class="why-visual">
+        <img src="https://wscard.games/screens/battle.webp" alt="Warring States Card battle" loading="lazy">
+        <figcaption class="cap"><b data-i18n="whyCapT">Live from the field</b><span data-i18n="whyCapD">A real battle screen. Real cards. Real decisions.</span></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sect-head">
+      <div class="sect-eyebrow" data-i18n="platEyebrow">Platforms</div>
+      <h2 class="sect-title" data-i18n="platTitle">Play where you play.</h2>
+    </div>
+    <div class="plats">
+      <div class="plat"><b data-i18n="plWeb">Web</b><span class="tag" data-i18n="plWebTag">Browser · no install</span><a href="https://wscard.games/" data-i18n="plWebCta">Play now</a></div>
+      <div class="plat"><b data-i18n="plAnd">Android</b><span class="tag" data-i18n="plAndTag">APK · shared progress</span><a href="https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card" data-i18n="plAndCta">Get the app</a></div>
+      <div class="plat"><b data-i18n="plIos">iOS</b><span class="tag" data-i18n="plIosTag">App Store · coming soon</span><a href="https://wscard.games/download.html" data-i18n="plIosCta">Coming soon</a></div>
+      <div class="plat"><b data-i18n="plItch">itch.io</b><span class="tag" data-i18n="plItchTag">Overseas</span><a href="https://guoyuli.itch.io/warring-states-card/purchase" data-i18n="plItchCta">Visit itch.io</a></div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:8px">
+  <div class="wrap">
+    <div class="final">
+      <img src="https://wscard.games/screens/collection.webp" alt="" loading="lazy">
+      <div class="final-in">
+        <h2 data-i18n="finalTitle">Your first match is one click away.</h2>
+        <p data-i18n="finalDesc">Free, no account, no download. Meet you on the field.</p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://wscard.games/">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span data-i18n="ctaPlay2">Play Free</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="foot-in">
+    <div data-i18n="copy">© 2026 Warring States: Card Battles</div>
+    <nav>
+      <a href="https://wscard.games/" data-i18n="navHome">Game</a>
+      <a href="https://wscard.games/download.html" data-i18n="navDownload">Download</a>
+      <a href="https://wscard.games/landing.html" data-i18n="navLanding">About</a>
+      <a href="https://wscard.games/privacy.html" data-i18n="navPrivacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var I18N={
+    en:{
+      kicker:"Free Strategy Card Battler",
+      h1:"Lead the Hundred Schools into battle.",
+      lead:"Seven playstyles. 196 cards. 21 legendary heroes. Free to play, in your browser or on mobile.",
+      ctaPlay:"Play Free",ctaDownload:"Download the app",
+      stCards:"196",stCardsLbl:"cards",stHeroes:"21",stHeroesLbl:"legendary heroes",stSchools:"7",stSchoolsLbl:"schools",stLang:"11",stLangLbl:"languages",
+      schEyebrow:"The Schools",schTitle:"Seven philosophies. Seven ways to win.",
+      sc1Nm:"Military",sc1De:"Charge fast, strike hard.",
+      sc2Nm:"Legalist",sc2De:"Control the board with law.",
+      sc3Nm:"Confucian",sc3De:"Grow through rites and order.",
+      sc4Nm:"Daoist",sc4De:"Outlast with patience.",
+      sc5Nm:"Mohist",sc5De:"Build siege engines.",
+      sc6Nm:"Yin-Yang",sc6De:"Weave the five elements.",
+      sc7Nm:"Strategist",sc7De:"Alliance and betrayal.",
+      sc8Nm:"Neutral",sc8De:"Universal tools.",
+      whyEyebrow:"Why it wins",whyTitle:"Made for people who love a real decision.",
+      w1t:"Free, with no strings",w1d:"No gambling, no pay-to-win traps. Strategy decides the match.",
+      w2t:"Every school plays different",w2d:"A new identity, a new puzzle, every time you switch schools.",
+      w3t:"Three minutes, deep decisions",w3d:"Fast enough to fit anywhere, deep enough to master.",
+      w4t:"Play anywhere",w4d:"Browser on desktop or mobile, with progress that syncs.",
+      whyCapT:"Live from the field",whyCapD:"A real battle screen. Real cards. Real decisions.",
+      platEyebrow:"Platforms",platTitle:"Play where you play.",
+      plWeb:"Web",plWebTag:"Browser · no install",plWebCta:"Play now",
+      plAnd:"Android",plAndTag:"APK · shared progress",plAndCta:"Get the app",
+      plIos:"iOS",plIosTag:"App Store · coming soon",plIosCta:"Coming soon",
+      plItch:"itch.io",plItchTag:"Overseas",plItchCta:"Visit itch.io",
+      finalTitle:"Your first match is one click away.",finalDesc:"Free, no account, no download. Meet you on the field.",ctaPlay2:"Play Free",
+      copy:"© 2026 Warring States: Card Battles",navHome:"Game",navDownload:"Download",navLanding:"About",navPrivacy:"Privacy"
+    },
+    zh:{
+      kicker:"免费策略卡牌对战",
+      h1:"率领百家，奔赴战场。",
+      lead:"七种打法、196 张卡牌、21 位传奇英雄。免费畅玩，浏览器或移动端皆可。",
+      ctaPlay:"免费开玩",ctaDownload:"下载客户端",
+      stCards:"196",stCardsLbl:"张卡牌",stHeroes:"21",stHeroesLbl:"位传奇英雄",stSchools:"7",stSchoolsLbl:"大学派",stLang:"11",stLangLbl:"种语言",
+      schEyebrow:"百家学派",schTitle:"七种思想，七种取胜之道。",
+      sc1Nm:"兵家",sc1De:"冲锋迅捷，重拳出击。",
+      sc2Nm:"法家",sc2De:"以法治场，掌控全局。",
+      sc3Nm:"儒家",sc3De:"以礼立身，教化成长。",
+      sc4Nm:"道家",sc4De:"以静制动，顺势而为。",
+      sc5Nm:"墨家",sc5De:"造械攻城，势不可挡。",
+      sc6Nm:"阴阳家",sc6De:"五行相生，法术无穷。",
+      sc7Nm:"纵横家",sc7De:"合纵连横，离间破敌。",
+      sc8Nm:"中立",sc8De:"百搭工具，助你破局。",
+      whyEyebrow:"为何选择",whyTitle:"为热爱真决策的人而作。",
+      w1t:"免费，无套路",w1d:"没有赌博、没有氪金陷阱，策略决定胜负。",
+      w2t:"每个学派打法各异",w2d:"每次切换学派，都是一次新的身份、一道新的谜题。",
+      w3t:"三分钟一局，决策有深度",w3d:"快到你随时能玩，深到你玩不腻。",
+      w4t:"随处可玩",w4d:"桌面端或移动端浏览器均可，进度自动同步。",
+      whyCapT:"实况战场",whyCapD:"真实的战斗界面、真实的卡牌、真实的对决。",
+      platEyebrow:"平台",platTitle:"在你常玩的地方开战。",
+      plWeb:"网页版",plWebTag:"浏览器 · 免安装",plWebCta:"立即开玩",
+      plAnd:"Android",plAndTag:"APK · 数据互通",plAndCta:"获取应用",
+      plIos:"iOS",plIosTag:"App Store · 即将上线",plIosCta:"即将上线",
+      plItch:"itch.io",plItchTag:"海外平台",plItchCta:"前往 itch.io",
+      finalTitle:"你的第一场对局，只需一次点击。",finalDesc:"免费、无需注册、无需下载。战场上见。",ctaPlay2:"免费开玩",
+      copy:"© 2026 战国卡牌对战",navHome:"游戏",navDownload:"下载",navLanding:"游戏介绍",navPrivacy:"隐私政策"
+    },
+    ja:{
+      kicker:"無料ストラテジーカードバトル",
+      h1:"百家の学派を率いて、戦場へ。",
+      lead:"七つの戦術、196 枚のカード、21 人の伝説の英雄。無料で、ブラウザでもモバイルでも。",
+      ctaPlay:"無料でプレイ",ctaDownload:"アプリをダウンロード",
+      stCards:"196",stCardsLbl:"枚のカード",stHeroes:"21",stHeroesLbl:"人の伝説の英雄",stSchools:"7",stSchoolsLbl:"学派",stLang:"11",stLangLbl:"言語",
+      schEyebrow:"百家の学派",schTitle:"七つの思想、七つの勝ち方。",
+      sc1Nm:"兵家",sc1De:"素早く突撃し、強く打つ。",
+      sc2Nm:"法家",sc2De:"法で盤面を制圧。",
+      sc3Nm:"儒家",sc3De:"礼と秩序で成長。",
+      sc4Nm:"道家",sc4De:"忍耐で持ちこたえる。",
+      sc5Nm:"墨家",sc5De:"攻城兵器を造る。",
+      sc6Nm:"陰陽家",sc6De:"五行を織りなす。",
+      sc7Nm:"縦横家",sc7De:"同盟と裏切り。",
+      sc8Nm:"中立",sc8De:"万能の道具。",
+      whyEyebrow:"選ばれる理由",whyTitle:"本当の判断を愛する人のために。",
+      w1t:"無料、ただし条件なし",w1d:"ギャンブルなし、課金トラップなし。勝敗は戦略が決める。",
+      w2t:"学派ごとに戦術が変わる",w2d:"学派を変えるたびに、新しいアイデンティティと新しい難題。",
+      w3t:"3 分 1 戦、深い判断",w3d:"どこでも遊べる速さ、極め甲斐のある深さ。",
+      w4t:"どこでもプレイ",w4d:"デスクトップ・モバイルのブラウザで、データは同期。",
+      whyCapT:"戦場の実況",whyCapD:"本物の戦闘画面、本物のカード、本物の判断。",
+      platEyebrow:"プラットフォーム",platTitle:"いつもの場所で戦おう。",
+      plWeb:"ウェブ版",plWebTag:"ブラウザ・インストール不要",plWebCta:"今すぐプレイ",
+      plAnd:"Android",plAndTag:"APK・データ共有",plAndCta:"アプリを入手",
+      plIos:"iOS",plIosTag:"App Store・近日公開",plIosCta:"近日公開",
+      plItch:"itch.io",plItchTag:"海外版",plItchCta:"itch.io へ",
+      finalTitle:"最初の一局は、ワンクリックで。",finalDesc:"無料、アカウント不要、ダウンロード不要。戦場で会おう。",ctaPlay2:"無料でプレイ",
+      copy:"© 2026 戦国カード対戦",navHome:"ゲーム",navDownload:"ダウンロード",navLanding:"ゲーム紹介",navPrivacy:"プライバシー"
+    }
+  };
+  var CODES=['en','zh','ja'];
+  function detectLang(){var p=new URLSearchParams(location.search).get('lang');if(p&&CODES.indexOf(p)>-1)return p;try{var s=localStorage.getItem('wscard_lang');if(s&&CODES.indexOf(s)>-1)return s;}catch(e){}return 'en';}
+  function apply(lang){
+    var d=I18N[lang];
+    document.documentElement.lang=lang==='zh'?'zh-CN':lang==='ja'?'ja':'en';
+    document.querySelectorAll('[data-i18n]').forEach(function(el){var k=el.getAttribute('data-i18n');if(d[k]!==undefined)el.innerHTML=d[k];});
+    document.querySelectorAll('.langbar button').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-lang')===lang);});
+  }
+  document.querySelectorAll('.langbar button').forEach(function(b){b.addEventListener('click',function(){var lang=b.getAttribute('data-lang');try{localStorage.setItem('wscard_lang',lang);}catch(e){}apply(lang);});});
+  apply(detectLang());
+})();
+</script>
+</body>
+</html>
