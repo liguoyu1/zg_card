@@ -170,6 +170,17 @@ python3 tools/subset_font.py            # 思源字体裁成本项目用到的�
 网络层只做「能用就用、不能用就离线」：所有接口失败都返回 `{ok:false}`，业务侧按离线走，
 不会出现因为后台抖动把玩家挡在门外的情况。协议口径与 `server/routes/api/[...].ts` 逐条对齐。
 
+### 版本更新提醒（发布后主动弹窗）
+
+- 服务端 `GET /api/version` 下发 `{version, minSupported, urls}`；
+  `version` 取环境变量 `APP_VERSION`（缺省 `1.1.9`），`minSupported` 取 `APP_MIN_VERSION`。
+- **每次发版必须做**：把 Railway 上的 `APP_VERSION` 改成与 `pubspec.yaml`/`export_presets.cfg`
+  相同的版本号。忘了改，老版本用户就永远不会收到提醒（客户端只会「远端比本地新」才弹）。
+- `APP_MIN_VERSION` 只在协议不兼容、必须强制更新时抬；抬了之后旧版本只给「立即更新」，没有「稍后」。
+- 客户端行为：同一版本只提醒一次（存档 `update_prompted_version`）；Web 点「立即更新」直接刷新，
+  iOS/Android 跳商店；断网或接口 404 一律静默。
+- 商店链接只在服务端维护一处。
+
 ## 8. 质量门禁
 
 改动后至少跑：
