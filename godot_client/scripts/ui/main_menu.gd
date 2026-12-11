@@ -914,7 +914,7 @@ func _overlay(layer_index: int, min_width: float = 340.0) -> CanvasLayer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 22))
+	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 34))
 	panel.custom_minimum_size = Vector2(min_width, 0)
 	center.add_child(panel)
 	var box := UI.vbox(10)

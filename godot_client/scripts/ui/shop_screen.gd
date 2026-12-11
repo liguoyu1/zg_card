@@ -643,8 +643,7 @@ func _make_overlay(title_text: String) -> CanvasLayer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(center)
-	var panel := UI.panel(UI.PANEL, 16, UI.GOLD_DIM)
-	panel.custom_minimum_size = Vector2(520, 0)
+	var panel := UI.dialog_panel(520.0)
 	center.add_child(panel)
 	var body := UI.vbox(14)
 	panel.add_child(body)

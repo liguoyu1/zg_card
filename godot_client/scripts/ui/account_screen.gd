@@ -23,8 +23,8 @@ func _build() -> void:
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(center)
 
-	var panel := UI.panel(UI.PANEL_LIGHT, 18, UI.GOLD_DIM)
-	panel.custom_minimum_size = Vector2(520, 0)
+	# 和商店/设置/版本提示同一套弹窗质感（描金木框），不要单独一种「扁平蓝卡」
+	var panel := UI.dialog_panel(520.0)
 	center.add_child(panel)
 	var box := UI.vbox(14)
 	panel.add_child(box)

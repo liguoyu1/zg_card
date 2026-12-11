@@ -481,8 +481,7 @@ func _modal(title_text: String, width: int = 520) -> Dictionary:
 	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	dim.add_child(center)
 
-	var panel := UI.panel(UI.PANEL, 14, UI.GOLD_DIM)
-	panel.custom_minimum_size = Vector2(width, 0)
+	var panel := UI.dialog_panel(float(width))
 	center.add_child(panel)
 
 	var box := UI.vbox(12)

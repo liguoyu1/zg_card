@@ -76,6 +76,13 @@ func _ready() -> void:
 		var inst := packed.instantiate()
 		add_child(inst)
 		await _wait(1.1)
+		if key == "shop" and OS.get_environment("PROBE_LOGIN") != "":
+			# 未登录购买的账号提示弹窗
+			Api.token = ""
+			Api.player_id = ""
+			inst.call("_prompt_account", Locale.t("shop.need_login_title", {}, "Sign-in required"),
+					Locale.t("shop.need_login_desc", {}, "Sign in or register before buying"))
+			await _wait(0.3)
 		if key == "battle":
 			# 关掉换牌浮层，双方各铺几张牌，才看得出战场行高与卡面缩放
 			inst.set("_pending_fill", true)

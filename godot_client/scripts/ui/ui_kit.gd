@@ -197,6 +197,18 @@ static func panel_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
 
 
 ## 弹窗/浮层：这里才用描金木框，数量少才有仪式感
+## 弹窗面板统一外观：描金木框 + 深色底。
+##
+## 之前各屏各写一套（商店/设置/版本提示用扁平面板，首页确认框用木框），
+## 同一款游戏里出现两种「弹窗长相」。现在只从这里取。
+static func dialog_panel(min_width: float = 460.0) -> PanelContainer:
+	var p := PanelContainer.new()
+	# padding 要给到 9-slice 边宽（46）以内：给 22 时内框会和内容重叠，看着像两层边框
+	p.add_theme_stylebox_override("panel", framed_style(PANEL, 34))
+	p.custom_minimum_size = Vector2(min_width, 0)
+	return p
+
+
 static func framed_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
 	return texture_stylebox("res://assets/ui/panel_frame.webp", 46, padding, tint)
 

@@ -74,8 +74,7 @@ static func _show(owner: Control, local: String, remote: String, forced: bool,
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	layer.add_child(center)
-	var panel := UI.panel(UI.PANEL, 16, UI.GOLD_DIM)
-	panel.custom_minimum_size = Vector2(440, 0)
+	var panel := UI.dialog_panel(440.0)
 	center.add_child(panel)
 	var box := UI.vbox(12)
 	panel.add_child(box)
