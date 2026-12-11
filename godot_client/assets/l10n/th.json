@@ -1894,5 +1894,8 @@
   "quest.progress": "ภารกิจวันนี้",
   "txn.empty_hint": "การซื้อและรางวัลจะแสดงที่นี่",
   "leaderboard.empty_hint": "เล่นสักตาจะเห็นสถิติของคุณที่นี่",
-  "card_library.select_hint": "เลือกการ์ดเพื่อดูรายละเอียด"
+  "card_library.select_hint": "เลือกการ์ดเพื่อดูรายละเอียด",
+  "shop.exchange_rate": "{gems} อัญมณี ต่อ 100 ทอง",
+  "shop.view_price": "ซื้อ",
+  "rarity.all": "ทั้งหมด"
 }

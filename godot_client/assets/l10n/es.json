@@ -1894,5 +1894,8 @@
   "quest.progress": "Misiones de hoy",
   "txn.empty_hint": "Compras y recompensas aparecerán aquí",
   "leaderboard.empty_hint": "Juega una partida para ver tu historial",
-  "card_library.select_hint": "Elige una carta para ver los detalles"
+  "card_library.select_hint": "Elige una carta para ver los detalles",
+  "shop.exchange_rate": "{gems} gemas por 100 de oro",
+  "shop.view_price": "Comprar",
+  "rarity.all": "Todas"
 }

@@ -1894,5 +1894,8 @@
   "quest.progress": "Quêtes du jour",
   "txn.empty_hint": "Achats et récompenses apparaîtront ici",
   "leaderboard.empty_hint": "Jouez une partie pour voir votre bilan",
-  "card_library.select_hint": "Choisissez une carte pour voir les détails"
+  "card_library.select_hint": "Choisissez une carte pour voir les détails",
+  "shop.exchange_rate": "{gems} gemmes par 100 or",
+  "shop.view_price": "Acheter",
+  "rarity.all": "Toutes"
 }

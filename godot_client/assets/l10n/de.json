@@ -1894,5 +1894,8 @@
   "quest.progress": "Heutige Aufgaben",
   "txn.empty_hint": "Käufe und Belohnungen erscheinen hier",
   "leaderboard.empty_hint": "Spiele eine Partie, um deine Bilanz zu sehen",
-  "card_library.select_hint": "Karte wählen, um Details zu sehen"
+  "card_library.select_hint": "Karte wählen, um Details zu sehen",
+  "shop.exchange_rate": "{gems} Edelsteine je 100 Gold",
+  "shop.view_price": "Kaufen",
+  "rarity.all": "Alle"
 }

@@ -1894,5 +1894,8 @@
   "quest.progress": "Misi hari ini",
   "txn.empty_hint": "Pembelian dan ganjaran akan dipaparkan di sini",
   "leaderboard.empty_hint": "Main satu perlawanan untuk lihat rekod anda",
-  "card_library.select_hint": "Pilih kad untuk lihat butiran"
+  "card_library.select_hint": "Pilih kad untuk lihat butiran",
+  "shop.exchange_rate": "{gems} permata setiap 100 emas",
+  "shop.view_price": "Beli",
+  "rarity.all": "Semua"
 }

@@ -1894,5 +1894,8 @@
   "quest.progress": "本日のクエスト",
   "txn.empty_hint": "購入と報酬がここに記録されます",
   "leaderboard.empty_hint": "1戦すると戦績がここに表示されます",
-  "card_library.select_hint": "カードを選ぶと詳細が表示されます"
+  "card_library.select_hint": "カードを選ぶと詳細が表示されます",
+  "shop.exchange_rate": "金貨 100 あたり宝石 {gems}",
+  "shop.view_price": "購入",
+  "rarity.all": "すべて"
 }

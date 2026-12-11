@@ -95,6 +95,13 @@ func _ready() -> void:
 			UpdateCheck._show(inst, "1.1.8", "1.1.9", false,
 					{"ios": "https://example.com", "android": "https://example.com"})
 			await _wait(0.3)
+		# PROBE_SCROLL=<px>：长页面（商店/卡牌库）下半屏要单独看一眼，
+		# 否则英雄区、卡牌区这些折叠在视口外的内容永远拍不到。
+		var scroll_px := int(OS.get_environment("PROBE_SCROLL"))
+		if scroll_px > 0:
+			for sc in _find_scrolls(inst):
+				sc.scroll_vertical = scroll_px
+			await _wait(0.35)
 		await _save(out_dir.path_join(key + ".png"))
 		inst.queue_free()
 		await get_tree().process_frame
@@ -113,3 +120,11 @@ func _save(path: String) -> void:
 
 func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
+
+
+func _find_scrolls(node: Node, out: Array = []) -> Array:
+	for child in node.get_children():
+		if child is ScrollContainer:
+			out.append(child)
+		_find_scrolls(child, out)
+	return out

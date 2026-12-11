@@ -130,12 +130,13 @@ func _build_cardbacks() -> void:
 	_list_box.add_child(UI.label(Locale.t("shop.card_backs_hint", {},
 			"The back of your hand — your opponent sees it every match."),
 			UI.FS_TINY, UI.TEXT_DIM))
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	# GridContainer 的列宽随内容走，8 个卡背会宽窄不齐、还挤成 6+2 两行。
+	# 改成等分一行：铺满内容宽度，每格同宽。
+	var grid := UI.hbox(12)
 	for id in CardBackDefs.ids():
-		grid.add_child(_cardback_item(str(id)))
+		var item := _cardback_item(str(id))
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(item)
 	_list_box.add_child(grid)
 
 
@@ -197,22 +198,25 @@ func _build_gems() -> void:
 			Locale.t("shop.gems_title", {}, "Gems"),
 			Iap.channel_name()]))
 
-	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	# 用等分列容器而不是 GridContainer(columns=5)：GridContainer 的列宽由内容
+	# 决定，价格文字一短，五张卡就缩成窄长条，右侧留下半个屏幕的空白。
+	var grid := UI.hbox(12)
 	var chan := Iap.channel()
 	for tier in ShopDefs.GEM_TIERS:
 		var gems := int(tier["gems"])
 		var bonus := ShopDefs.gem_bonus(gems, chan)
 		var card := UI.card(14)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var box := UI.vbox(6)
 		card.add_child(box)
-		box.add_child(UI.title("%d" % gems, UI.FS_H2, UI.GOLD))
-		box.add_child(UI.label(Locale.t("shop.gem", {}, "Gems"), UI.FS_TINY, UI.TEXT_DIM))
+		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD)
+		gem_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(gem_num)
+		box.add_child(UI.label(Locale.t("shop.gem", {}, "Gems"), UI.FS_TINY, UI.TEXT_DIM,
+				HORIZONTAL_ALIGNMENT_CENTER))
 		if bonus > 0:
 			box.add_child(UI.label("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")],
-					UI.FS_SMALL, UI.OK_GREEN))
+					UI.FS_SMALL, UI.OK_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
 		else:
 			box.add_child(UI.label(" ", UI.FS_SMALL, UI.TEXT_DIM))
 		var btn := UI.primary_button(ShopDefs.usd_text(float(tier["usd"])))
@@ -400,12 +404,21 @@ func _build_gold_exchange() -> void:
 	for tier in ShopDefs.GOLD_EXCHANGE:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
-		var card := UI.card(14)
+		# 内边距给足：14 的时候按钮几乎顶到卡片描边，两层边框贴成双线
+		var card := UI.card(18)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var box := UI.vbox(6)
+		var box := UI.vbox(10)
 		card.add_child(box)
-		box.add_child(UI.title("%d %s" % [gold_gain, Locale.t("common.gold", {}, "Gold")],
-				UI.FS_H3, UI.GOLD))
+		var gold_num := UI.title("%d %s" % [gold_gain, Locale.t("common.gold", {}, "Gold")],
+				UI.FS_H3, UI.GOLD)
+		gold_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(gold_num)
+		# 只标"每 100 金币的宝石单价"，用来横向比较三档划不划算。
+		# 原来写「宝石 20 换 1000 金币」，和标题、按钮重复了三遍同一件事。
+		var per100 := float(gems_cost) * 100.0 / float(maxi(gold_gain, 1))
+		box.add_child(UI.label(Locale.t("shop.exchange_rate", {
+				"gems": "%.1f" % per100}, ""),
+				UI.FS_TINY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 		var btn := UI.button("%s %d" % [Locale.t("shop.gem", {}, "Gems"), gems_cost])
 		btn.custom_minimum_size = Vector2(0, 42)
 		btn.pressed.connect(func() -> void:
@@ -429,25 +442,30 @@ func _build_heroes() -> void:
 			Locale.t("shop.hero_shop_refresh", {"code": ShopDefs.cycle_code()},
 					"Refreshes every cycle · batch %s" % ShopDefs.cycle_code()),
 			UI.FS_TINY, UI.TEXT_DIM))
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	# 每批固定 4 个英雄，直接横向等分，不依赖内容宽度
+	var grid := UI.hbox(12)
 	var heroes := ShopDefs.cycle_pick(Database.all_heroes(),
 			ShopDefs.CYCLE_HERO_COUNT, ShopDefs.cycle_seed() + 1)
 	for h in heroes:
 		var owned := Meta.hero_unlocked(h.id)
 		var card := UI.card(10)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var box := UI.vbox(4)
 		card.add_child(box)
 
+		# 立绘是 341×512 的全身竖图。原来定高 150 又用 COVERED 强制填满，
+		# 等于把上下各裁掉一半——玩家看到的是一直截到腰的半身像。
+		# 改成按 2:3 定高并 contain，整张立绘完整落在卡内。
 		var art := TextureRect.new()
 		var tex := Database.hero_texture(h.id)
 		if tex != null:
 			art.texture = tex
-		art.custom_minimum_size = Vector2(0, 150)
+		var art_w := 260.0
+		var art_h := art_w * 512.0 / 341.0
+		art.custom_minimum_size = Vector2(0, 168)
+		art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		art.clip_contents = true
 		box.add_child(art)
 
@@ -460,7 +478,9 @@ func _build_heroes() -> void:
 		else:
 			var price := ShopDefs.hero_price(h.id)
 			var gem := ShopDefs.hero_gem_price(h.id)
-			var btn := UI.button("%d" % price, UI.FS_SMALL)
+			# 点开是「金币 / 宝石」二选一的弹窗，入口按钮不能只写纯数字，
+			# 更不能写死金币——那会让人以为只能花金币，实际两种都行。
+			var btn := UI.button(Locale.t("shop.view_price", {}, "Buy"), UI.FS_SMALL)
 			btn.custom_minimum_size = Vector2(0, 38)
 			var hid: String = str(h.id)
 			btn.pressed.connect(func() -> void: _ask_currency(hid, price, gem,
@@ -516,10 +536,9 @@ func _build_cards() -> void:
 		filter_row.add_child(b)
 	_list_box.add_child(filter_row)
 
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	# 与宝石/英雄区一致改成横向等分：卡面尺寸保持 132×186，
+	# 但整行铺满内容宽度，不再在右侧空出半屏。
+	var grid := UI.hbox(12)
 	if batch.is_empty():
 		_list_box.add_child(UI.label(Locale.t("shop.no_recommend", {}, "No cards this batch"),
 				UI.FS_SMALL, UI.TEXT_DIM))
@@ -528,15 +547,17 @@ func _build_cards() -> void:
 		if _rarity != "all" and MetaDefs._rarity_key(c.rarity) != _rarity:
 			continue
 		var holder := UI.vbox(3)
+		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var view := CardView.new()
 		view.setup(c, "small")
 		view.resize_to(Vector2(132, 186))
 		var card_ref: CardData = c
 		view.clicked.connect(func(_uid: String) -> void: _confirm_buy(card_ref))
 		holder.add_child(view)
+		# 原来只有一个裸数字，玩家看不出是金币还是宝石
 		var price := MetaDefs.card_price(c)
-		holder.add_child(UI.label("%d" % price, UI.FS_TINY, UI.GOLD,
-				HORIZONTAL_ALIGNMENT_CENTER))
+		holder.add_child(UI.label("%s %d" % [Locale.t("common.gold", {}, "Gold"), price],
+				UI.FS_TINY, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 		grid.add_child(holder)
 	_list_box.add_child(grid)
 

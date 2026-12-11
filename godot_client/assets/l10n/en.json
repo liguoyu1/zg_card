@@ -1894,5 +1894,8 @@
   "quest.progress": "Today's quests",
   "txn.empty_hint": "Purchases and rewards will show up here",
   "leaderboard.empty_hint": "Play a match to see your record here",
-  "card_library.select_hint": "Select a card to see details"
+  "card_library.select_hint": "Select a card to see details",
+  "shop.exchange_rate": "{gems} gems per 100 gold",
+  "shop.view_price": "Buy",
+  "rarity.all": "All"
 }
