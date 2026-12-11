@@ -158,7 +158,7 @@ func _draw() -> void:
 		frame_border = Color("#b8a06a")
 
 	# 底框
-	var bg := Color("#131a25")
+	var bg := UI.CARD_BG
 	if card.type == Enums.SPELL:
 		bg = Color("#141b2a")
 	elif card.type == Enums.WEAPON:

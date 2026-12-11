@@ -347,8 +347,8 @@ func _build_ui() -> void:
 ## 英雄区：头像 + 名字/学派 + 法力 + 血甲 + 牌库/手牌 + 技能。
 ## 双方同一套结构，只是对手的手牌用「牌背 + 数字」，避免一边有图一边只有字。
 func _hero_block(box: VBoxContainer, mine: bool) -> Control:
-	var panel := UI.panel(Color("#111823"), 10, UI.BORDER_SOFT)
-	panel.add_theme_stylebox_override("panel", UI.stylebox(Color("#111823"), 10,
+	var panel := UI.panel(UI.SIDE, 10, UI.BORDER_SOFT)
+	panel.add_theme_stylebox_override("panel", UI.stylebox(UI.SIDE, 10,
 			UI.BORDER_SOFT, 1, 8))
 	panel.custom_minimum_size = Vector2(0, 54)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -370,8 +370,8 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 
 func _midline() -> Control:
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", UI.stylebox(Color("#0d131c"), 8,
-			Color("#242b38"), 1, 8))
+	bar.add_theme_stylebox_override("panel", UI.stylebox(UI.SUNKEN, 8,
+			UI.HAIRLINE, 1, 8))
 	bar.custom_minimum_size = Vector2(0, 38)
 	var row := UI.hbox(10)
 	bar.add_child(row)
@@ -519,7 +519,8 @@ func _build_log_overlay() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_log_overlay.add_child(center)
 
-	var panel := UI.dialog_panel(320.0)
+	var panel := UI.panel(UI.PANEL, 14, UI.GOLD_DIM)
+	panel.custom_minimum_size = Vector2(320, 0)
 	center.add_child(panel)
 
 	var v := UI.vbox(8)

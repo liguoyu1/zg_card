@@ -1375,7 +1375,7 @@
   "quest.claim": "领取",
   "quest.claimed": "已领取奖励",
   "quest.empty": "暂无任务",
-  "quest.label": "任务",
+  "quest.label": "每日",
   "quest.q_boss_1.desc": "击败1个冒险Boss",
   "quest.q_boss_1.title": "破阵",
   "quest.q_damage_50.desc": "造成50点伤害",
@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "战斗中短促反馈（仅手机）",
   "general.motion": "界面动效",
   "general.motion_hint": "关闭后跳过转场与震屏",
-  "general.music_hint": "背景音乐将在后续版本加入"
+  "general.music_hint": "背景音乐将在后续版本加入",
+  "training.progress": "训练进度",
+  "quest.progress": "今日任务",
+  "txn.empty_hint": "购买与奖励都会记在这里",
+  "leaderboard.empty_hint": "打一局就能看到你的战绩"
 }

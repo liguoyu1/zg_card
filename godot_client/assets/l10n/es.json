@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Respuesta breve en combate (solo móvil)",
   "general.motion": "Transiciones",
   "general.motion_hint": "Desactivado omite fundidos y temblor",
-  "general.music_hint": "La música llegará en una actualización"
+  "general.music_hint": "La música llegará en una actualización",
+  "training.progress": "Progreso de entrenamiento",
+  "quest.progress": "Misiones de hoy",
+  "txn.empty_hint": "Compras y recompensas aparecerán aquí",
+  "leaderboard.empty_hint": "Juega una partida para ver tu historial"
 }

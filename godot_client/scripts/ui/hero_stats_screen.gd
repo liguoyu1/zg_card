@@ -90,7 +90,7 @@ func _fill() -> void:
 
 func _row(title: String, tint: Color, wl: String, rate: String, damage: String, font_size: int,
 		hero_id: String = "") -> Control:
-	var panel := UI.panel(Color("#151c28"), 8, UI.LINE)
+	var panel := UI.panel(UI.SIDE, 8, UI.LINE)
 	var h := UI.hbox(12)
 	panel.add_child(h)
 

@@ -11,6 +11,19 @@ const INK_2 := Color("#111722")
 const PANEL := Color("#161d29")
 const PANEL_LIGHT := Color("#1e2735")
 const PANEL_DEEP := Color("#0e131b")
+## 侧栏 / 次级面板。原本各屏自己写 #121a26、#151c28、#111823 三个几乎一样的值，
+## 同一层级的块在不同页面深浅不一，看着像没对齐。
+const SIDE := Color("#121a26")
+## 最深内嵌：输入框、战斗 HUD 底条。原 #0d121b / #0d131c
+const SUNKEN := Color("#0d131c")
+## 分隔线与极细分隔。原 #242b38 散落在各处
+const HAIRLINE := Color("#242b38")
+## 顶栏 / 页头压暗条：比页面底略亮一档，用来把标题和内容分开
+const BAR := Color("#111822")
+## 卡面底：立绘卡、选将卡片的底（比 SIDE 更暗，让绘本身跳出来）
+const CARD_BG := Color("#131a25")
+## 选中/已装备态：比 SIDE 亮一档，只配金边使用
+const SELECTED := Color("#18202c")
 const BORDER_SOFT := Color("#3a3324")
 const LINE := Color("#2c3648")
 const TEXT := Color("#ece5d5")
@@ -428,6 +441,42 @@ static func card(padding: int = 14) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", stylebox(PANEL_DEEP, 12, Color("#263043"), 1, padding))
 	return p
+
+
+## 空状态：一块居中的内嵌卡，图标 + 主文案 + 可选说明。
+##
+## 早先各页都是一行 13px 灰字直接丢在页面中央，上下全是战场底图，
+## 看着像「页面没加载完」而不是「这里本来就没有内容」。
+static func empty_state(icon: String, text: String, hint: String = "") -> Control:
+	var wrap := CenterContainer.new()
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var card := card(24)
+	card.custom_minimum_size = Vector2(340, 0)
+	wrap.add_child(card)
+	var v := vbox(6)
+	card.add_child(v)
+	if icon != "":
+		# 图标要占满自己那格：CenterContainer 不给最小高度时会被压成 0，
+		# 结果图标和下面两行文字挤在一起（看着像排版塌了）。
+		var holder := CenterContainer.new()
+		holder.custom_minimum_size = Vector2(0, 34)
+		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var glyph := IconButton.new(icon, "", 26)
+		glyph.modulate = Color(1, 1, 1, 0.55)
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(glyph)
+		v.add_child(holder)
+		v.add_child(vspace(6))
+	var t := label(text, FS_BODY, TEXT_DIM)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	if hint != "":
+		var h := label(hint, FS_TINY, Color(TEXT_DIM, 0.75))
+		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(h)
+	return wrap
 
 
 ## 面板小标题：左侧一道金条 + 标题 + 细分隔线，替代「金黄小字孤零零飘着」

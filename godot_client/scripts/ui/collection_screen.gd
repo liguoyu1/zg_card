@@ -76,7 +76,7 @@ func _build() -> void:
 	scroll.add_child(_grid)
 	body.add_child(scroll)
 
-	var side := UI.panel(Color("#121a26"), 14, UI.LINE)
+	var side := UI.panel(UI.SIDE, 14, UI.LINE)
 	_side = side
 	side.resized.connect(func() -> void: _fit_preview())
 	side.custom_minimum_size = Vector2(352, 0)

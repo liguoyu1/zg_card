@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Maikling haptics sa laban (mobile lang)",
   "general.motion": "Screen transitions",
   "general.motion_hint": "Off ay lalaktawan ang fade at shake",
-  "general.music_hint": "Darating ang background music sa susunod"
+  "general.music_hint": "Darating ang background music sa susunod",
+  "training.progress": "Progress ng pagsasanay",
+  "quest.progress": "Mga quest ngayong araw",
+  "txn.empty_hint": "Lalabas dito ang mga binili at reward",
+  "leaderboard.empty_hint": "Maglaro ng isang laban para makita ang rekord"
 }

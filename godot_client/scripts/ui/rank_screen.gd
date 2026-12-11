@@ -95,7 +95,9 @@ func _build() -> void:
 	scroll.add_child(list)
 
 	if Meta.history.is_empty():
-		list.add_child(UI.label(Locale.t("leaderboard.empty", {}, "No games yet"), UI.FS_SMALL, UI.TEXT_DIM))
+		list.add_child(UI.empty_state("battle",
+				Locale.t("leaderboard.empty", {}, "No games yet"),
+				Locale.t("leaderboard.empty_hint", {}, "Play a match to see your record here")))
 	for h in Meta.history:
 		list.add_child(_history_row(h))
 

@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Kurzes Feedback im Kampf (nur Mobil)",
   "general.motion": "Übergänge",
   "general.motion_hint": "Aus überspringt Blenden und Wackeln",
-  "general.music_hint": "Musik folgt in einem späteren Update"
+  "general.music_hint": "Musik folgt in einem späteren Update",
+  "training.progress": "Trainingsfortschritt",
+  "quest.progress": "Heutige Aufgaben",
+  "txn.empty_hint": "Käufe und Belohnungen erscheinen hier",
+  "leaderboard.empty_hint": "Spiele eine Partie, um deine Bilanz zu sehen"
 }

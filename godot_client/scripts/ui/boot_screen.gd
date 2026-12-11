@@ -238,9 +238,9 @@ class BootBar:
 		_track.bg_color = Color("#141b28")
 		_track.set_corner_radius_all(3)
 		_track.set_border_width_all(1)
-		_track.border_color = Color("#2c3648")
+		_track.border_color = UI.LINE
 		_fill = StyleBoxFlat.new()
-		_fill.bg_color = Color("#c8a45c")
+		_fill.bg_color = UI.GOLD
 		_fill.set_corner_radius_all(3)
 		set_process(true)
 

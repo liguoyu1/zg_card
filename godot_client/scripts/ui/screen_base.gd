@@ -118,7 +118,7 @@ func toast(text: String) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	add_child(layer)
-	var box := UI.panel(Color("#161d29"), 10, UI.GOLD_DIM)
+	var box := UI.panel(UI.PANEL, 10, UI.GOLD_DIM)
 	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	box.position = Vector2(-140, 22)
 	box.custom_minimum_size = Vector2(280, 0)

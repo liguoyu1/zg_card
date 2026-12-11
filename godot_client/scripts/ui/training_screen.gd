@@ -12,14 +12,16 @@ var _list_box: VBoxContainer
 func _build() -> void:
 	content.add_child(topbar(Locale.t("training.title", {}, "Training"), "menu"))
 
+	# 顶栏已经写了页面标题，这里只放进度，不再重复一遍「训练模式」
 	var head := UI.hbox(12)
-	head.add_child(UI.title(Locale.t("training.title", {}, "Training"), UI.FS_H2, UI.GOLD))
 	var done := 0
 	for m in TrainingData.MISSIONS:
 		if Meta.training_status(str(m["id"])) == TrainingData.STATUS_COMPLETED:
 			done += 1
+	head.add_child(UI.label(Locale.t("training.progress", {}, "Training progress"),
+			UI.FS_SMALL, UI.TEXT_DIM))
 	var progress := UI.label("%d / %d" % [done, TrainingData.MISSIONS.size()],
-			UI.FS_BODY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+			UI.FS_BODY, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(progress)
 	content.add_child(head)
@@ -64,7 +66,7 @@ func _fill_list() -> void:
 	for m in TrainingData.MISSIONS:
 		var id := str(m["id"])
 		var status := Meta.training_status(id)
-		var row := UI.panel(Color("#161d29"), 10, UI.LINE)
+		var row := UI.panel(UI.PANEL, 10, UI.LINE)
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		var h := UI.hbox(12)
 		row.add_child(h)
@@ -97,7 +99,10 @@ func _fill_list() -> void:
 				if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 					_open_detail(id))
 		else:
-			row.modulate = Color(1, 1, 1, 0.55)
+			# 整行调到 0.55 会把文字和战场底图糊在一起（看不清写着什么）。
+			# 改为只压暗底色与状态色，标题仍保持可读。
+			row.add_theme_stylebox_override("panel", UI.stylebox(UI.SUNKEN, 10, UI.HAIRLINE, 1, 10))
+			name_label.add_theme_color_override("font_color", UI.TEXT_DIM)
 		_list_box.add_child(row)
 
 
@@ -169,7 +174,8 @@ func _make_overlay(title_text: String) -> CanvasLayer:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
-	var panel := UI.dialog_panel(560.0)
+	var panel := UI.panel(UI.PANEL, 16, UI.GOLD_DIM)
+	panel.custom_minimum_size = Vector2(560, 0)
 	center.add_child(panel)
 	var body := UI.vbox(14)
 	panel.add_child(body)

@@ -14,7 +14,9 @@ func _build() -> void:
 	Meta.daily_check()
 
 	var head := UI.hbox(12)
-	head.add_child(UI.label(Locale.t("quest.label", {}, "Daily"), UI.FS_SMALL, UI.TEXT_DIM))
+	# 顶栏已写「每日任务」，这里只放今日进度与刷新次数，别再重复一次标题
+	head.add_child(UI.label(Locale.t("quest.progress", {}, "Today's quests"),
+			UI.FS_SMALL, UI.TEXT_DIM))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)

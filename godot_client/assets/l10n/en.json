@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Short haptics in battle (mobile only)",
   "general.motion": "Screen transitions",
   "general.motion_hint": "Off skips fades and screen shake",
-  "general.music_hint": "Background music arrives in a later update"
+  "general.music_hint": "Background music arrives in a later update",
+  "training.progress": "Training progress",
+  "quest.progress": "Today's quests",
+  "txn.empty_hint": "Purchases and rewards will show up here",
+  "leaderboard.empty_hint": "Play a match to see your record here"
 }

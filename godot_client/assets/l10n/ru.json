@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Короткий отклик в бою (только телефон)",
   "general.motion": "Переходы",
   "general.motion_hint": "Выкл.: без затемнений и тряски",
-  "general.music_hint": "Музыка появится в следующем обновлении"
+  "general.music_hint": "Музыка появится в следующем обновлении",
+  "training.progress": "Прогресс тренировки",
+  "quest.progress": "Задания на сегодня",
+  "txn.empty_hint": "Покупки и награды появятся здесь",
+  "leaderboard.empty_hint": "Сыграйте матч, чтобы увидеть статистику"
 }

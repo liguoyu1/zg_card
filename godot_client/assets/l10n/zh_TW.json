@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "戰鬥中短促回饋（僅手機）",
   "general.motion": "介面動效",
   "general.motion_hint": "關閉後跳過轉場與震屏",
-  "general.music_hint": "背景音樂將在後續版本加入"
+  "general.music_hint": "背景音樂將在後續版本加入",
+  "training.progress": "訓練進度",
+  "quest.progress": "今日任務",
+  "txn.empty_hint": "購買與獎勵都會記在這裡",
+  "leaderboard.empty_hint": "打一局就能看到你的戰績"
 }

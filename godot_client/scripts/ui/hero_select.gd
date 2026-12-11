@@ -85,7 +85,7 @@ func _build() -> void:
 	scroll.add_child(_grid)
 	body.add_child(scroll)
 
-	var side := UI.panel(Color("#121a26"), 14, UI.LINE)
+	var side := UI.panel(UI.SIDE, 14, UI.LINE)
 	side.custom_minimum_size = Vector2(336, 0)
 	var side_v := UI.vbox(8)
 	side.add_child(side_v)
@@ -189,11 +189,11 @@ func _hero_card(h: HeroData) -> Control:
 	card.focus_mode = Control.FOCUS_NONE
 	card.clip_contents = true
 	card.add_theme_stylebox_override("normal",
-			UI.stylebox(Color("#0d131c"), 12, border, border_w, 0))
+			UI.stylebox(UI.SUNKEN, 12, border, border_w, 0))
 	card.add_theme_stylebox_override("hover",
-			UI.stylebox(Color("#131c28"), 12, Color(tint, 0.95), 2, 0))
+			UI.stylebox(UI.CARD_BG, 12, Color(tint, 0.95), 2, 0))
 	card.add_theme_stylebox_override("pressed",
-			UI.stylebox(Color("#18202b"), 12, UI.GOLD, 2, 0))
+			UI.stylebox(UI.SELECTED, 12, UI.GOLD, 2, 0))
 
 	var art := _hero_art(h.id)
 	if art != null:
@@ -420,7 +420,8 @@ func _pick_deck() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(center)
-	var panel := UI.dialog_panel(480.0)
+	var panel := UI.panel(UI.PANEL, 14, UI.GOLD_DIM)
+	panel.custom_minimum_size = Vector2(480, 0)
 	center.add_child(panel)
 	var box := UI.vbox(10)
 	panel.add_child(box)

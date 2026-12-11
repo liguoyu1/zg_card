@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Getaran pendek dalam pertempuran (mudah alih)",
   "general.motion": "Peralihan skrin",
   "general.motion_hint": "Mati melangkau pudar dan gegaran",
-  "general.music_hint": "Muzik latar akan datang kemudian"
+  "general.music_hint": "Muzik latar akan datang kemudian",
+  "training.progress": "Kemajuan latihan",
+  "quest.progress": "Misi hari ini",
+  "txn.empty_hint": "Pembelian dan ganjaran akan dipaparkan di sini",
+  "leaderboard.empty_hint": "Main satu perlawanan untuk lihat rekod anda"
 }

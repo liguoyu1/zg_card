@@ -63,15 +63,16 @@ func _fill() -> void:
 		child.queue_free()
 	var rows := Meta.transactions(_days)
 	if rows.is_empty():
-		_list_box.add_child(UI.label(Locale.t("txn.empty", {}, "No transactions yet"),
-				UI.FS_BODY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		_list_box.add_child(UI.empty_state("records",
+				Locale.t("txn.empty", {}, "No transactions yet"),
+				Locale.t("txn.empty_hint", {}, "Purchases and rewards will show up here")))
 		return
 	for t in rows:
 		_list_box.add_child(_row(t))
 
 
 func _row(t: Dictionary) -> Control:
-	var panel := UI.panel(Color("#151c28"), 8, UI.LINE)
+	var panel := UI.panel(UI.SIDE, 8, UI.LINE)
 	var h := UI.hbox(12)
 	panel.add_child(h)
 

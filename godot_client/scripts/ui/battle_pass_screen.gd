@@ -61,7 +61,7 @@ func _rebuild() -> void:
 
 ## 顶部：等级 / 进度 / 解锁入口 + 三行说明，先回答「这是干什么的」
 func _header_card() -> Control:
-	var card := UI.panel(Color("#121a26"), 12, UI.LINE)
+	var card := UI.panel(UI.SIDE, 12, UI.LINE)
 	var v := UI.vbox(8)
 	card.add_child(v)
 

@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "バトル中の短い振動（モバイルのみ）",
   "general.motion": "画面エフェクト",
   "general.motion_hint": "オフで転場と画面揺れを省略",
-  "general.music_hint": "BGMは今後のアップデートで追加予定"
+  "general.music_hint": "BGMは今後のアップデートで追加予定",
+  "training.progress": "トレーニング進捗",
+  "quest.progress": "本日のクエスト",
+  "txn.empty_hint": "購入と報酬がここに記録されます",
+  "leaderboard.empty_hint": "1戦すると戦績がここに表示されます"
 }

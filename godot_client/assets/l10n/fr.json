@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "Retour bref en combat (mobile uniquement)",
   "general.motion": "Transitions",
   "general.motion_hint": "Désactivé : sans fondu ni secousse",
-  "general.music_hint": "La musique arrive dans une mise à jour"
+  "general.music_hint": "La musique arrive dans une mise à jour",
+  "training.progress": "Progression de l'entraînement",
+  "quest.progress": "Quêtes du jour",
+  "txn.empty_hint": "Achats et récompenses apparaîtront ici",
+  "leaderboard.empty_hint": "Jouez une partie pour voir votre bilan"
 }

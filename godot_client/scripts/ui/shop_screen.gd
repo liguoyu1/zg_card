@@ -142,7 +142,7 @@ func _build_cardbacks() -> void:
 func _cardback_item(id: String) -> Control:
 	var owned := Meta.has_cardback(id)
 	var equipped := Meta.cardback == id
-	var holder := UI.panel(Color("#131a26"), 10, UI.GOLD if equipped else UI.LINE)
+	var holder := UI.panel(UI.CARD_BG, 10, UI.GOLD if equipped else UI.LINE)
 	var v := UI.vbox(6)
 	holder.add_child(v)
 	var view := CardBackView.new()

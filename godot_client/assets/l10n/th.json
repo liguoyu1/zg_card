@@ -1889,5 +1889,9 @@
   "general.vibrate_hint": "สั่นสั้น ๆ ในสนามรบ (มือถือเท่านั้น)",
   "general.motion": "เอฟเฟกต์หน้าจอ",
   "general.motion_hint": "ปิดเพื่อข้ามการเปลี่ยนฉากและสั่นจอ",
-  "general.music_hint": "เพลงพื้นหลังจะมาในอัปเดตถัดไป"
+  "general.music_hint": "เพลงพื้นหลังจะมาในอัปเดตถัดไป",
+  "training.progress": "ความคืบหน้าการฝึก",
+  "quest.progress": "ภารกิจวันนี้",
+  "txn.empty_hint": "การซื้อและรางวัลจะแสดงที่นี่",
+  "leaderboard.empty_hint": "เล่นสักตาจะเห็นสถิติของคุณที่นี่"
 }

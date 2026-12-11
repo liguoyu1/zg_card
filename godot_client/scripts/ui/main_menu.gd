@@ -222,7 +222,7 @@ func _compact(b: Button, height: int, pad_x: int = 12) -> Button:
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var sb: StyleBoxFlat = UI.stylebox(
 				Color(0, 0, 0, 0) if state == "normal" else Color(UI.GOLD, 0.10 if state == "hover" else 0.18),
-				8, Color("#2c3648"), 1, 0)
+				8, UI.LINE, 1, 0)
 		sb.content_margin_left = pad_x
 		sb.content_margin_right = pad_x
 		sb.content_margin_top = 0
@@ -270,7 +270,7 @@ func _status_line() -> Control:
 
 ## 底部系统公告条（对齐源端 AnnouncementBar：独立一条，有则显示、无则整条隐藏）
 func _announcement_bar() -> Control:
-	var bar := UI.panel(Color("#111822"), 0, UI.LINE)
+	var bar := UI.panel(UI.BAR, 0, UI.LINE)
 	bar.name = "AnnouncementBar"
 	bar.custom_minimum_size = Vector2(0, 32)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -354,7 +354,7 @@ func _stage_panel(narrow: bool = false) -> Control:
 		row.add_child(_hero_info(false))
 		col.add_child(row)
 
-	col.add_child(UI.hsep(1, Color("#242b38")))
+	col.add_child(UI.hsep(1, UI.HAIRLINE))
 	_stats_node = _stats_row()
 	col.add_child(_stats_node)
 
@@ -782,7 +782,7 @@ func _show_more_menu() -> void:
 	var layer := _overlay(110)
 	var box: VBoxContainer = layer.get_meta("box")
 	box.add_child(UI.title(Locale.t("home.more", {}, "More"), UI.FS_H3, UI.GOLD))
-	box.add_child(UI.hsep(1, Color("#242b38")))
+	box.add_child(UI.hsep(1, UI.HAIRLINE))
 
 	var items: Array = [
 		["i_online", "home.invite_friends", "Invite friends", _show_invite],
@@ -905,7 +905,9 @@ func _overlay(layer_index: int, min_width: float = 340.0) -> CanvasLayer:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
-	var panel := UI.dialog_panel(min_width)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 34))
+	panel.custom_minimum_size = Vector2(min_width, 0)
 	center.add_child(panel)
 	var box := UI.vbox(10)
 	panel.add_child(box)
@@ -979,12 +981,14 @@ func _show_news() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
-	var panel := UI.dialog_panel(680.0)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 26))
+	panel.custom_minimum_size = Vector2(680, 0)
 	var box := UI.vbox(12)
 	panel.add_child(box)
 	center.add_child(panel)
 	box.add_child(UI.title(Locale.t("home.announce", {}, "News"), UI.FS_H3, UI.GOLD))
-	box.add_child(UI.hsep(1, Color("#242b38")))
+	box.add_child(UI.hsep(1, UI.HAIRLINE))
 	for item in _news_items:
 		box.add_child(UI.title(TextSanitizer.clean(str(item.get("title", ""))),
 				UI.FS_H3, UI.TEXT))
@@ -1034,7 +1038,7 @@ func _show_download() -> void:
 				str(item[0]), str(item[1]))
 	_dl_row(box, Locale.t("home.download_android_mirror", {}, "itch.io"), "itch.io · " + ver, DL_ITCH)
 
-	box.add_child(UI.hsep(1, Color("#242b38")))
+	box.add_child(UI.hsep(1, UI.HAIRLINE))
 
 	# iOS 组：只给商店链接
 	box.add_child(UI.label("%s · App Store · %s" % [

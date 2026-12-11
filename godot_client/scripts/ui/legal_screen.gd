@@ -96,7 +96,7 @@ func _build() -> void:
 
 
 func _section(title_text: String, body: String) -> Control:
-	var panel := UI.panel(Color("#151c28"), 10, UI.LINE)
+	var panel := UI.panel(UI.SIDE, 10, UI.LINE)
 	var v := UI.vbox(6)
 	panel.add_child(v)
 	v.add_child(UI.label(title_text, UI.FS_H3, UI.TEXT))

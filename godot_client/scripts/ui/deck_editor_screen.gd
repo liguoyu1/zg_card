@@ -38,7 +38,7 @@ func _build() -> void:
 	_pool = Decks.pool()
 
 	# 顶部：命名 + 计数 + 费用曲线 + 动作
-	var head := UI.panel(Color("#121a26"), 14, UI.LINE)
+	var head := UI.panel(UI.SIDE, 14, UI.LINE)
 	var head_v := UI.vbox(8)
 	head.add_child(head_v)
 
@@ -51,8 +51,8 @@ func _build() -> void:
 	_name_edit.add_theme_font_size_override("font_size", UI.FS_BODY)
 	_name_edit.add_theme_color_override("font_color", UI.TEXT)
 	_name_edit.add_theme_color_override("font_placeholder_color", UI.TEXT_DIM)
-	_name_edit.add_theme_stylebox_override("normal", UI.stylebox(Color("#0d121b"), 8, UI.LINE, 1, 10))
-	_name_edit.add_theme_stylebox_override("focus", UI.stylebox(Color("#0d121b"), 8, UI.GOLD, 1, 10))
+	_name_edit.add_theme_stylebox_override("normal", UI.stylebox(UI.SUNKEN, 8, UI.LINE, 1, 10))
+	_name_edit.add_theme_stylebox_override("focus", UI.stylebox(UI.SUNKEN, 8, UI.GOLD, 1, 10))
 	name_row.add_child(_name_edit)
 
 	_count_label = UI.label("", UI.FS_BODY, UI.TEXT)
@@ -80,7 +80,7 @@ func _build() -> void:
 	var body := UI.hbox(14)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var pool_panel := UI.panel(Color("#121a26"), 14, UI.LINE)
+	var pool_panel := UI.panel(UI.SIDE, 14, UI.LINE)
 	pool_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pool_v := UI.vbox(6)
 	pool_panel.add_child(pool_v)
@@ -101,7 +101,7 @@ func _build() -> void:
 	pool_v.add_child(pool_scroll)
 	body.add_child(pool_panel)
 
-	var deck_panel := UI.panel(Color("#121a26"), 14, UI.LINE)
+	var deck_panel := UI.panel(UI.SIDE, 14, UI.LINE)
 	deck_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var deck_v := UI.vbox(6)
 	deck_panel.add_child(deck_v)
@@ -154,7 +154,7 @@ func _matches_query(c: CardData, query: String) -> bool:
 
 func _card_row(c: CardData, in_deck: bool) -> Control:
 	var row := PanelContainer.new()
-	row.add_theme_stylebox_override("panel", UI.stylebox(Color("#18202c"), 8, UI.LINE, 1, 8))
+	row.add_theme_stylebox_override("panel", UI.stylebox(UI.SELECTED, 8, UI.LINE, 1, 8))
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
