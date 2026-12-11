@@ -10,9 +10,9 @@ extends Control
 signal closed
 
 const FADE_IN := 0.42
-const CARD_MAX_W := 380
-## 源端羊皮纸色 #E8D5B7（正文用）
-const PARCHMENT := Color("#e8d5b7")
+## 首启这一屏是玩家看到的第一印象，给足版面：560 宽 + 加大字号与留白，
+## 说明文字一行放得下，不用折成两行；手机上 Layout 会按安全宽度收敛。
+const CARD_MAX_W := 560
 
 
 ## 未看过引导时调用：挂到当前屏上并淡入；已看过直接返回 null。
@@ -65,10 +65,10 @@ func _build() -> void:
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wrap)
 
-	var card := PanelContainer.new()
+	# 全站统一的金框面板（与登录/商店/更新提示同一套九宫格），
+	# 早先这里是手搓的 #241611 深褐圆角卡，和其余弹窗明显不是一套皮。
+	var card := UI.dialog_panel(CARD_MAX_W)
 	card.name = "Card"
-	card.custom_minimum_size = Vector2(CARD_MAX_W, 0)
-	card.add_theme_stylebox_override("panel", _card_style())
 	wrap.add_child(card)
 
 	var box := UI.vbox(0)
@@ -76,47 +76,30 @@ func _build() -> void:
 	card.add_child(box)
 
 	# 「戰」字
-	var glyph := UI.label("戰", 40, Color(UI.GOLD.r, UI.GOLD.g, UI.GOLD.b, 210.0 / 255.0))
+	var glyph := UI.label("戰", 56, Color(UI.GOLD.r, UI.GOLD.g, UI.GOLD.b, 210.0 / 255.0))
 	glyph.add_theme_font_override("font", UI.title_font())
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(glyph)
-	box.add_child(UI.vspace(14))
+	box.add_child(UI.vspace(18))
 
-	var title := UI.label(Locale.t("tutorial.welcome", {}, "欢迎来到战国卡牌"), 19, PARCHMENT)
+	var title := UI.label(Locale.t("tutorial.welcome", {}, "欢迎来到战国卡牌"), UI.FS_H2, UI.TEXT)
 	title.add_theme_font_override("font", UI.title_font())
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(title)
-	box.add_child(UI.vspace(10))
+	box.add_child(UI.vspace(14))
 
-	var desc := UI.label(Locale.t("tutorial.welcome_desc", {}, ""), 13, UI.TEXT_DIM)
+	var desc := UI.label(Locale.t("tutorial.welcome_desc", {}, ""), UI.FS_BODY, UI.TEXT_DIM)
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(desc)
-	box.add_child(UI.vspace(22))
+	box.add_child(UI.vspace(26))
 
 	var start := UI.primary_button(Locale.t("tutorial.start", {}, "开始游戏"))
-	start.custom_minimum_size = Vector2(0, 48)
+	start.custom_minimum_size = Vector2(0, 54)
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	start.pressed.connect(_close)
 	box.add_child(start)
-
-
-## 源端卡片：上深褐到黑的竖向渐变 + 金色描边 + 大投影。
-func _card_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("241611")
-	sb.border_color = Color(UI.GOLD.r, UI.GOLD.g, UI.GOLD.b, 90.0 / 255.0)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(20)
-	sb.content_margin_left = 24
-	sb.content_margin_right = 24
-	sb.content_margin_top = 26
-	sb.content_margin_bottom = 20
-	sb.shadow_color = Color(0, 0, 0, 0.6)
-	sb.shadow_size = 40
-	sb.shadow_offset = Vector2(0, 18)
-	return sb
 
 
 func _close() -> void:

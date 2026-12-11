@@ -519,8 +519,7 @@ func _build_log_overlay() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_log_overlay.add_child(center)
 
-	var panel := UI.panel(UI.PANEL, 14, UI.GOLD_DIM)
-	panel.custom_minimum_size = Vector2(320, 0)
+	var panel := UI.dialog_panel(320.0)
 	center.add_child(panel)
 
 	var v := UI.vbox(8)
