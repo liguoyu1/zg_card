@@ -6,8 +6,13 @@
     "strict": false,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "outDir": "dist"
+    "outDir": "dist",
+    // 服务端源码与测试都用 `import './x.ts'` 的显式扩展名（Node 的
+    // --experimental-strip-types 要求带 .ts），TypeScript 默认会报 TS5097。
+    // 配合 noEmit 使用：本项目由 Nitro 打包，tsc 只做类型检查。
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
-  "include": ["./**/*.ts"],
+  "include": ["./**/*.ts", "./**/*.d.ts"],
   "exclude": ["node_modules", "dist", ".output"]
 }
