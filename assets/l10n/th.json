@@ -911,7 +911,7 @@
   "card_library.by_owner": "ตามสำนัก",
   "card_library.by_rarity": "ตามความหายาก",
   "card_library.by_type": "ตามประเภท",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "สลาย +5💎",
   "card_library.filter": "กรอง",
   "card_library.no_cards": "ยังไม่มีการ์ด",

@@ -911,7 +911,7 @@
   "card_library.by_owner": "Ayon sa Paaralan",
   "card_library.by_rarity": "Ayon sa Rarity",
   "card_library.by_type": "Ayon sa Uri",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Decompose +5💎",
   "card_library.filter": "Salain",
   "card_library.no_cards": "Wala pang card",

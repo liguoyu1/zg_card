@@ -911,7 +911,7 @@
   "card_library.by_owner": "По школе",
   "card_library.by_rarity": "По редкости",
   "card_library.by_type": "По типу",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Пыль +5💎",
   "card_library.filter": "Фильтр",
   "card_library.no_cards": "Карт пока нет",

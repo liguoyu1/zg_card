@@ -915,7 +915,7 @@
   "card_library.by_owner": "By School",
   "card_library.by_rarity": "By Rarity",
   "card_library.by_type": "By Type",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Dust +5💎",
   "card_library.filter": "Filter",
   "card_library.no_cards": "No cards yet",

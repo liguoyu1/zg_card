@@ -911,7 +911,7 @@
   "card_library.by_owner": "Por escuela",
   "card_library.by_rarity": "Por rareza",
   "card_library.by_type": "Por tipo",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Polvo +5💎",
   "card_library.filter": "Filtrar",
   "card_library.no_cards": "Aún no hay cartas",

@@ -219,7 +219,7 @@ func _fill_detail() -> void:
 	if c.is_minion():
 		_detail.add_child(UI.label(Locale.t("card_library.card_stats", {
 				"cost": str(c.cost), "attack": str(c.attack), "health": str(c.health)},
-				"%d⚔%d ❤%d" % [c.cost, c.attack, c.health]), UI.FS_SMALL, UI.GOLD))
+				"%d⚔%d ✚%d" % [c.cost, c.attack, c.health]), UI.FS_SMALL, UI.GOLD))
 
 	# 拥有状态（同一行里带上重复张数，省一行高度留给卡面）
 	var owned := Decks.owned_ids()

@@ -911,7 +911,7 @@
   "card_library.by_owner": "按学派",
   "card_library.by_rarity": "按品质",
   "card_library.by_type": "按类型",
-  "card_library.card_stats": "{cost}费 ⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}费 ⚔{attack} ✚{health}",
   "card_library.dust_action": "分解 +5💎",
   "card_library.filter": "筛选",
   "card_library.no_cards": "暂无卡牌",

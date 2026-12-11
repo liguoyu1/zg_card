@@ -911,7 +911,7 @@
   "card_library.by_owner": "学派順",
   "card_library.by_rarity": "レアリティ順",
   "card_library.by_type": "タイプ順",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "分解 +5💎",
   "card_library.filter": "フィルター",
   "card_library.no_cards": "カードがまだありません",

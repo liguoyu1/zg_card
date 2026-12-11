@@ -911,7 +911,7 @@
   "card_library.by_owner": "Mengikut Aliran",
   "card_library.by_rarity": "Mengikut Ketulenan",
   "card_library.by_type": "Mengikut Jenis",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Habuk +5💎",
   "card_library.filter": "Tapis",
   "card_library.no_cards": "Tiada kad lagi",

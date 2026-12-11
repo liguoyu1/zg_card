@@ -911,7 +911,7 @@
   "card_library.by_owner": "Par école",
   "card_library.by_rarity": "Par rareté",
   "card_library.by_type": "Par type",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Désenchantement +5💎",
   "card_library.filter": "Filtre",
   "card_library.no_cards": "Aucune carte pour le moment",

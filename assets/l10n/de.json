@@ -911,7 +911,7 @@
   "card_library.by_owner": "Nach Schule",
   "card_library.by_rarity": "Nach Seltenheit",
   "card_library.by_type": "Nach Typ",
-  "card_library.card_stats": "{cost}⚔{attack} ❤{health}",
+  "card_library.card_stats": "{cost}⚔{attack} ✚{health}",
   "card_library.dust_action": "Entzaubern +5💎",
   "card_library.filter": "Filter",
   "card_library.no_cards": "Noch keine Karten",
