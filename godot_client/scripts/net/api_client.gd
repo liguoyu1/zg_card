@@ -437,9 +437,22 @@ func create_payment_token(sku: String) -> Dictionary:
 	# sandbox：Web 版默认要沙盒（不真扣钱），服务端按这个字段决定 paystation 域名，
 	# 不传则回落到服务端的 XSOLLA_SANDBOX 环境变量（线上 Flutter 版不受影响）
 	var res := await post("/api/payment/create-token",
-			{"odID": player_id, "sku": sku, "sandbox": AppConfig.xsolla_sandbox}, true)
+			{"odID": player_id, "sku": sku, "sandbox": AppConfig.xsolla_sandbox,
+			 "returnUrl": payment_return_url()}, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
+
+## 付款完成后 Xsolla 把玩家送回哪个页面。
+## Web 版动态取当前站点 + 所在路径：灰度跑在 /g/ 就回 /g/，根路径部署就回根路径，
+## 不能写死域名，否则 /g/ 的玩家付完钱会被扔回 Flutter 版首页。
+## 服务端只接受 wscard.games 白名单，非法值回落默认站点。
+func payment_return_url() -> String:
+	if OS.has_feature("web"):
+		var origin := str(JavaScriptBridge.eval(
+				"window.location.origin + window.location.pathname.replace(/[^/]*$/, '')", true))
+		if origin.begins_with("http"):
+			return origin
+	return "https://wscard.games"
 
 # ── 活动 ───────────────────────────────────────────────────
 

@@ -1,7 +1,7 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma } from '../../utils/database';
-import { createPaymentToken, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
+import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 import { buildReport } from '../../utils/analytics_report';
 
@@ -327,14 +327,18 @@ export default defineEventHandler(async (event) => {
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
 
-      const { sku, sandbox } = await readBody(event);
+      const { sku, sandbox, returnUrl } = await readBody(event);
       if (!GEM_SKU_MAP[sku]) return { error: 'Invalid SKU' };
       // sandbox 只接受布尔；不传就按服务端环境变量走，避免客户端误传字符串
       const sandboxFlag = typeof sandbox === 'boolean' ? sandbox : undefined;
 
       const player = await getPlayerProfile(token.playerId);
       if (!(player as any)?.email) return { error: 'Registered email account required' };
-      const result = await createPaymentToken(token.playerId, sku, (player as any)?.name, (player as any).email, sandboxFlag);
+      // 回跳地址收敛到白名单域名：Godot 版在 /g/ 下付款要回到 /g/，Flutter 版回根路径
+      const returnUrlSafe = sanitizeReturnUrl(returnUrl);
+      const result = await createPaymentToken(
+        token.playerId, sku, (player as any)?.name, (player as any).email, sandboxFlag, returnUrlSafe,
+      );
       return result;
     }
 

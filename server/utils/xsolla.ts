@@ -54,6 +54,33 @@ export async function validateXsollaUserToken(token: string): Promise<{
   }
 }
 
+// ─── 支付回跳地址（防开放重定向）───
+// 允许的回跳站点：主域名本身。Godot 版灰度跑在 /g/ 子路径，Flutter 版在根路径，
+// 两边都要能回到各自的页面，所以只校验「域名 + 路径前缀」，路径本身由客户端给。
+const RETURN_HOSTS = ['wscard.games', 'www.wscard.games'];
+const DEFAULT_RETURN_URL = 'https://wscard.games';
+
+/**
+ * 把客户端传来的回跳地址收敛到白名单。
+ * 非法/空值一律回落到默认地址，绝不让请求方把用户带去第三方站点。
+ */
+export function sanitizeReturnUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.length > 300) return DEFAULT_RETURN_URL;
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return DEFAULT_RETURN_URL;
+  }
+  // 只认 https：回跳地址会被 Xsolla 直接 302，降级到 http 等于把玩家丢到明文页
+  if (u.protocol !== 'https:') return DEFAULT_RETURN_URL;
+  if (!RETURN_HOSTS.includes(u.hostname.toLowerCase())) return DEFAULT_RETURN_URL;
+  // 只保留站点根与 /g/ 这类前端子路径；顺带丢掉 query/hash，避免把令牌带进 URL
+  u.search = '';
+  u.hash = '';
+  return u.toString();
+}
+
 // SKU → 钻石数量（Xsolla 专属：活动赠予 +20%）
 // 以各档位总额（如 gem_300 → 350）为基准新增 20% 活动钻（如 420），平台手续费仍低于 IAP
 export const GEM_SKU_MAP: Record<string, number> = {
@@ -73,6 +100,9 @@ export async function createPaymentToken(
   /* 由调用方显式指定沙盒/生产；不传则回落到 XSOLLA_SANDBOX 环境变量。
      线上默认 false，但 Godot Web 版测试时可以在请求里要沙盒，互不影响。 */
   sandboxOverride?: boolean,
+  /* 付款完成后回到哪个前端（Flutter 根路径 / Godot 的 /g/）。
+     客户端不传就回落默认站点，老版 Flutter 行为完全不变。 */
+  returnUrlOverride?: string,
 ): Promise<{ url: string } | { error: string }> {
   if (!MERCHANT_ID || !API_KEY) {
     return { error: 'Xsolla not configured' };
@@ -130,7 +160,10 @@ export async function createPaymentToken(
           quantity: 1,
           sandbox,
           settings: {
-            return_url: process.env.XSOLLA_RETURN_URL || 'https://wscard.games',
+            return_url:
+              returnUrlOverride ??
+              process.env.XSOLLA_RETURN_URL ??
+              DEFAULT_RETURN_URL,
             redirect_policy: {
               redirect_conditions: 'successful',
               delay: 5,
