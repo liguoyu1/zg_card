@@ -454,6 +454,98 @@ export async function getPlayerRank(playerId: string) {
   return rank;
 }
 
+// ── 周期榜单（/api/rankings）────────────────────────────────────────────
+// 与 /api/leaderboard（ELO 总榜）并存：这里按「周期 × 维度」聚合，
+// 供客户端「日/周/月 + 胜场/金币」两个切换使用。
+export const RANKING_METRICS = ['wins', 'gold'] as const;
+export const RANKING_PERIODS = ['day', 'week', 'month'] as const;
+export type RankingMetric = (typeof RANKING_METRICS)[number];
+export type RankingPeriod = (typeof RANKING_PERIODS)[number];
+
+/** 周期 → 滚动窗口（day=24h / week=7d / month=30d），不按自然日切，免得时区扯皮 */
+export function rankingSince(period: string, now: number = Date.now()): Date {
+  const days = period === 'day' ? 1 : period === 'month' ? 30 : 7; // 未知周期 = week，与 normalize 默认一致
+  return new Date(now - days * 86400_000);
+}
+
+export function normalizeRankingQuery(query: { metric?: unknown; period?: unknown }) {
+  const metric = (RANKING_METRICS as readonly string[]).includes(String(query.metric))
+    ? (String(query.metric) as RankingMetric)
+    : 'wins';
+  const period = (RANKING_PERIODS as readonly string[]).includes(String(query.period))
+    ? (String(query.period) as RankingPeriod)
+    : 'week';
+  return { metric, period };
+}
+
+/**
+ * 周期榜单。
+ *
+ * score 口径：
+ *   wins → 窗口内该玩家赢下的对局数（matches.winner_id = player_id）
+ *   gold → 窗口内该玩家入账的金币总额（transactions.type = 'earn_gold'）
+ *
+ * 返回结构与 Flutter 端 `leaderboard_screen.dart` 消费的一致：
+ *   { metric, period, board: { list: [{rank, odID, name, avatar, score, isMe}], myRank, myScore } }
+ */
+export async function getRankings(opts: { metric?: unknown; period?: unknown; odID?: string; limit?: number }) {
+  const { metric, period } = normalizeRankingQuery(opts);
+  const since = rankingSince(period);
+  const limit = Math.min(Math.max(opts.limit ?? 100, 1), 100);
+
+  const rows: Array<{ player_id: string; score: number }> = metric === 'wins'
+    ? await prisma.$queryRaw`
+        SELECT player_id, COUNT(*)::int AS score
+        FROM matches
+        WHERE created_at >= ${since} AND winner_id = player_id
+        GROUP BY player_id
+        ORDER BY score DESC`
+    : await prisma.$queryRaw`
+        SELECT player_id, COALESCE(SUM(amount), 0)::int AS score
+        FROM transactions
+        WHERE created_at >= ${since} AND type = 'earn_gold' AND currency = 'gold'
+        GROUP BY player_id
+        ORDER BY score DESC`;
+
+  const scored = rows
+    .map(r => ({ id: String(r.player_id), score: Number(r.score) || 0 }))
+    .filter(r => r.score > 0);
+
+  if (scored.length === 0) {
+    return { metric, period, board: { list: [], myRank: null, myScore: null } };
+  }
+
+  const players = await prisma.player.findMany({
+    where: { id: { in: scored.slice(0, limit).map(s => s.id) } },
+    select: { id: true, name: true, avatar: true },
+  });
+  const byId = new Map(players.map(p => [p.id, p]));
+
+  const list = scored.slice(0, limit).map((s, i) => {
+    const p = byId.get(s.id);
+    return {
+      rank: i + 1,
+      odID: s.id,
+      name: p?.name || '无名氏',
+      avatar: p?.avatar || '',
+      score: s.score,
+      isMe: !!opts.odID && s.id === opts.odID,
+    };
+  });
+
+  // 名次按全量聚合算，不受 limit 影响（没上榜也能拿到自己的名次）
+  const mine = opts.odID ? scored.findIndex(s => s.id === opts.odID) : -1;
+  return {
+    metric,
+    period,
+    board: {
+      list,
+      myRank: mine >= 0 ? mine + 1 : null,
+      myScore: mine >= 0 ? scored[mine].score : null,
+    },
+  };
+}
+
 export async function joinMatchQueue(entry: { odID: string; odName: string; odHeroId: string; rating: number }) {
   matchQueue.push(entry);
   return { status: 'queued', queueSize: matchQueue.length };

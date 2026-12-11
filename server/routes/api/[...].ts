@@ -1,4 +1,4 @@
-import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
+import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma } from '../../utils/database';
 import { createPaymentToken, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
@@ -107,6 +107,18 @@ export default defineEventHandler(async (event) => {
       return await updatePlayerStats(odID, won, opponentRating);
     }
     
+    // 周期榜单：?metric=wins|gold&period=day|week|month&odID=xxx
+    // 与 /api/leaderboard（ELO 总榜）并存；返回 {metric, period, board:{list,myRank,myScore}}
+    if (path === '/api/rankings' && method === 'GET') {
+      const q = getQuery(event);
+      return await getRankings({
+        metric: q.metric,
+        period: q.period,
+        odID: q.odID ? String(q.odID) : undefined,
+        limit: parseInt(String(q.limit || '100')) || 100,
+      });
+    }
+
     if (path === '/api/leaderboard' && method === 'GET') {
       const limit = parseInt(getQuery(event).limit as string) || 100;
       return await getLeaderboard(limit);
@@ -301,12 +313,14 @@ export default defineEventHandler(async (event) => {
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
 
-      const { sku } = await readBody(event);
+      const { sku, sandbox } = await readBody(event);
       if (!GEM_SKU_MAP[sku]) return { error: 'Invalid SKU' };
+      // sandbox 只接受布尔；不传就按服务端环境变量走，避免客户端误传字符串
+      const sandboxFlag = typeof sandbox === 'boolean' ? sandbox : undefined;
 
       const player = await getPlayerProfile(token.playerId);
       if (!(player as any)?.email) return { error: 'Registered email account required' };
-      const result = await createPaymentToken(token.playerId, sku, (player as any)?.name, (player as any).email);
+      const result = await createPaymentToken(token.playerId, sku, (player as any)?.name, (player as any).email, sandboxFlag);
       return result;
     }
 

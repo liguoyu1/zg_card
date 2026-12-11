@@ -256,6 +256,19 @@ func leaderboard(limit: int = 100) -> Array:
 	return rows
 
 
+## 周期榜单（`/api/rankings`）：metric=wins|gold，period=day|week|month。
+## 返回 {metric, period, board:{list:[{rank,odID,name,avatar,score,isMe}], myRank, myScore}}，
+## 与 Flutter 端 `BalanceService.fetchRankings` 消费的同一份结构。
+func rankings(metric: String = "wins", period: String = "week") -> Dictionary:
+	var query := "metric=%s&period=%s" % [metric.uri_encode(), period.uri_encode()]
+	if player_id != "":
+		query += "&odID=%s" % player_id.uri_encode()
+	var res := await fetch("/api/rankings?%s" % query)
+	if not _ok(res) or not (res["data"] is Dictionary):
+		return {}
+	return res["data"]
+
+
 ## 自己当前的名次（服务端算「比我 elo 高的人数 + 1」）
 func my_rank() -> int:
 	if player_id == "":

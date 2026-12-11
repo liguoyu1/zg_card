@@ -9,9 +9,19 @@ extends ScreenBase
 
 const TIER_NAMES := ["Bronze", "Silver", "Gold", "Diamond", "Legend"]
 
+## 周期榜单的两维切换（源端 leaderboard_screen 的 _buildPeriodSelector / _buildMetricToggle）
+const PERIODS := [["day", "leaderboard.tab_day", "Daily"],
+		["week", "leaderboard.tab_week", "Weekly"], ["month", "leaderboard.tab_month", "Monthly"]]
+const METRICS := [["wins", "leaderboard.metric_wins", "Wins"],
+		["gold", "leaderboard.metric_gold", "Gold"]]
+
 var _online_box: VBoxContainer
 var _refresh_btn: Button
 var _loading := false
+var _period := "week"
+var _metric := "wins"
+var _period_row: HBoxContainer
+var _metric_row: HBoxContainer
 
 
 func _build() -> void:
@@ -62,6 +72,12 @@ func _build() -> void:
 	head.add_child(_refresh_btn)
 	content.add_child(head)
 
+	_period_row = UI.hbox(6)
+	content.add_child(_period_row)
+	_metric_row = UI.hbox(6)
+	content.add_child(_metric_row)
+	_sync_chips()
+
 	var online_scroll := ScrollContainer.new()
 	online_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	online_scroll.custom_minimum_size = Vector2(0, 210)
@@ -92,43 +108,90 @@ func _load_online() -> void:
 	_loading = true
 	_refresh_btn.disabled = true
 	_fill_message(Locale.t("common.loading", {}, "Loading..."), UI.TEXT_DIM)
-	var rows: Array = await Api.leaderboard(20)
+	var data: Dictionary = await Api.rankings(_metric, _period)
+	var board: Dictionary = data.get("board", {}) if data is Dictionary else {}
+	var rows: Array = board.get("list", [])
 	if rows.is_empty():
 		_fill_message(Locale.t("leaderboard.offline", {}, "Offline — showing local record only"), UI.TEXT_DIM)
 		_loading = false
 		_refresh_btn.disabled = false
 		return
-	var my_rank := await Api.my_rank()
 	for child in _online_box.get_children():
 		child.queue_free()
 	var header := UI.hbox(12)
 	header.add_child(_cell("#", 46, UI.TEXT_DIM))
 	header.add_child(_cell(Locale.t("common.name", {}, "Name"), 0, UI.TEXT_DIM, true))
-	header.add_child(_cell("ELO", 90, UI.TEXT_DIM))
-	header.add_child(_cell(Locale.t("leaderboard.wins", {}, "Wins"), 70, UI.TEXT_DIM))
+	header.add_child(_cell(_unit(), 110, UI.TEXT_DIM, false, HORIZONTAL_ALIGNMENT_RIGHT))
 	_online_box.add_child(header)
-	var idx := 0
 	for row in rows:
-		idx += 1
 		var r: Dictionary = row
-		var is_me := str(r.get("id", "")) == Api.player_id
-		var line := UI.hbox(12)
+		var is_me := bool(r.get("isMe", false))
+		var color: Color = UI.GOLD if is_me else UI.TEXT
 		var name := str(r.get("name", ""))
 		if name.strip_edges() == "":
 			name = Locale.t("matchmaking.opponent_unknown", {}, "Unknown")
-		var color: Color = UI.GOLD if is_me else UI.TEXT
-		line.add_child(_cell("%d" % idx, 46, color))
+		var line := UI.hbox(12)
+		line.add_child(_cell("%d" % int(r.get("rank", 0)), 46, color))
 		line.add_child(_cell(name, 0, color, true))
-		line.add_child(_cell("%d" % int(r.get("elo", 0)), 90, color))
-		line.add_child(_cell("%d" % int(r.get("wins", 0)), 70, color))
-		if is_me:
-			line.add_theme_constant_override("separation", 12)
+		line.add_child(_cell(str(int(r.get("score", 0))), 110, color, false, HORIZONTAL_ALIGNMENT_RIGHT))
 		_online_box.add_child(line)
+	# 我的名次：没上榜也要给一行（源端 leaderboard.not_in_list）
+	var my_rank := int(board.get("myRank", 0)) if board.get("myRank", null) != null else 0
 	if my_rank > 0:
-		_online_box.add_child(UI.label("%s: #%d" % [
-				Locale.t("leaderboard.global_rank", {}, "My Rank"), my_rank], UI.FS_SMALL, UI.GOLD))
+		_online_box.add_child(UI.label("%s: #%d — %d %s" % [
+				Locale.t("leaderboard.my_rank", {}, "My rank"), my_rank,
+				int(board.get("myScore", 0)), _unit()], UI.FS_SMALL, UI.GOLD))
+	else:
+		_online_box.add_child(UI.label(Locale.t("leaderboard.not_in_list", {},
+				"Not ranked yet — play a match to enter"), UI.FS_SMALL, UI.TEXT_DIM))
 	_loading = false
 	_refresh_btn.disabled = false
+
+
+## 当前维度用的单位名（胜场 / 金币）
+func _unit() -> String:
+	return Locale.t("leaderboard.wins", {}, "Wins") if _metric == "wins" \
+			else Locale.t("leaderboard.gold", {}, "Gold")
+
+
+## 两排切换按钮：选中态高亮，点一下重新拉榜
+func _sync_chips() -> void:
+	for row in [_period_row, _metric_row]:
+		if row == null:
+			continue
+		for child in row.get_children():
+			child.queue_free()
+	for p in PERIODS:
+		var key := str(p[0])
+		var label := Locale.t(str(p[1]), {}, str(p[2]))
+		_period_row.add_child(_chip(label, key == _period, func() -> void:
+			if key == _period:
+				return
+			_period = key
+			_sync_chips()
+			_load_online()))
+	for m in METRICS:
+		var mkey := str(m[0])
+		var mlabel := Locale.t(str(m[1]), {}, str(m[2]))
+		_metric_row.add_child(_chip(mlabel, mkey == _metric, func() -> void:
+			if mkey == _metric:
+				return
+			_metric = mkey
+			_sync_chips()
+			_load_online()))
+
+
+func _chip(text: String, selected: bool, action: Callable) -> Button:
+	var b := UI.button(text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(0, 36)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.toggle_mode = true
+	b.button_pressed = selected
+	if selected:
+		b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+		b.add_theme_color_override("font_color", UI.GOLD)
+	b.pressed.connect(action)
+	return b
 
 
 func _fill_message(text: String, color: Color) -> void:
@@ -139,8 +202,9 @@ func _fill_message(text: String, color: Color) -> void:
 	_online_box.add_child(UI.label(text, UI.FS_SMALL, color))
 
 
-func _cell(text: String, width: int, color: Color, expand: bool = false) -> Control:
-	var l := UI.label(text, UI.FS_SMALL, color)
+func _cell(text: String, width: int, color: Color, expand: bool = false,
+		align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Control:
+	var l := UI.label(text, UI.FS_SMALL, color, align)
 	if expand:
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if width > 0:

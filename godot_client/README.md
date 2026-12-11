@@ -19,7 +19,7 @@
 | 每日任务 | 已对齐 | 6 条模板池，每日随机 3 条、每天 1 次刷新，进度由对局事件实时上报 |
 | 战令 | 已对齐 | 30 级、`200+(lv-1)*50` 经验、胜 10 / 首领 30 XP、14 条免费 + 付费奖励 |
 | 成就 | 已对齐 | 35 条，含 `min_matches` 门槛（胜率类 20 局起算）与金币奖励 |
-| 排行榜 | 本地权威 | ELO 初始 1000、K=40/32/24、21 个段位阈值、最近 30 局明细；服务端榜单未接（见 §7） |
+| 排行榜 | 已对齐 | ELO 初始 1000、K=40/32/24、21 个段位阈值、最近 30 局明细；全服「日/周/月 × 胜场/金币」榜单接 `/api/rankings`（见 §7） |
 | 冒险 | 已对齐 | 5 章 56 关（10/10/10/12/14），线性解锁、首领标记、金币 + 指定卡奖励，敌方英雄与难度按关卡生效 |
 | 卡组编辑 | 已对齐 | 自有卡 + 周试用卡池、30 张校验、费用曲线、一键补满、启用后开局即用；`user://decks.json` |
 | 训练模式 | 已对齐 | 10 关前置链 + 勋章；点「开始训练」直接按关卡难度开一局，胜利记通关 |
@@ -160,7 +160,7 @@ python3 tools/subset_font.py            # 思源字体裁成本项目用到的�
 | 法律 / 条款 / 隐私 | `legal_screen.dart` / `terms_screen.dart` / `privacy_screen.dart` | `legal_screen.gd` 一场景三 mode，同 l10n 文案，附网页全文与数据请求入口 |
 | 交易记录 | `transactions_screen.dart`（服务端流水 + 本地事件） | `transactions_screen.gd`：本地账本 `Meta.txns`（购买/开包/兑换/对局/任务/成就/关卡），近 3 天 / 近 1 月 / 全部 |
 | 支付与战令付费轨 | Xsolla / IAP | 300 宝石解锁付费轨 + 钻石兑换金币，形成完整可玩闭环（不依赖商店回调） |
-| 排行榜 | `BalanceService.fetchRankings` | **接正式后台**：`/api/leaderboard` 全服榜 + `/api/rank/{odID}` 我的名次；断网时保留本机 ELO 段位块并给一行离线提示。源端「日/周/月 + 胜场/金币」两个切换**未搬**：它打的是 `/api/rankings`，本服务端没有这条路由（源端线上即 404），搬过来只会多两个空列表 |
+| 排行榜 | `BalanceService.fetchRankings` | **接正式后台**：`/api/rankings?metric=wins|gold&period=day|week|month`（服务端本轮新加，按周期聚合胜场 / 入账金币）+ `/api/rank/{odID}` 我的名次；「日/周/月 + 胜场/金币」两个切换与源端一致，未上榜时给「尚未上榜」一行；断网保留本机 ELO 段位块与离线提示 |
 | 联机 PK | `OnlineGameService` + `MatchmakingScreen` | `matchmaking_screen.gd`：真实入队/轮询/退队，3 秒真人窗口后静默降级 AI；命中真人则 `battle_screen` 用 `submit-action`/`poll-actions` 中继动作、同种子重放 |
 | 账号 | 游客 / 设备 / 邮箱登录 | `Api`：`/api/auth/device` 幂等设备登录（失败回落 `/api/auth/guest`），token 存 `user://account.json` |
 | 云存档 | `BalanceService.saveToCloud` | `Cloud`：`PUT /api/save`，载荷是同一份 `{playerData:{...}}`，与 Flutter 端可互读；节流 6 秒，仅新装才拉云端覆盖 |

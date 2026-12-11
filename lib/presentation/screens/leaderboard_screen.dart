@@ -237,8 +237,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           )
         : Text('$rank', style: const TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.w800, fontSize: 14));
 
-    // wins=ELO 综合分（PK 对局胜场加分），gold=对局金币
-    final unit = _metric == 'wins' ? LocaleService.I.t('leaderboard.elo_pt') : LocaleService.I.t('leaderboard.gold');
+    // 服务端口径：wins=周期内胜场数，gold=周期内入账金币
+    final unit = _metric == 'wins' ? LocaleService.I.t('leaderboard.wins') : LocaleService.I.t('leaderboard.gold');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -277,7 +277,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Widget _buildMyRank(int? myRank, int? myScore) {
     final loc = LocaleService.I;
-    final unit = _metric == 'wins' ? loc.t('leaderboard.elo_pt') : loc.t('leaderboard.gold');
+    final unit = _metric == 'wins' ? loc.t('leaderboard.wins') : loc.t('leaderboard.gold');
     // 优先展示服务端下发的昵称（未设置昵称时服务端随机生成）；本地保留名兜底
     String name = BalanceSyncService.playerName ?? '';
     final list = (_data?['list'] as List?) ?? const [];
