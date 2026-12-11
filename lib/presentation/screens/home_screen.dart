@@ -48,19 +48,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   static const String _androidStoreUrl =
       'https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card';
 
-  /// Android 下载：主 dl 直连（国内稳定）；itch.io 备选（海外）
-  static const String _dlBase = 'https://dl-production-4a3d.up.railway.app/dl';
+  /// 下载只走官方商店：Google Play / App Store，外加 itch.io 备选。
+  ///
+  /// 本站直连（dl-production-*.railway.app/dl）与历史版本回退已下线：
+  /// 自建分发既拿不到商店的转化与留存数据，也无法保证包体完整性，
+  /// 还容易和商店版本号脱节。历史版本回退的需求由商店自身的版本管理覆盖。
   static const String _androidDownloadUrl = _androidStoreUrl;
   static const String _itchDownloadUrl =
       'https://guoyuli.itch.io/warring-states-card/purchase';
-
-  /// dl 历史版本（最多 3 个；新版本出现时最旧的移除）
-  static const List<({String file, String label})> _dlHistory = [
-    (
-      file: '$_dlBase/app-arm64-v8a-release-1.0.0-20260817.apk',
-      label: 'v1.0.0 (2026-08-17)'
-    ),
-  ];
 
   /// 支持的语言（下拉框显示母语名）
   static const List<({String code, String label})> _languages = [
@@ -1087,15 +1082,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       children: [
         WSectionTitle(
             label: t('home.download_title'), icon: Icons.phone_android),
-        // Android 下载：点击展开全部选项（dl 主 + 历史 + itch 备选）
+        // Android 下载：展开显示 Google Play 与 itch.io 备选
         ExpansionTile(
           leading: const Icon(Icons.android,
               color: Color(0xFF3DDC84), size: 28),
           title: Text(t('home.download_android'),
               style: const TextStyle(
                   fontSize: 17, fontWeight: FontWeight.w600)),
-          subtitle: Text(
-              '${t('home.download_recommended')} · $version · ${t('home.download_versions', args: {'n': '${1 + _dlHistory.length}'})}'),
+          subtitle: Text('${t('home.download_recommended')} · $version'),
           tilePadding:
               const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           childrenPadding:
@@ -1103,7 +1097,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           iconColor: const Color(0xFF3DDC84),
           collapsedIconColor: AppTheme.manaBlue,
           children: [
-            // 主下载：dl 直连（国内稳定）
+            // 主下载：Google Play 官方商店
             WMenuPlaque(
               icon: Icons.download,
               label: '${t('home.download_recommended')} · Google Play',
@@ -1111,17 +1105,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               accentColor: const Color(0xFF3DDC84),
               onTap: () => launchUrl(Uri.parse(_androidDownloadUrl),
                   mode: LaunchMode.externalApplication),
-            ),
-            // dl 历史版本（最多 3 个，防止最新版有问题可回退）
-            ..._dlHistory.map(
-              (v) => WMenuPlaque(
-                icon: Icons.history,
-                label: t('home.download_legacy'),
-                subtitle: v.label,
-                accentColor: AppTheme.manaBlue,
-                onTap: () => launchUrl(Uri.parse(v.file),
-                    mode: LaunchMode.externalApplication),
-              ),
             ),
             // 备选：itch.io（海外）
             WMenuPlaque(
