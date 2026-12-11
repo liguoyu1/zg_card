@@ -1893,5 +1893,6 @@
   "training.progress": "Прогресс тренировки",
   "quest.progress": "Задания на сегодня",
   "txn.empty_hint": "Покупки и награды появятся здесь",
-  "leaderboard.empty_hint": "Сыграйте матч, чтобы увидеть статистику"
+  "leaderboard.empty_hint": "Сыграйте матч, чтобы увидеть статистику",
+  "card_library.select_hint": "Выберите карту, чтобы увидеть детали"
 }

@@ -276,7 +276,9 @@ func _draw() -> void:
 					Locale.card_desc(card), HORIZONTAL_ALIGNMENT_CENTER,
 					w - 14 * s, int(fs), int(box.lines), desc_color)
 
-	# 关键词小标：挪到卡底栏（攻防圈之间），不再压在插画上挡画面
+	# 关键词小标：挪到卡底栏（攻防圈之间），不再压在插画上挡画面。
+	# 注意顺序：chip 底是近乎不透明的黑块，且与攻防圈同处卡底栏，
+	# 必须画在攻防圈之前，否则会把徽章连同数字一起盖掉，只剩一圈白边。
 	if (view_mode == "hand" or view_mode == "preview") and s > 0.7:
 		_draw_keyword_chips(s, font)
 
@@ -320,15 +322,27 @@ func _draw_lock(s: float) -> void:
 	var cx := w * 0.5
 	var cy := h * 0.53
 
-	# 两道斜向锁链（先画链，锁压在最上层）
+	# 两道斜向锁链（先画链，锁压在最上层）。
+	# 原来每道只有 5 个环、间距约 1/4 卡宽，环又画得小，实际观感是几颗
+	# 散落的白圈，既不像链子，又把卡面插画挡得看不清。现在环数按卡宽
+	# 自适应、环环相扣（间距≈环长），链身更细更淡，只做"不可用"的暗示。
+	var chain_col := Color(steel.r, steel.g, steel.b, 0.62)
+	var chain_lw := maxf(1.2, 1.4 * s)
+	# 链条收在卡面中上部：底栏是名字和攻防数字，被链子横穿就全糊了。
+	var top_y := h * 0.10
+	var span_y := h * 0.46
 	for k in 2:
 		var dir := 1.0 if k == 0 else -1.0
-		var start := Vector2(cx - dir * w * 0.44, cy - h * 0.31)
-		var steps := 5
+		var rx := 5.0 * s
+		var ry := 2.6 * s
+		var span := w * 0.96
+		# 环长 ≈ 2*rx*0.9，让它首尾相接
+		var steps := maxi(7, int(span / (rx * 1.8)))
+		var start := Vector2(cx - dir * span * 0.5, top_y)
 		for i in range(steps):
 			var f := float(i) / float(maxi(steps - 1, 1))
-			var p := start + Vector2(dir * w * 0.88 * f, h * 0.62 * f)
-			draw_polyline(_ellipse(p, 6.2 * s, 3.5 * s, dir * 0.72), steel, lw, true)
+			var p := start + Vector2(dir * span * f, span_y * f)
+			draw_polyline(_ellipse(p, rx, ry, dir * 0.72, 12), chain_col, chain_lw, true)
 
 	# 锁体
 	var body_w := 24.0 * s

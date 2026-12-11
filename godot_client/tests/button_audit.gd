@@ -125,9 +125,12 @@ func _audit(key: String, path: String, do_press: bool) -> void:
 func _collect(node: Node, out: Array, depth: int = 0) -> void:
 	for child in node.get_children():
 		if child is CardView:
-			# 卡牌走自己的 clicked 信号，不继承 Button
-			if not (child as CardView).card == null:
-				out.append(child)
+			# 卡牌走自己的 clicked 信号，不继承 Button。
+			# preview 模式是详情面板里的展示用大卡，本来就不接收点击，
+			# 收进来会误报成死按钮（曾出现 collection·card:B004）。
+			var cv := child as CardView
+			if not cv.card == null and cv.view_mode != "preview" and cv.is_visible_in_tree():
+				out.append(cv)
 		elif child is Button:
 			var b := child as Button
 			# 必须用 is_visible_in_tree：隐藏弹层里的按钮 visible 也是 true，

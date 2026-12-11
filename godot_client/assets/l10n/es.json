@@ -1893,5 +1893,6 @@
   "training.progress": "Progreso de entrenamiento",
   "quest.progress": "Misiones de hoy",
   "txn.empty_hint": "Compras y recompensas aparecerán aquí",
-  "leaderboard.empty_hint": "Juega una partida para ver tu historial"
+  "leaderboard.empty_hint": "Juega una partida para ver tu historial",
+  "card_library.select_hint": "Elige una carta para ver los detalles"
 }

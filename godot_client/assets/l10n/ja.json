@@ -1893,5 +1893,6 @@
   "training.progress": "トレーニング進捗",
   "quest.progress": "本日のクエスト",
   "txn.empty_hint": "購入と報酬がここに記録されます",
-  "leaderboard.empty_hint": "1戦すると戦績がここに表示されます"
+  "leaderboard.empty_hint": "1戦すると戦績がここに表示されます",
+  "card_library.select_hint": "カードを選ぶと詳細が表示されます"
 }

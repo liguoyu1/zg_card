@@ -1893,5 +1893,6 @@
   "training.progress": "训练进度",
   "quest.progress": "今日任务",
   "txn.empty_hint": "购买与奖励都会记在这里",
-  "leaderboard.empty_hint": "打一局就能看到你的战绩"
+  "leaderboard.empty_hint": "打一局就能看到你的战绩",
+  "card_library.select_hint": "点选一张卡牌查看详情"
 }

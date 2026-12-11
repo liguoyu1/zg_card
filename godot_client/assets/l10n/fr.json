@@ -1893,5 +1893,6 @@
   "training.progress": "Progression de l'entraînement",
   "quest.progress": "Quêtes du jour",
   "txn.empty_hint": "Achats et récompenses apparaîtront ici",
-  "leaderboard.empty_hint": "Jouez une partie pour voir votre bilan"
+  "leaderboard.empty_hint": "Jouez une partie pour voir votre bilan",
+  "card_library.select_hint": "Choisissez une carte pour voir les détails"
 }

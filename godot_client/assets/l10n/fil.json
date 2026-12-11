@@ -1893,5 +1893,6 @@
   "training.progress": "Progress ng pagsasanay",
   "quest.progress": "Mga quest ngayong araw",
   "txn.empty_hint": "Lalabas dito ang mga binili at reward",
-  "leaderboard.empty_hint": "Maglaro ng isang laban para makita ang rekord"
+  "leaderboard.empty_hint": "Maglaro ng isang laban para makita ang rekord",
+  "card_library.select_hint": "Pumili ng card para makita ang detalye"
 }

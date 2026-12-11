@@ -1893,5 +1893,6 @@
   "training.progress": "ความคืบหน้าการฝึก",
   "quest.progress": "ภารกิจวันนี้",
   "txn.empty_hint": "การซื้อและรางวัลจะแสดงที่นี่",
-  "leaderboard.empty_hint": "เล่นสักตาจะเห็นสถิติของคุณที่นี่"
+  "leaderboard.empty_hint": "เล่นสักตาจะเห็นสถิติของคุณที่นี่",
+  "card_library.select_hint": "เลือกการ์ดเพื่อดูรายละเอียด"
 }

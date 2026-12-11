@@ -184,6 +184,12 @@ func _fill_grid() -> void:
 		_grid.columns = 1
 		_grid.add_child(empty)
 		return
+	# 首次进入（或筛选后原先选中的卡已不在结果里）自动选中第一张：
+	# 否则右侧预览面板只剩一行提示，玩家看到的是"预览区没画出来"。
+	# 只改选中状态，不在这里渲染详情——此刻下面的卡片还没 add_child，
+	# 提前渲染会错过网格的建卡流程（曾导致 collection·card:B004 被判 dead）。
+	if _selected == null or not cards.any(func(c: CardData) -> bool: return c.uid == _selected.uid):
+		_selected = cards[0]
 	for c in cards:
 		var view := CardView.new()
 		view.setup(c, "small", false)
@@ -206,7 +212,7 @@ func _fill_detail() -> void:
 	for child in _detail.get_children():
 		child.queue_free()
 	if _selected == null:
-		_detail.add_child(UI.label(Locale.t("card_library.search_hint", {},
+		_detail.add_child(UI.label(Locale.t("card_library.select_hint", {},
 				"Select a card to see details"), UI.FS_SMALL, UI.TEXT_DIM))
 		return
 	var c := _selected

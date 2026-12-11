@@ -1893,5 +1893,6 @@
   "training.progress": "Kemajuan latihan",
   "quest.progress": "Misi hari ini",
   "txn.empty_hint": "Pembelian dan ganjaran akan dipaparkan di sini",
-  "leaderboard.empty_hint": "Main satu perlawanan untuk lihat rekod anda"
+  "leaderboard.empty_hint": "Main satu perlawanan untuk lihat rekod anda",
+  "card_library.select_hint": "Pilih kad untuk lihat butiran"
 }
