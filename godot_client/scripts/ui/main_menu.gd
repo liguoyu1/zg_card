@@ -403,8 +403,10 @@ func _fit_art() -> void:
 	if _art_frame == null:
 		return
 	var vp := get_viewport_rect().size
-	# 上下边距 44 + 顶栏实测 68 + 一处 12 间距
-	var budget := vp.y - 44.0 - 81.0 - 12.0
+	# 上下边距 44 + 顶栏实测 68 + 一处 12 间距 + 底部公告条预留 72
+	# （公告条有没有内容要等接口回来才知道，这里按「有」来算：
+	#   宁可矮 20px，也不要一有公告就把底部统计卡推进滚动区）
+	var budget := vp.y - 44.0 - 81.0 - 12.0 - 72.0
 	# 面板内边距 36 + 分隔与间距 26 + 底部 4 个战绩格 86
 	var h := clampf(budget - 148.0, 200.0, 560.0)
 	var w := h * 2.0 / 3.0
@@ -648,14 +650,13 @@ func _action_panel(narrow: bool = false) -> Control:
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 0)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 首页只留「今天要做什么」的六个入口：对战 / PK / 冒险 / 训练 / 每日任务 / 排行榜。
+	# 卡组编辑归「卡牌库」、交易记录与战令归「商店」、统计归「成就」，不在首页重复出现。
 	for entry in [
 		["adventure", "i_adventure", "home.btn_adventure", "Adventure"],
 		["training", "i_training", "home.btn_training", "Training"],
-		["deck_editor", "i_deck", "deck_editor.title", "Deck"],
 		["quests", "i_quests", "home.btn_quests", "Quests"],
-		["battle_pass", "i_battlepass", "home.btn_pack", "Battle Pass"],
 		["rank", "i_rank", "home.btn_leaderboard", "Ranked"],
-		["transactions", "i_transactions", "home.transactions", "Records"],
 	]:
 		var screen: String = entry[0]
 		var row := UI.menu_row(entry[1], Locale.t(entry[2], {}, entry[3]), UI.FS_SMALL)
@@ -671,7 +672,6 @@ func _action_panel(narrow: bool = false) -> Control:
 	gap.custom_minimum_size = Vector2(0, 4)
 	v.add_child(gap)
 
-	v.add_child(_quest_row())
 	v.add_child(_checkin_row())
 	var guest := _guest_row()
 	if guest != null:
@@ -702,47 +702,6 @@ func _style_outline(b: Button) -> void:
 
 
 ## 每日任务：一行摘要（明细在任务页），点击进入
-func _quest_row() -> Control:
-	var done := 0
-	for q in Meta.quests:
-		if bool(q.get("completed", false)):
-			done += 1
-	var row := MenuRow.new("quests", Locale.t("home.btn_quests", {}, "Quests"), UI.FS_SMALL)
-	row.custom_minimum_size = Vector2(0, 44)
-	row.pressed.connect(func() -> void: Router.go("quests"))
-
-	var cnt := UI.label("%d/%d" % [done, Meta.quests.size()], UI.FS_SMALL,
-			UI.OK_GREEN if done > 0 and done >= Meta.quests.size() else UI.TEXT_DIM)
-	cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	cnt.anchor_left = 1.0
-	cnt.anchor_right = 1.0
-	cnt.anchor_top = 0.5
-	cnt.anchor_bottom = 0.5
-	cnt.offset_left = -78
-	cnt.offset_right = -32
-	cnt.offset_top = -10
-	cnt.offset_bottom = 10
-	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(cnt)
-
-	var arrow := UI.label("▸", UI.FS_SMALL, UI.GOLD_DIM)
-	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	arrow.anchor_left = 1.0
-	arrow.anchor_right = 1.0
-	arrow.anchor_top = 0.5
-	arrow.anchor_bottom = 0.5
-	arrow.offset_left = -26
-	arrow.offset_right = -8
-	arrow.offset_top = -10
-	arrow.offset_bottom = 10
-	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(arrow)
-	return row
-
-
-# ── 签到 / 游客提示 / 更多菜单（对齐源端 home_screen）────────
-
-## 签到：源端主页常驻一行，成功后按后端返回的金币与连签数提示
 func _checkin_row() -> Control:
 	var row := UI.hbox(10)
 	row.custom_minimum_size = Vector2(0, 40)

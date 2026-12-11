@@ -81,6 +81,9 @@ func _ready() -> void:
 			inst.set("_pending_fill", true)
 			inst.call("_probe_prepare")
 			await _wait(0.4)
+		if key == "menu" and OS.get_environment("PROBE_NEWS") != "":
+			inst.call("debug_news")
+			await _wait(0.2)
 		if key == "menu" and OS.get_environment("PROBE_UPDATE") != "":
 			UpdateCheck._show(inst, "1.1.8", "1.1.9", false,
 					{"ios": "https://example.com", "android": "https://example.com"})

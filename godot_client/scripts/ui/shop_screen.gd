@@ -22,6 +22,11 @@ var _purchasing := false
 
 func _build() -> void:
 	var bar := topbar(Locale.t("home.shop", {}, "Shop"), "menu")
+	# 战令入口放商店：首页只留基础玩法，付费轨跟充值/兑换在同一屏更好找
+	var bp := UI.button(Locale.t("bp.title", {}, "Battle Pass"), UI.FS_SMALL)
+	bp.custom_minimum_size = Vector2(130, 40)
+	bp.pressed.connect(func() -> void: Router.go("battle_pass"))
+	bar.add_child(bp)
 	var ledger := UI.button(Locale.t("txn.title", {}, "Transactions"), UI.FS_SMALL)
 	ledger.custom_minimum_size = Vector2(130, 40)
 	ledger.pressed.connect(func() -> void: Router.go("transactions"))
