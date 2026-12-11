@@ -107,6 +107,20 @@ export default defineEventHandler(async (event) => {
       return await updatePlayerStats(odID, won, opponentRating);
     }
     
+    // 版本更新提醒：客户端拿它和自己的版本号比较，决定要不要弹「发现新版本」。
+    // 发布时只需要把 APP_VERSION 环境变量改成新版本；APP_MIN_VERSION 用于强制更新。
+    if (path === '/api/version' && method === 'GET') {
+      return {
+        version: process.env.APP_VERSION || '1.1.9',
+        minSupported: process.env.APP_MIN_VERSION || '1.0.0',
+        urls: {
+          ios: 'https://apps.apple.com/app/id6782076699',
+          android: 'https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card',
+          web: 'https://wscard.games',
+        },
+      };
+    }
+
     // 周期榜单：?metric=wins|gold&period=day|week|month&odID=xxx
     // 与 /api/leaderboard（ELO 总榜）并存；返回 {metric, period, board:{list,myRank,myScore}}
     if (path === '/api/rankings' && method === 'GET') {

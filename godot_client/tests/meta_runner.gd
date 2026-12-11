@@ -38,6 +38,7 @@ func _ready() -> void:
 	_test_ledger()
 	_test_hero_stats()
 	_test_analytics()
+	_test_update_check()
 	await _test_shop_overlay()
 	await _test_screens()
 	_test_card_face()
@@ -713,6 +714,22 @@ func _test_hero_stats() -> void:
 	var by_class := Meta.class_scope_records("all")
 	check(by_class.has("bingjia"), "学派汇总应出现兵家")
 	check(int(by_class["bingjia"]["matches"]) >= 1, "学派对局数应 ≥1")
+
+# ── 版本更新提醒 ───────────────────────────────────────────
+
+func _test_update_check() -> void:
+	print("[update]")
+	var p := UpdateCheck.parse("v1.2.3")
+	check(p[0] == 1 and p[1] == 2 and p[2] == 3, "版本号解析失败: %s" % [p])
+	check(UpdateCheck.parse("1.2")[2] == 0, "缺段应补 0")
+	check(UpdateCheck.parse("1.x.3")[1] == 0, "脏数据按 0 处理")
+	check(UpdateCheck.is_newer("1.1.9", "1.1.8"), "1.1.9 应比 1.1.8 新")
+	check(not UpdateCheck.is_newer("1.1.8", "1.1.9"), "旧版本不应被判定为新")
+	check(not UpdateCheck.is_newer("v1.1.9", "1.1.9"), "带 v 前缀应视为同版本")
+	check(UpdateCheck.is_newer("1.10.0", "1.9.9"), "两位数段必须按数值比而不是字典序")
+	check(UpdateCheck.is_below("1.0.0", "1.1.0"), "低于最低支持版本应强制更新")
+	check(not UpdateCheck.is_below("1.1.9", ""), "空 minSupported 视为不限制")
+	check(not UpdateCheck.is_below("1.2.0", "1.1.0"), "新版本不应被判为过低")
 
 # ── 商店弹窗 ───────────────────────────────────────────────
 

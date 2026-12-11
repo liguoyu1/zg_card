@@ -488,6 +488,15 @@ func announcements(lang: String = "zh") -> Array:
 	return []
 
 
+## 最新版本信息：{version, minSupported, urls:{ios,android,web}}
+## 由服务端发布侧维护（APP_VERSION / APP_MIN_VERSION 环境变量），客户端只做比较。
+func version_info() -> Dictionary:
+	var res := await fetch("/api/version")
+	if not _ok(res) or not (res["data"] is Dictionary):
+		return {}
+	return res["data"]
+
+
 func health() -> bool:
 	var t0 := Time.get_ticks_msec()
 	var res := await fetch("/api/health")

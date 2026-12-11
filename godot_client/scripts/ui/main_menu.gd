@@ -47,6 +47,8 @@ func _ready() -> void:
 		"is_guest": not Api.has_account(),
 	})
 	TutorialOverlay.maybe_show(self)
+	# 版本更新提醒：拉服务端最新版本，比本地新就弹一次（断网静默）
+	UpdateCheck.maybe_prompt(self)
 	# Xsolla Login widget 授权完会带着 ?token= 跳回站根（Godot 没有 /auth/xsolla 这种子路由），
 	# 所以首页也要认这个参数，兑换成功后清掉地址栏再刷新一次
 	if AppConfig.is_web:
