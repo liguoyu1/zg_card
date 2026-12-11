@@ -1,0 +1,131 @@
+## 屏幕基类：统一背景、外边距、主题与标题栏。
+class_name ScreenBase
+extends Control
+
+var content: VBoxContainer
+var _margin: MarginContainer
+var _nav_index: int = -1
+var _nav_rail: bool = true
+## 该屏是否有内嵌广告位。源端 AdBannerSlot 出现在首页、卡牌库(3)、成就(2)、
+## 冒险、交易记录、法律页共 8 处；Web 端每个屏各自开关同一个 Adsterra 横幅。
+var wants_banner: bool = false
+
+
+## 子类返回 true 表示：竖屏窗口时用较小的逻辑基准宽度，字号才不会被压成蚂蚁；
+## 默认 false，沿用工程里的 1280x720 基准。
+func portrait_base() -> bool:
+	return false
+
+
+func _ready() -> void:
+	theme = UI.theme()
+	_apply_base_size()
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	get_window().size_changed.connect(_apply_base_size)
+
+	var bg := Backdrop.new()
+	add_child(bg)
+
+	# 主 Tab 屏要给常驻导航让位，边距在容器建好时就算准（运行中改 override 不会立刻重排）
+	_nav_index = MainNav.tab_index_for(Router.current)
+	_nav_rail = MainNav.wants_rail()
+	var pad_left := 30
+	var pad_bottom := 22
+	if _nav_index >= 0:
+		if _nav_rail:
+			pad_left += int(MainNav.RAIL_W) + 12
+		else:
+			pad_bottom += int(MainNav.BAR_H) + 10
+
+	_margin = MarginContainer.new()
+	_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_margin.add_theme_constant_override("margin_left", pad_left)
+	_margin.add_theme_constant_override("margin_right", 30)
+	_margin.add_theme_constant_override("margin_top", 22)
+	_margin.add_theme_constant_override("margin_bottom", pad_bottom)
+	add_child(_margin)
+
+	content = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 16)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_margin.add_child(content)
+
+	_build()
+	_mount_main_nav()
+	_sync_web_banner(wants_banner)
+
+
+## Web 端横幅总开关。网页版不挂首页/列表页广告位（用户口径：浏览器里放广告不合适）；
+## 原生端 iOS/Android 走 AdMob，与本开关无关。将来要恢复只改这一个常量。
+const WEB_BANNER_ENABLED := false
+
+
+## 源端 Web 才渲染 Adsterra 横幅（原生端是空占位）。外壳里对应
+## window.__zgBannerShow(on)：未填充时高度为 0、不占位。
+func _sync_web_banner(on: bool) -> void:
+	if not OS.has_feature("web"):
+		return
+	if not WEB_BANNER_ENABLED:
+		# 仍然下发一次 false，确保外壳把已经挂上的旧横幅收掉，不留空白条
+		on = false
+	var win = JavaScriptBridge.get_interface("window")
+	if win == null:
+		return
+	if win.__zgBannerShow != null:
+		win.__zgBannerShow(on)
+
+
+func _exit_tree() -> void:
+	if wants_banner:
+		_sync_web_banner(false)
+
+
+## 竖屏（手机、浏览器侧栏）把逻辑基准从 1280 换成 700，
+## 否则 1280 的画布被塞进 580px 窗口，字号直接缩到原来的 45%，满屏看不清。
+func _apply_base_size() -> void:
+	UI.apply_base_size(get_window(), portrait_base())
+
+
+## 子类实现界面主体
+func _build() -> void:
+	pass
+
+
+## 主 Tab 的四屏常驻导航（源端 ResponsiveShell）：宽屏左侧 rail，窄屏底部栏。
+## 子路由（对战 / 商店子页 / 设置…）不挂，和源端一致。
+func _mount_main_nav() -> void:
+	if _nav_index < 0:
+		return
+	var nav := MainNav.new()
+	nav.setup(_nav_index)
+	add_child(nav)
+
+
+func topbar(title_text: String, back_to: String = "menu") -> HBoxContainer:
+	var row := UI.hbox(18)
+	var back := UI.button("‹ " + Locale.t("common.back", {}, "Back"))
+	back.custom_minimum_size = Vector2(120, 42)
+	back.pressed.connect(func() -> void: Router.go(back_to))
+	row.add_child(back)
+	var t := UI.title(title_text, UI.FS_H2, UI.GOLD)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(t)
+	return row
+
+
+func toast(text: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	add_child(layer)
+	var box := UI.panel(Color("#161d29"), 10, UI.GOLD_DIM)
+	box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	box.position = Vector2(-140, 22)
+	box.custom_minimum_size = Vector2(280, 0)
+	var l := UI.label(text, UI.FS_BODY, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	box.add_child(l)
+	layer.add_child(box)
+	var tween := create_tween()
+	tween.tween_interval(1.4)
+	tween.tween_property(box, "modulate:a", 0.0, 0.4)
+	tween.tween_callback(func() -> void: layer.queue_free())

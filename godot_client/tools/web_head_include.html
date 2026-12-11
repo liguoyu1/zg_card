@@ -1,0 +1,137 @@
+<style>
+  html, body { margin: 0; background: #080c13 !important; overflow: hidden; }
+  body { color: #ece5d5; font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "Times New Roman", serif; }
+  /* 隐藏引擎自带的进度条与占位图，只留我们这一套；错误提示仍要能看见 */
+  #status-progress { display: none !important; }
+  #status-splash { display: none !important; }
+  #status { background: transparent !important; box-shadow: none !important; }
+  #status-notice { color: #c2452f !important; max-width: 80vw; text-align: center; font-size: 13px; }
+
+  #mf-boot {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    background:
+      radial-gradient(60% 45% at 22% 32%, rgba(30, 40, 58, 0.75), rgba(8, 12, 19, 0) 70%),
+      radial-gradient(55% 40% at 78% 68%, rgba(38, 46, 62, 0.6), rgba(8, 12, 19, 0) 72%),
+      #080c13;
+    z-index: 1; transition: opacity 0.35s ease;
+  }
+  #mf-boot.mf-out { opacity: 0; }
+
+  /* 顶部只放应用图标，不再叠环形进度 */
+  .mf-icon { width: 176px; height: 176px; display: block; margin-bottom: 4px;
+             filter: drop-shadow(0 6px 22px rgba(0, 0, 0, 0.55)); }
+  .mf-title { font-size: 26px; letter-spacing: 0.18em; color: #ece5d5; }
+  .mf-stage { font-size: 14px; letter-spacing: 0.12em; color: #8a7440; margin-top: 4px; }
+
+  .mf-rule { width: 360px; height: 6px; margin-top: 10px; overflow: hidden;
+             background: #141b28; border: 1px solid #2c3648; border-radius: 3px; }
+  .mf-rule i { display: block; height: 100%; width: 0;
+               background: linear-gradient(90deg, #8a7440, #c8a45c, #f0dfb4);
+               transition: width 0.2s linear; }
+  .mf-pct { font-size: 12px; color: #97a1b0; letter-spacing: 0.04em; }
+  .mf-tip { font-size: 12px; color: rgba(151, 161, 176, 0.72); margin-top: 14px; }
+</style>
+
+<div id="mf-boot">
+  <img class="mf-icon" src="icon.png" alt="">
+  <div class="mf-title" data-zh="战国卡牌">战国卡牌</div>
+  <div class="mf-stage">正在调兵遣将</div>
+  <div class="mf-rule"><i></i></div>
+  <div class="mf-pct">0%</div>
+  <div class="mf-tip">兵者，诡道也</div>
+</div>
+
+<style>#canvas{height:calc(100% - var(--zg-ad-h,0px)) !important;}</style>
+<script>
+(function () {
+  var boot = document.getElementById('mf-boot');
+  if (!boot) return;
+  var pct = boot.querySelector('.mf-pct');
+  var bar = boot.querySelector('.mf-rule i');
+  var stage = boot.querySelector('.mf-stage');
+  var removing = false;
+
+  function drop() {
+    if (removing || !boot.parentNode) return;
+    removing = true;
+    boot.classList.add('mf-out');
+    setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 380);
+  }
+  // 引擎侧（boot_screen.gd 的 _ready）会调这个：只要 Godot 跑起来就交棒，
+  // 不再猜 DOM 长什么样。以前靠 MutationObserver 等 #status 节点消失，
+  // 而 Godot 4.7 只是把 #status 隐藏、并不移除，于是这一层永远盖在画布上。
+  window.mfBootDone = function () { drop(); };
+
+  function tick() {
+    if (removing) return;
+    var prog = document.getElementById('status-progress');
+    if (prog) {
+      var max = prog.max || 1;
+      var ratio = Math.max(0, Math.min(1, (prog.value || 0) / max));
+      pct.textContent = Math.round(ratio * 100) + '%';
+      bar.style.width = (ratio * 100).toFixed(1) + '%';
+      if (ratio >= 1) stage.textContent = '整装待发';
+    }
+    // 兜底：状态层已隐藏且画布已有尺寸，说明引擎已经在画了
+    var status = document.getElementById('status');
+    var canvas = document.getElementById('canvas');
+    var hidden = !status || getComputedStyle(status).display === 'none'
+                 || getComputedStyle(status).visibility === 'hidden';
+    if (hidden && canvas && canvas.width > 0) { drop(); return; }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // 硬兜底：任何异常都不许挡住画布
+  setTimeout(drop, 20000);
+})();
+</script>
+<!-- Adsterra 全局钩子：与 Flutter 版 web/index.html 完全同构，
+     供 scripts/net/ad_service.gd 通过 JavaScriptBridge 调用。
+     zone 30760816 = 「战后翻倍金币」激励位（智能链接，无标准完播回调，
+     业界做法：成功打开即视为已观看 + 最短展示时长保护，见 ad_service.gd）。 -->
+<script>
+(function () {
+  'use strict';
+  var SMART_LINK = 'https://www.effectivecpmnetwork.com/qdzpxwfv03?key=cc95de1535368d9915ee72892dac5164';
+
+  // 打开智能链接。返回 true 表示已成功打开（或已降级为同页跳转）。
+  window.__adOpenSmartLink = function () {
+    try {
+      var w = window.open(SMART_LINK, '_blank', 'noopener,noreferrer');
+      return !!w;
+    } catch (e) {
+      try { window.location.href = SMART_LINK; } catch (_) {}
+      return true;
+    }
+  };
+
+  // 插屏式触发（不劫持点击，只在游戏主动调用时开）
+  window.__adTriggerInterstitial = function () {
+    return window.__adOpenSmartLink();
+  };
+
+  // 广告拦截 / 匿名代理判定：只认"容器文本里出现 proxy/blocked/拦截/代理"这类硬信号
+  window.__zgAdBlocked = false;
+  window.__zgAdLooksBlocked = function () {
+    try {
+      var body = document.body;
+      if (!body) return false;
+      var t = (body.innerText || '').toLowerCase();
+      return t.indexOf('effectivecpmnetwork') >= 0 && t.indexOf('blocked') >= 0;
+    } catch (e) {
+      return false;
+    }
+  };
+  window.__zgAdUnavailable = function () {
+    return window.__zgAdBlocked === true || window.__zgAdLooksBlocked() === true;
+  };
+})();
+
+// ── 网页版不再挂横幅广告位（用户口径：浏览器里放首页广告不合适）──
+// 原生端 iOS/Android 的广告走 AdMob，与此处无关。
+// 保留同名入口，GDScript 里的 window.__zgBannerShow(on) 调用仍可安全落地。
+window.__zgBannerShow = function () {};
+window.__zgBannerSync = function () {};
+</script>

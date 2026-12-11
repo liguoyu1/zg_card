@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://c5battlefxprobe"]
+
+[ext_resource type="Script" path="res://tests/battle_fx_probe.gd" id="1_fx"]
+
+[node name="BattleFxProbe" type="Node"]
+script = ExtResource("1_fx")

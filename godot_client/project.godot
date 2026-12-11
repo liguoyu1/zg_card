@@ -1,0 +1,76 @@
+; Warring States Card — Godot 客户端
+; 多端目标：Web(WebGL2) / iOS / Android，渲染统一走 Compatibility 后端。
+
+config_version=5
+
+[application]
+
+config/name="Warring States Card"
+config/description="战国卡牌 — Godot 多端客户端"
+config/version="1.1.9"
+run/main_scene="res://scenes/boot.tscn"
+config/icon="res://icon.png"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.043, 0.055, 0.078, 1)
+
+[autoload]
+
+AppConfig="*res://scripts/app/app_config.gd"
+Layout="*res://scripts/app/layout_adapt.gd"
+Locale="*res://scripts/app/locale_service.gd"
+SaveData="*res://scripts/app/save_data.gd"
+Database="*res://scripts/data/card_db.gd"
+Meta="*res://scripts/meta/meta_state.gd"
+Decks="*res://scripts/meta/deck_store.gd"
+Audio="*res://scripts/app/audio_bus.gd"
+Router="*res://scripts/app/router.gd"
+Api="*res://scripts/net/api_client.gd"
+Cloud="*res://scripts/net/cloud_save.gd"
+Iap="*res://scripts/net/iap.gd"
+Analytics="*res://scripts/net/analytics.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1440
+window/size/window_height_override=810
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=true
+theme/default_font_subpixel_positioning=1
+common/snap_controls_to_pixels=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.043, 0.055, 0.078, 1)
+anti_aliasing/quality/msaa_2d=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[ios]
+
+export/export_project_only=true
+
+[locale]
+
+fallback="en"
+
+[file_customization]
+
+folder_colors={
+"res://assets/": "orange",
+"res://scenes/": "blue",
+"res://scripts/": "green",
+"res://tests/": "purple"
+}

@@ -1,0 +1,19 @@
+# Godot 缓存与导入产物
+.godot/
+*.import
+/build/
+/export/
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+
+# 本地签名/密钥（绝不入库）
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+.secrets/
+
+# Android 构建模板（206MB，用 tools/install_android_template.sh 本地生成）
+/android/

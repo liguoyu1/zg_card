@@ -1,0 +1,123 @@
+{
+  "identifier" : "A1C4E7F2-9B3D-4E58-8A61-2F0C5D9B7E13",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : false,
+      "internalID" : "6740001",
+      "localizations" : [
+        {
+          "description" : "60 钻石，用于购买英雄与卡包",
+          "displayName" : "60 钻石",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "60 gems for heroes and packs",
+          "displayName" : "60 Gems",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "gem_60",
+      "referenceName" : "60 Gems",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6740002",
+      "localizations" : [
+        {
+          "description" : "300 钻石（另赠 50）",
+          "displayName" : "300 钻石",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "300 gems (+50 bonus)",
+          "displayName" : "300 Gems",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "gem_300",
+      "referenceName" : "300 Gems",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "6740003",
+      "localizations" : [
+        {
+          "description" : "600 钻石（另赠 150）",
+          "displayName" : "600 钻石",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "600 gems (+150 bonus)",
+          "displayName" : "600 Gems",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "gem_600",
+      "referenceName" : "600 Gems",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "19.99",
+      "familyShareable" : false,
+      "internalID" : "6740004",
+      "localizations" : [
+        {
+          "description" : "1500 钻石（另赠 500）",
+          "displayName" : "1500 钻石",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "1500 gems (+500 bonus)",
+          "displayName" : "1500 Gems",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "gem_1500",
+      "referenceName" : "1500 Gems",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "29.99",
+      "familyShareable" : false,
+      "internalID" : "6740005",
+      "localizations" : [
+        {
+          "description" : "3000 钻石（另赠 1500）",
+          "displayName" : "3000 钻石",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "3000 gems (+1500 bonus)",
+          "displayName" : "3000 Gems",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "gem_3000",
+      "referenceName" : "3000 Gems",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_CN",
+    "_storefront" : "CHN",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

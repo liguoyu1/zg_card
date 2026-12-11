@@ -1,0 +1,256 @@
+## 启动屏：水墨底 + 落印动画 + 环形进度，进度取自真实加载步骤（见 BootLoader）。
+##
+## 为什么不用 ScreenBase：这里要的是满屏自绘的水墨与印章，不要统一的背景/边距/标题栏。
+## 进度、阶段名、细项（如「兵书 132/196」）都由 BootLoader 提供，界面不编数字。
+extends Control
+
+var _ink: BootInk
+var _icon: TextureRect
+var _bar: BootBar
+var _pct: Label
+var _stage: Label
+var _tagline: Label
+var _version: Label
+var _loader: BootLoader
+var _leaving := false
+
+
+func _ready() -> void:
+	theme = UI.theme()
+	UI.apply_base_size(get_window(), true)
+	get_window().size_changed.connect(func() -> void: UI.apply_base_size(get_window(), true))
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	_ink = BootInk.new()
+	_ink.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ink.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ink)
+
+	_build_center()
+	_loader = BootLoader.new()
+	set_process(true)
+	# Web：HTML 外壳那层下载进度必须立刻交棒。
+	# 它原本靠 MutationObserver 等 #status 从 DOM 消失，但 Godot 4.7 只是隐藏它，
+	# 结果外壳一直盖在画布上，用户看到的就是停在「正在调兵遣将」。
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("if (window.mfBootDone) window.mfBootDone();", true)
+
+
+func _build_center() -> void:
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.custom_minimum_size = Vector2(460, 0)
+	center.add_child(col)
+
+	# 开屏顶部只放应用图标：环形进度已经去掉，进度统一交给下面那条横杆
+	_icon = TextureRect.new()
+	_icon.texture = load("res://icon.png")
+	_icon.custom_minimum_size = Vector2(176, 176)
+	_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_icon.resized.connect(func() -> void: _icon.pivot_offset = _icon.size * 0.5)
+	col.add_child(_icon)
+
+	var title := UI.title(Locale.t("splash.title", {}, "Warring States"), UI.FS_H1, UI.TEXT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+
+	col.add_child(UI.vspace(10))
+
+	_stage = UI.label(Locale.t("splash.stage_theme", {}, "Preparing"), UI.FS_BODY,
+			UI.GOLD_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	col.add_child(_stage)
+
+	_bar = BootBar.new()
+	_bar.custom_minimum_size = Vector2(360, 6)
+	_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_bar)
+
+	# 百分比与细项（如「点校兵书 24/196」）合成一行，数字全部来自 BootLoader
+	_pct = UI.label("0%", UI.FS_TINY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	col.add_child(_pct)
+
+	col.add_child(UI.vspace(20))
+
+	_tagline = UI.label(Locale.t("splash.tagline", {}, "All warfare is based on deception."),
+			UI.FS_SMALL, Color(UI.TEXT_DIM, 0.7), HORIZONTAL_ALIGNMENT_CENTER)
+	col.add_child(_tagline)
+
+	_version = UI.label("v%s" % AppConfig.GAME_VERSION, UI.FS_TINY, Color(UI.TEXT_DIM, 0.45),
+			HORIZONTAL_ALIGNMENT_CENTER)
+	_version.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_version.offset_top = -34
+	_version.offset_bottom = -14
+	add_child(_version)
+
+
+func _process(delta: float) -> void:
+	if _loader == null:
+		return
+	_loader.step(delta)
+
+	var p := _loader.progress()
+	_bar.value = p
+	_stage.text = Locale.t(_loader.stage_key(), {}, "Loading")
+	var d := _loader.detail()
+	_pct.text = ("%d%%  ·  %s" % [int(round(p * 100.0)), d]) if d != "" \
+			else "%d%%" % int(round(p * 100.0))
+
+	if _loader.failed() != "":
+		_stage.text = _loader.failed()
+		_stage.add_theme_color_override("font_color", UI.BLOOD)
+		set_process(false)
+		return
+
+	if _loader.is_done() and p >= 0.999 and not _leaving:
+		_leaving = true
+		_finish()
+
+
+func _finish() -> void:
+	_stage.text = Locale.t("splash.stage_ready", {}, "Ready")
+	# 落印的最后一压：微微回弹后再走
+	var tw := create_tween()
+	tw.tween_property(_icon, "scale", Vector2.ONE, 0.16).from(Vector2(1.05, 1.05))
+	await get_tree().create_timer(0.42).timeout
+	# 后台登录并行进行，不等它：不可达就当离线玩
+	_connect_backend()
+	var target := _debug_screen()
+	if target == "":
+		Router.go("menu")
+	elif target == "battle":
+		Router.go("battle", {"online": false, "no_mulligan": true})
+	else:
+		Router.go(target)
+
+
+## 调试入口：?screen=battle 直接进对应界面（本机验收用）
+func _debug_screen() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var q := str(JavaScriptBridge.eval("window.location.search", true))
+	if not q.contains("screen="):
+		return ""
+	var scene_name := q.get_slice("screen=", 1).get_slice("&", 0)
+	if scene_name == "boot":
+		return ""
+	return scene_name
+
+
+func _connect_backend() -> void:
+	var ok: bool = await Api.ensure_account()
+	if not ok:
+		print("[net] 后台不可达，按离线模式启动")
+		return
+	await Cloud.restore_if_fresh()
+	Cloud.activate()
+	print("[net] 已连接正式后台：id=%s name=%s" % [Api.player_id, Api.player_name])
+
+
+# ── 水墨底 ─────────────────────────────────────────────────
+
+class BootInk:
+	extends Control
+
+	const INK := Color("#080c13")
+
+	var _t := 0.0
+	var _blots: Array = []
+	var _grain: Array = []
+
+	func _ready() -> void:
+		set_process(true)
+		_rebuild()
+
+	func _rebuild() -> void:
+		_blots.clear()
+		_grain.clear()
+		var rng := Rng.new(4112026)
+		var size := get_rect().size
+		if size.x < 8.0:
+			size = Vector2(1280, 720)
+		for i in 5:
+			_blots.append({
+				"base": Vector2(rng.next_float() * size.x, rng.next_float() * size.y),
+				"r": size.x * (0.16 + rng.next_float() * 0.2),
+				"phase": rng.next_float() * TAU,
+				"drift": 26.0 + rng.next_float() * 34.0,
+				"a": 0.05 + rng.next_float() * 0.05,
+			})
+		for i in 140:
+			_grain.append({
+				"pos": Vector2(rng.next_float() * size.x, rng.next_float() * size.y),
+				"a": 0.015 + rng.next_float() * 0.035,
+				"ph": rng.next_float() * TAU,
+			})
+
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var size := get_rect().size
+		if size.x < 8.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), INK)
+		# 墨团：一层层同心圆近似柔和径向渐变，成本比 shader 低，web 上也一致
+		for b in _blots:
+			var drift: float = b["drift"]
+			var pos: Vector2 = b["base"] + Vector2(
+					sin(_t * 0.11 + b["phase"]) * drift,
+					cos(_t * 0.09 + b["phase"]) * drift * 0.6)
+			var r: float = b["r"]
+			var base_a: float = b["a"] * (0.78 + 0.22 * sin(_t * 0.5 + b["phase"]))
+			for i in 14:
+				var f := 1.0 - float(i) / 14.0
+				draw_circle(pos, r * f, Color(0.11, 0.14, 0.2, base_a * (0.10 + 0.06 * f)))
+		# 宣纸颗粒
+		for g in _grain:
+			var a: float = g["a"] * (0.6 + 0.4 * sin(_t * 0.8 + g["ph"]))
+			draw_circle(g["pos"], 0.9, Color(0.85, 0.8, 0.68, a))
+		# 上下压暗，保证文字可读
+		for i in 10:
+			var a := 0.028 * float(10 - i)
+			draw_rect(Rect2(0, i * 8, size.x, 8), Color(0, 0, 0, a))
+			draw_rect(Rect2(0, size.y - (i + 1) * 8, size.x, 8), Color(0, 0, 0, a))
+
+
+# ── 进度横条：底槽 + 金色填充，圆角 3 ──────────────────────
+
+class BootBar:
+	extends Control
+
+	var value := 0.0
+	var _track: StyleBoxFlat = null
+	var _fill: StyleBoxFlat = null
+
+	func _ready() -> void:
+		_track = StyleBoxFlat.new()
+		_track.bg_color = Color("#141b28")
+		_track.set_corner_radius_all(3)
+		_track.set_border_width_all(1)
+		_track.border_color = Color("#2c3648")
+		_fill = StyleBoxFlat.new()
+		_fill.bg_color = Color("#c8a45c")
+		_fill.set_corner_radius_all(3)
+		set_process(true)
+
+	func _process(_delta: float) -> void:
+		queue_redraw()
+
+	func _draw() -> void:
+		if _track == null:
+			return
+		draw_style_box(_track, Rect2(Vector2.ZERO, size))
+		var w := size.x * clampf(value, 0.0, 1.0)
+		if w >= 4.0:
+			draw_style_box(_fill, Rect2(0, 0, w, size.y))

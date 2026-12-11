@@ -1,0 +1,1099 @@
+## 元系统状态（Autoload: Meta）
+##
+## 金币/宝石/尘、每日任务、战令、成就、段位、收藏、冒险进度全在这里，落盘 user://meta.json。
+## 数值口径与 Flutter 版一致：见 MetaDefs 顶部的注释。
+##
+## 对外只暴露「动作 + 信号」，界面不去翻内部字段，方便以后换成服务端权威数据。
+extends Node
+
+signal changed
+signal currency_changed(gold: int, gems: int, dust: int)
+signal quests_changed
+signal battle_pass_changed
+signal achievement_unlocked(id: String, gold: int)
+signal toast(text: String)
+
+const SAVE_PATH := "user://meta.json"
+
+var gold: int = ShopDefs.STARTER_GOLD
+var gems: int = ShopDefs.STARTER_GEMS
+var dust: int = 0
+## 已解锁英雄（源端 unlockedHeroes，初始只送一位）
+var unlocked_heroes: Array = ShopDefs.STARTER_HEROES.duplicate()
+
+var stats: Dictionary = {}
+var streak: int = 0
+# PK 中途退出惩罚（源 AbandonPenalty）：连续第 n 次 → 5n 秒，上限 60 秒，24h 后清零
+var abandon_count: int = 0
+var abandon_last_at: int = 0
+const ABANDON_STEP := 5
+const ABANDON_MAX := 60
+const ABANDON_DECAY_SEC := 86400
+var best_streak: int = 0
+
+var quests: Array = []
+var quest_date: String = ""
+var quest_refresh_used: int = 0
+## 上一轮抽到的任务 id 集合：新一天重掷时避开，保证「每天不一样」
+var quest_last_ids: Array = []
+
+var bp_level: int = 1
+var bp_xp: int = 0
+var bp_premium: bool = false
+var bp_claimed_free: Array = []
+var bp_claimed_premium: Array = []
+
+var achievements: Array = []
+var level: int = 1
+var rating: int = MetaDefs.RATING_INITIAL
+var history: Array = []
+var collection: Dictionary = {}
+## 心愿单（源 Collection.favoriteCards）：只存 base_id，收藏页红心切换
+## 上一次弹过「本周试用卡牌」的周序号；源端存档字段名 lastTrialWeek。
+## -1 表示从没弹过，首次进主页就会看到这一周的 8 张试用卡
+var last_trial_week: int = -1
+var favorites: Array = []
+## 卡背：已拥有的 id 列表 + 当前装备的那个（对手手牌用装备中的卡背）
+var cardbacks: Array = ["cb_default"]
+var cardback: String = "cb_default"
+## 首启新手引导是否已看过（源端 SharedPreferences 的 tutorial_done）
+var tutorial_done: bool = false
+var cleared_missions: Array = []
+
+## 未完成的征途（进度的持久化载体）。空字典 = 当前没有进行中的征途。
+## 因为征途期间血量跨节点延续，必须落盘，否则退出重进就等于白送一次满血。
+var roguelite: Dictionary = {}
+## 对战结束回传的征途结算，由冒险页消费后清空（等价 Flutter 的 Navigator.then 回调）。
+var pending_run_result: Dictionary = {}
+
+## 训练模式进度：id -> {status, best, attempts, medal, at}
+var training: Dictionary = {}
+## 英雄战绩：hero_id -> {m: 对局, w: 胜, d: 总伤害}
+var hero_records: Dictionary = {}
+## 按天分桶的英雄战绩："YYYY-MM-DD" -> {hero_id: [对局, 胜, 伤害]}，只留最近 120 天
+var hero_daily: Dictionary = {}
+## 本地交易流水（服务端账本不可用时的等价实现）：{kind, amount, currency, item, at}
+var txns: Array = []
+
+var _rng := Rng.new(20261210)
+
+
+func _ready() -> void:
+	load_game()
+	_daily_check()
+	Locale.locale_changed.connect(func(_l: String) -> void: changed.emit())
+
+
+# ── 存档 ───────────────────────────────────────────────────
+
+func load_game() -> void:
+	stats = {
+		"winCount": 0, "totalMatches": 0, "totalDamage": 0, "totalGoldEarned": 0,
+		"maxWinStreak": 0, "heroAnyWins": 0, "cardsCollected": 0, "chaptersCleared": 0,
+	}
+	if not FileAccess.file_exists(SAVE_PATH):
+		_roll_quests()
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		_roll_quests()
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_roll_quests()
+		return
+	var d: Dictionary = parsed
+	gold = int(d.get("gold", gold))
+	gems = int(d.get("gems", gems))
+	dust = int(d.get("dust", dust))
+	var uh: Variant = d.get("unlocked_heroes", null)
+	if uh is Array and not (uh as Array).is_empty():
+		unlocked_heroes = uh
+	elif uh == null:
+		# 老存档没有这个字段：按源端规则补上初始英雄，别让玩家一个英雄都没有
+		unlocked_heroes = ShopDefs.STARTER_HEROES.duplicate()
+	if d.get("stats", null) is Dictionary:
+		for k in d["stats"]:
+			stats[str(k)] = int(d["stats"][k])
+	streak = int(d.get("streak", 0))
+	best_streak = int(d.get("best_streak", 0))
+	quests = d.get("quests", [])
+	quest_date = str(d.get("quest_date", ""))
+	quest_refresh_used = int(d.get("quest_refresh_used", 0))
+	quest_last_ids = d.get("quest_last_ids", [])
+	bp_level = int(d.get("bp_level", 1))
+	bp_xp = int(d.get("bp_xp", 0))
+	bp_premium = bool(d.get("bp_premium", false))
+	bp_claimed_free = d.get("bp_claimed_free", [])
+	bp_claimed_premium = d.get("bp_claimed_premium", [])
+	achievements = d.get("achievements", [])
+	level = int(d.get("level", 1))
+	abandon_count = int(d.get("abandon_count", 0))
+	abandon_last_at = int(d.get("abandon_last_at", 0))
+	rating = int(d.get("rating", MetaDefs.RATING_INITIAL))
+	history = d.get("history", [])
+	collection = d.get("collection", {})
+	favorites = d.get("favorites", [])
+	var cb: Variant = d.get("cardbacks", null)
+	if cb is Array and not (cb as Array).is_empty():
+		cardbacks = cb
+	if not cardbacks.has("cb_default"):
+		cardbacks.append("cb_default")
+	cardback = str(d.get("cardback", "cb_default"))
+	if not cardbacks.has(cardback):
+		cardback = "cb_default"
+	cleared_missions = d.get("cleared_missions", [])
+	roguelite = d.get("roguelite", {})
+	training = d.get("training", {})
+	hero_records = d.get("hero_records", {})
+	hero_daily = d.get("hero_daily", {})
+	txns = d.get("txns", [])
+	last_trial_week = int(d.get("lastTrialWeek", last_trial_week))
+	tutorial_done = bool(d.get("tutorial_done", false))
+
+
+func save_game() -> void:
+	var d := {
+		"gold": gold, "gems": gems, "dust": dust, "stats": stats,
+		"unlocked_heroes": unlocked_heroes,
+		"streak": streak, "best_streak": best_streak,
+		"quests": quests, "quest_date": quest_date, "quest_refresh_used": quest_refresh_used,
+		"quest_last_ids": quest_last_ids,
+		"bp_level": bp_level, "bp_xp": bp_xp, "bp_premium": bp_premium,
+		"bp_claimed_free": bp_claimed_free, "bp_claimed_premium": bp_claimed_premium,
+		"achievements": achievements, "rating": rating, "history": history, "level": level,
+		"abandon_count": abandon_count, "abandon_last_at": abandon_last_at,
+		"collection": collection, "favorites": favorites, "cleared_missions": cleared_missions,
+		"cardbacks": cardbacks, "cardback": cardback,
+		"roguelite": roguelite,
+		"training": training, "hero_records": hero_records,
+		"hero_daily": hero_daily, "txns": txns,
+		"lastTrialWeek": last_trial_week,
+		"tutorial_done": tutorial_done,
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(d, "  "))
+	f.close()
+
+
+# ── 货币 ───────────────────────────────────────────────────
+
+# ── 卡背 ───────────────────────────────────────────────────
+
+func has_cardback(id: String) -> bool:
+	return cardbacks.has(id)
+
+
+func unlock_cardback(id: String) -> bool:
+	if cardbacks.has(id):
+		return false
+	cardbacks.append(id)
+	changed.emit()
+	save_game()
+	return true
+
+
+func equip_cardback(id: String) -> bool:
+	if not cardbacks.has(id):
+		return false
+	if cardback == id:
+		return true
+	cardback = id
+	changed.emit()
+	save_game()
+	return true
+
+
+## 金币 / 钻石购买：价格表在 CardBackDefs，免费默认款不可买
+func buy_cardback(id: String, currency: String) -> Dictionary:
+	if cardbacks.has(id):
+		return {"ok": false, "reason": "owned"}
+	var sp := CardBackDefs.spec(id)
+	if str(sp["id"]) != id:
+		return {"ok": false, "reason": "unknown"}
+	var cost := int(sp["gems"]) if currency == "gem" else int(sp["gold"])
+	if cost <= 0:
+		return {"ok": false, "reason": "price"}
+	if not can_afford(currency, cost):
+		return {"ok": false, "reason": "poor", "cost": cost}
+	if currency == "gem":
+		add_gems(-cost)
+	else:
+		add_gold(-cost, false)
+	unlock_cardback(id)
+	_log_txn("cardback_purchase", -cost, currency, id)
+	save_game()
+	return {"ok": true, "cost": cost}
+
+
+func add_gold(n: int, count_stat: bool = true) -> void:
+	if n == 0:
+		return
+	gold = maxi(0, gold + n)
+	if count_stat and n > 0:
+		stats["totalGoldEarned"] = int(stats.get("totalGoldEarned", 0)) + n
+	currency_changed.emit(gold, gems, dust)
+	save_game()
+
+
+func add_gems(n: int) -> void:
+	gems = maxi(0, gems + n)
+	currency_changed.emit(gold, gems, dust)
+	save_game()
+
+
+func add_dust(n: int) -> void:
+	dust = maxi(0, dust + n)
+	currency_changed.emit(gold, gems, dust)
+	save_game()
+
+
+# ── 卡牌分解（源卡库 card_library_screen._dust）────────────
+#
+# 源端规则很朴素：拥有的卡点「分解」就少一张，返 5 钻 + 1 金。
+# 用在收藏页里清重复卡，是这套经济里玩家唯一能主动吐出货的出口。
+
+const DISENCHANT_GEMS := 5
+const DISENCHANT_GOLD := 1
+
+
+func card_count(base_id: String) -> int:
+	return int(collection.get(base_id, 0))
+
+
+func disenchant_card(base_id: String) -> Dictionary:
+	if card_count(base_id) <= 0:
+		return {"ok": false, "reason": "not_owned"}
+	var left := card_count(base_id) - 1
+	if left > 0:
+		collection[base_id] = left
+	else:
+		collection.erase(base_id)
+	gems += DISENCHANT_GEMS
+	gold += DISENCHANT_GOLD
+	currency_changed.emit(gold, gems, dust)
+	_log_txn("card_disenchant", DISENCHANT_GEMS, "gem", base_id)
+	save_game()
+	return {"ok": true, "gems": DISENCHANT_GEMS, "gold": DISENCHANT_GOLD,
+			"left": left}
+
+
+# ── 心愿单（源 Collection.favoriteCards）──────────────────
+
+func is_favorite(base_id: String) -> bool:
+	return favorites.has(base_id)
+
+
+func toggle_favorite(base_id: String) -> bool:
+	if favorites.has(base_id):
+		favorites.erase(base_id)
+	else:
+		favorites.append(base_id)
+	save_game()
+	changed.emit()
+	return favorites.has(base_id)
+
+
+func can_afford(currency: String, amount: int) -> bool:
+	match currency:
+		"gem":
+			return gems >= amount
+		"dust":
+			return dust >= amount
+		_:
+			return gold >= amount
+
+
+# ── 每日任务 ───────────────────────────────────────────────
+
+func _today() -> String:
+	var t := Time.get_date_dict_from_system()
+	return "%04d-%02d-%02d" % [t["year"], t["month"], t["day"]]
+
+
+## 跨天检查：换了日期就重掷任务并清零刷新次数。界面打开时也要主动调一次，
+## 否则「隔天只打开任务页、不打一局」会看到昨天的任务。
+func daily_check() -> bool:
+	if quest_date == _today():
+		return false
+	_roll_quests()
+	quest_refresh_used = 0
+	quest_date = _today()
+	save_game()
+	return true
+
+
+func _daily_check() -> void:
+	daily_check()
+
+
+## 抽 3 条：尽量和上一轮不重样，先整组重抽最多 8 次，实在撞了就逐条替换
+func _roll_quests() -> void:
+	var pool: Array = MetaDefs.QUEST_POOL.duplicate(true)
+	var picks: Array = []
+	var prev := {}
+	for id in quest_last_ids:
+		prev[str(id)] = true
+	for attempt in 8:
+		pool.shuffle()
+		picks = []
+		for i in mini(MetaDefs.DAILY_QUEST_COUNT, pool.size()):
+			picks.append(pool[i])
+		if prev.is_empty():
+			break
+		var same := picks.size() == prev.size()
+		if same:
+			for p in picks:
+				if not prev.has(str(p["id"])):
+					same = false
+					break
+		if not same:
+			break
+	if not prev.is_empty():
+		# 仍然整组相同（池子太小时会发生）：逐条换成没出现过的
+		var used := {}
+		for p in picks:
+			used[str(p["id"])] = true
+		for i in picks.size():
+			if not prev.has(str(picks[i]["id"])):
+				continue
+			for cand in MetaDefs.QUEST_POOL:
+				if not used.has(str(cand["id"])):
+					picks[i] = cand
+					used[str(cand["id"])] = true
+					break
+	quests = []
+	for p in picks:
+		var q: Dictionary = p.duplicate(true)
+		q["progress"] = 0
+		q["completed"] = false
+		q["claimed"] = false
+		quests.append(q)
+	quest_last_ids = []
+	for q in quests:
+		quest_last_ids.append(str(q["id"]))
+
+
+func quest_title(q: Dictionary) -> String:
+	return Locale.t("quest.%s.title" % q["id"], {}, str(q["id"]))
+
+
+func quest_desc(q: Dictionary) -> String:
+	return Locale.t("quest.%s.desc" % q["id"], {}, "")
+
+
+func report(type: String, value: int = 1, extra: Dictionary = {}) -> void:
+	_daily_check()
+	var dirty := false
+	for q in quests:
+		if q["claimed"] or q["completed"]:
+			continue
+		var hit := 0
+		match str(q["type"]):
+			"win":
+				if type == "win":
+					hit = value
+			"school":
+				if type == "card":
+					var owner := str(extra.get("owner", ""))
+					var want := str(q.get("owner", "bingjia"))
+					if owner == want:
+						hit = value
+			"damage":
+				if type == "damage":
+					hit = value
+			"hero_power":
+				if type == "hero_power":
+					hit = value
+			"boss":
+				if type == "boss":
+					hit = value
+			"draw":
+				if type == "draw":
+					hit = value
+			"kill":
+				if type == "kill":
+					hit = value
+			"spell":
+				if type == "spell":
+					hit = value
+			"weapon":
+				if type == "weapon":
+					hit = value
+			"minion":
+				if type == "minion":
+					hit = value
+		if hit > 0:
+			q["progress"] = mini(int(q["progress"]) + hit, int(q["target"]))
+			if int(q["progress"]) >= int(q["target"]):
+				q["completed"] = true
+			dirty = true
+	if dirty:
+		quests_changed.emit()
+		save_game()
+
+
+func claim_quest(index: int) -> Dictionary:
+	if index < 0 or index >= quests.size():
+		return {}
+	var q: Dictionary = quests[index]
+	if not bool(q["completed"]) or bool(q["claimed"]):
+		return {}
+	q["claimed"] = true
+	add_gold(int(q["gold"]))
+	if int(q["dust"]) > 0:
+		add_dust(int(q["dust"]))
+	_log_txn("earn_gold", int(q["gold"]), "gold", str(q["id"]))
+	quests_changed.emit()
+	save_game()
+	return {"gold": int(q["gold"]), "dust": int(q["dust"])}
+
+
+func refresh_quest(index: int) -> bool:
+	if quest_refresh_used >= MetaDefs.QUEST_REFRESH_PER_DAY:
+		return false
+	if index < 0 or index >= quests.size():
+		return false
+	var taken := {}
+	for q in quests:
+		taken[str(q["id"])] = true
+	var pool := []
+	for t in MetaDefs.QUEST_POOL:
+		if not taken.has(str(t["id"])):
+			pool.append(t)
+	if pool.is_empty():
+		return false
+	pool.shuffle()
+	var fresh: Dictionary = pool[0].duplicate(true)
+	fresh["progress"] = 0
+	fresh["completed"] = false
+	fresh["claimed"] = false
+	quests[index] = fresh
+	quest_refresh_used += 1
+	quests_changed.emit()
+	save_game()
+	return true
+
+
+# ── 战令 ───────────────────────────────────────────────────
+
+func bp_xp_to_next() -> int:
+	return MetaDefs.bp_xp_to_next(bp_level)
+
+
+func add_bp_xp(amount: int) -> void:
+	if amount <= 0 or bp_level >= MetaDefs.BP_MAX_LEVEL:
+		return
+	bp_xp += amount
+	while bp_xp >= bp_xp_to_next() and bp_level < MetaDefs.BP_MAX_LEVEL:
+		bp_xp -= bp_xp_to_next()
+		bp_level += 1
+	if bp_level >= MetaDefs.BP_MAX_LEVEL:
+		bp_xp = mini(bp_xp, bp_xp_to_next())
+	battle_pass_changed.emit()
+	save_game()
+
+
+func unlock_premium() -> bool:
+	if bp_premium:
+		return false
+	if gems < MetaDefs.BP_PREMIUM_GEMS:
+		return false
+	add_gems(-MetaDefs.BP_PREMIUM_GEMS)
+	bp_premium = true
+	battle_pass_changed.emit()
+	save_game()
+	return true
+
+
+func bp_claim(level: int, free: bool) -> Dictionary:
+	if bp_level < level:
+		return {}
+	var list := bp_claimed_free if free else bp_claimed_premium
+	if not free and not bp_premium:
+		return {}
+	if list.has(level):
+		return {}
+	var reward := {}
+	for r in MetaDefs.BP_REWARDS:
+		if int(r["level"]) == level and bool(r["free"]) == free:
+			reward = r
+			break
+	if reward.is_empty():
+		return {}
+	list.append(level)
+	_grant(reward)
+	battle_pass_changed.emit()
+	save_game()
+	return reward
+
+
+func _grant(reward: Dictionary) -> void:
+	match str(reward["type"]):
+		"gold":
+			add_gold(int(reward["amount"]))
+		"pack":
+			for i in int(reward["amount"]):
+				open_pack(false)
+		"cardback":
+			# 卡背现在有真实系统：直接解锁对应外观（战令是唯一非购买的获取途径）
+			var bid := str(reward.get("back", ""))
+			if bid != "":
+				unlock_cardback(bid)
+		_:
+			pass
+
+
+# ── 成就 ───────────────────────────────────────────────────
+
+func stat_value(key: String) -> int:
+	if key == "winRate":
+		var total := int(stats.get("totalMatches", 0))
+		if total <= 0:
+			return 0
+		return clampi(int(stats.get("winCount", 0)) * 100 / total, 0, 100)
+	return int(stats.get(key, 0))
+
+
+func check_achievements() -> Array:
+	var unlocked := []
+	for a in MetaDefs.ACHIEVEMENTS:
+		var id := str(a["id"])
+		if achievements.has(id):
+			continue
+		if int(a.get("min_matches", 0)) > 0 and int(stats.get("totalMatches", 0)) < int(a["min_matches"]):
+			continue
+		if stat_value(str(a["stat"])) >= int(a["target"]):
+			achievements.append(id)
+			unlocked.append(a)
+			add_gold(int(a["gold"]))
+			_log_txn("earn_gold", int(a["gold"]), "gold", id)
+			achievement_unlocked.emit(id, int(a["gold"]))
+	if not unlocked.is_empty():
+		save_game()
+	return unlocked
+
+
+func achievement_progress(a: Dictionary) -> float:
+	var v := stat_value(str(a["stat"]))
+	return clampf(float(v) / maxf(1.0, float(a["target"])), 0.0, 1.0)
+
+
+# ── PK 中途退出惩罚 ────────────────────────────────────────
+
+func _abandon_effective_count() -> int:
+	if abandon_count <= 0 or abandon_last_at <= 0:
+		return 0
+	if int(Time.get_unix_time_from_system()) - abandon_last_at > ABANDON_DECAY_SEC:
+		return 0
+	return abandon_count
+
+
+func _abandon_seconds_for(n: int) -> int:
+	return mini(ABANDON_MAX, ABANDON_STEP * n)
+
+
+## 现在退出要等多少秒（退出确认弹窗里如实告知代价）
+func abandon_seconds_if_now() -> int:
+	return _abandon_seconds_for(_abandon_effective_count() + 1)
+
+
+## 记一次中途退出，返回本次产生的冷却时长（秒）
+func record_abandon() -> int:
+	var n := _abandon_effective_count() + 1
+	abandon_count = n
+	abandon_last_at = int(Time.get_unix_time_from_system())
+	save_game()
+	return _abandon_seconds_for(n)
+
+
+func abandon_cooldown_left() -> int:
+	var n := _abandon_effective_count()
+	if n <= 0:
+		return 0
+	return maxi(0, abandon_last_at + _abandon_seconds_for(n)
+			- int(Time.get_unix_time_from_system()))
+
+
+func clear_abandon() -> void:
+	if abandon_count == 0 and abandon_last_at == 0:
+		return
+	abandon_count = 0
+	abandon_last_at = 0
+	save_game()
+
+
+# ── 对局结算 ───────────────────────────────────────────────
+
+## 返回本局新解锁的成就列表（源 _showAchievementUnlocks 用它在战斗里弹提示）
+## 记录玩家这一回合的**决策质量**（不看输赢）。
+##
+## 增量写 stats（源端用 mergeStats 增量合并）：故意输球也不会让这些数字变好
+## —— 费用没花完就是没花完，所以没法靠自残把 AI 调弱再刷奖励。
+func record_skill_turn(obs: Dictionary) -> void:
+	var p := PlayerSkillProfile.from_stats(stats)
+	p.record_turn(obs)
+	var d := p.to_stats()
+	for k in d:
+		stats[k] = int(d[k])
+
+
+func record_match(result: Dictionary) -> Array:
+	var won := bool(result.get("won", false))
+	var hero_id := str(result.get("hero_id", ""))
+	var damage := int(result.get("damage", 0))
+	var boss := bool(result.get("boss", false))
+	# 本局时长（秒）：成就页「最近对战」要显示，源实现同样按开局计时
+	var duration := int(result.get("duration", 0))
+
+	stats["totalMatches"] = int(stats.get("totalMatches", 0)) + 1
+	# 能力画像的对局计数与总对局数同步：AiMatcher 用它判断教学期/上限档
+	stats["skill.match_count"] = int(stats.get("skill.match_count", 0)) + 1
+	stats["totalDamage"] = int(stats.get("totalDamage", 0)) + damage
+	if won:
+		stats["winCount"] = int(stats.get("winCount", 0)) + 1
+		stats["heroAnyWins"] = int(stats.get("heroAnyWins", 0)) + 1
+		stats["heroWins_%s" % hero_id] = int(stats.get("heroWins_%s" % hero_id, 0)) + 1
+		streak += 1
+		best_streak = maxi(best_streak, streak)
+		stats["maxWinStreak"] = best_streak
+		# 胜利奖励：50~100 金币（与 Flutter 版人机对局一致）
+		var reward_gold := 50 + _rng.next_int(51)
+		add_gold(reward_gold)
+		_log_txn("earn_gold_match", reward_gold, "gold", hero_id)
+		# 随机一张普通随从卡
+		var reward_card := _random_pack_card("common")
+		if reward_card != "":
+			_add_to_collection(reward_card)
+	else:
+		streak = 0
+
+	var change := MetaDefs.rating_change(rating, rating, won, int(stats.get("totalMatches", 0)))
+	rating = maxi(0, rating + change)
+
+	history.push_front({
+		"won": won, "hero": hero_id, "damage": damage,
+		"rating": rating, "change": change, "boss": boss, "duration": duration,
+		"at": Time.get_datetime_string_from_system(),
+	})
+	if history.size() > 30:
+		history.resize(30)
+
+	_bump_hero_record(hero_id, won, damage)
+
+	report("win" if won else "loss", 1)
+	if boss and won:
+		report("boss", 1)
+		add_bp_xp(MetaDefs.BP_XP_BOSS)
+	elif won:
+		add_bp_xp(MetaDefs.BP_XP_WIN)
+
+	_refresh_collected_stat()
+	stats["chaptersCleared"] = _chapters_cleared()
+	var unlocked := check_achievements()
+	changed.emit()
+	save_game()
+	return unlocked
+
+
+func _chapters_cleared() -> int:
+	var per := {}
+	for mid in cleared_missions:
+		var ch := MetaDefs.chapter_of_mission(str(mid))
+		if ch != "":
+			per[ch] = int(per.get(ch, 0)) + 1
+	var done := 0
+	for c in MetaDefs.CHAPTERS:
+		var cid := str(c["id"])
+		if int(per.get(cid, 0)) >= c["missions"].size():
+			done += 1
+	return done
+
+
+func current_rank() -> Dictionary:
+	return MetaDefs.rank_of(rating)
+
+
+func rank_next_delta() -> int:
+	return MetaDefs.rating_to_next(rating)
+
+
+# ── 商店 ───────────────────────────────────────────────────
+
+func _add_to_collection(base_id: String) -> void:
+	collection[base_id] = int(collection.get(base_id, 0)) + 1
+
+
+## 对外发卡（结算 / 广告双倍 / 战令奖励共用）：加一张并刷新统计
+func grant_card(base_id: String) -> void:
+	if base_id == "" or not Database.has_card(base_id):
+		return
+	_add_to_collection(base_id)
+	_refresh_collected_stat()
+	check_achievements()
+	save_game()
+
+
+func _refresh_collected_stat() -> void:
+	stats["cardsCollected"] = collection.size()
+
+
+func hero_unlocked(hero_id: String) -> bool:
+	return unlocked_heroes.has(hero_id)
+
+
+## 英雄直购：金币或钻石明码买断，不存在抽卡
+func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
+	if hero_unlocked(hero_id):
+		return {"ok": false, "reason": "owned"}
+	if Database.hero(hero_id) == null:
+		return {"ok": false, "reason": "hero"}
+	var price := ShopDefs.hero_price(hero_id)
+	var cost := price if currency == "gold" else ShopDefs.hero_gem_price(hero_id)
+	if not can_afford(currency, cost):
+		return {"ok": false, "reason": "poor", "cost": cost}
+	if currency == "gem":
+		add_gems(-cost)
+	else:
+		add_gold(-cost, false)
+	unlocked_heroes.append(hero_id)
+	_log_txn("hero_purchase", -cost, currency, hero_id)
+	check_achievements()
+	changed.emit()
+	save_game()
+	return {"ok": true, "cost": cost}
+
+
+## 宝石到账（IAP / Xsolla 回调后或本地补发）
+func grant_gems(n: int, channel: String = "") -> void:
+	if n <= 0:
+		return
+	add_gems(n)
+	_log_txn("gem_purchase", n, "gem", channel)
+	changed.emit()
+	save_game()
+
+
+func buy_card(base_id: String, currency: String) -> Dictionary:
+	var card := Database.make_card(base_id)
+	if card == null:
+		return {"ok": false, "reason": "card"}
+	var price := MetaDefs.card_price(card)
+	var cost := price if currency == "gold" else MetaDefs.gem_price(price)
+	if not can_afford(currency, cost):
+		return {"ok": false, "reason": "poor", "cost": cost}
+	if currency == "gem":
+		add_gems(-cost)
+	else:
+		add_gold(-cost, false)
+	_add_to_collection(base_id)
+	_refresh_collected_stat()
+	_log_txn("card_purchase", -cost, currency, base_id)
+	check_achievements()
+	changed.emit()
+	save_game()
+	return {"ok": true, "cost": cost, "card": card}
+
+
+func _random_pack_card(force_rarity: String = "") -> String:
+	var pool := Database.all_cards()
+	var by_rarity := {}
+	for c in pool:
+		var key := MetaDefs._rarity_key(c.rarity)
+		if not by_rarity.has(key):
+			by_rarity[key] = []
+		by_rarity[key].append(c.base_id)
+	var rarity := force_rarity
+	if rarity == "":
+		var total := 0
+		for k in MetaDefs.PACK_RARITY_WEIGHTS:
+			total += int(MetaDefs.PACK_RARITY_WEIGHTS[k])
+		var roll := _rng.next_int(total)
+		for k in MetaDefs.PACK_RARITY_WEIGHTS:
+			roll -= int(MetaDefs.PACK_RARITY_WEIGHTS[k])
+			if roll < 0:
+				rarity = k
+				break
+	var list: Array = by_rarity.get(rarity, [])
+	if list.is_empty():
+		list = by_rarity.get("common", [])
+	if list.is_empty():
+		return ""
+	return str(list[_rng.next_int(list.size())])
+
+
+func open_pack(count_stat: bool = true) -> Array:
+	var out := []
+	for i in MetaDefs.PACK_SIZE:
+		var id := _random_pack_card()
+		if id == "":
+			continue
+		out.append(id)
+		_add_to_collection(id)
+	_refresh_collected_stat()
+	check_achievements()
+	if count_stat:
+		changed.emit()
+		save_game()
+	return out
+
+
+const PACK_PRICE := 500
+
+
+func buy_pack() -> Array:
+	if gold < PACK_PRICE:
+		return []
+	add_gold(-PACK_PRICE, false)
+	_log_txn("card_purchase", -PACK_PRICE, "gold", "pack")
+	return open_pack()
+
+
+func exchange_gold(gems_cost: int, gold_gain: int) -> bool:
+	if gems < gems_cost:
+		return false
+	add_gems(-gems_cost)
+	add_gold(gold_gain)
+	_log_txn("exchange", gold_gain, "gold", str(gems_cost))
+	return true
+
+
+# ── 冒险 ───────────────────────────────────────────────────
+
+func mission_unlocked(mission_id: String) -> bool:
+	var m := MetaDefs.mission(mission_id)
+	if m.is_empty():
+		return false
+	var pre := str(m[3])
+	if pre == "":
+		return true
+	return cleared_missions.has(pre)
+
+
+func clear_mission(mission_id: String) -> Dictionary:
+	var m := MetaDefs.mission(mission_id)
+	if m.is_empty():
+		return {}
+	if not cleared_missions.has(mission_id):
+		cleared_missions.append(mission_id)
+	add_gold(int(m[4]))
+	_log_txn("earn_gold", int(m[4]), "gold", mission_id)
+	for cid in m[5]:
+		_add_to_collection(str(cid))
+	_refresh_collected_stat()
+	stats["chaptersCleared"] = _chapters_cleared()
+	check_achievements()
+	changed.emit()
+	save_game()
+	return {"gold": int(m[4]), "cards": m[5], "boss": bool(m[6])}
+
+
+# ── 征途（roguelite）存档 ─────────────────────────────────
+
+## 读取进行中的征途；没有就返回 null（对应 Flutter SaveManager.loadRogueliteRun）
+func saved_run() -> RogueliteRun:
+	if roguelite.is_empty():
+		return null
+	var run := RogueliteRun.from_dict(roguelite)
+	if run.all_nodes.is_empty():
+		return null
+	return run
+
+
+func save_run(run: RogueliteRun) -> void:
+	if run == null:
+		roguelite = {}
+	else:
+		roguelite = run.to_dict()
+	save_game()
+
+
+func clear_run() -> void:
+	roguelite = {}
+	save_game()
+
+
+## 首领关通过：推进章节通关数、累计征途金币
+func record_run_victory(chapter_id: String, run_gold: int) -> void:
+	var idx := -1
+	for i in MetaDefs.CHAPTERS.size():
+		if str(MetaDefs.CHAPTERS[i]["id"]) == chapter_id:
+			idx = i
+			break
+	if idx >= 0 and idx + 1 > int(stats.get("chaptersCleared", 0)):
+		stats["chaptersCleared"] = idx + 1
+	stats["totalGoldEarned"] = int(stats.get("totalGoldEarned", 0)) + run_gold
+	check_achievements()
+	changed.emit()
+	save_game()
+
+
+# ── 训练模式 ───────────────────────────────────────────────
+
+func training_progress(training_id: String) -> Dictionary:
+	if training.has(training_id):
+		return training[training_id]
+	return {"status": "", "best": 0, "attempts": 0, "medal": "", "at": ""}
+
+
+## 关卡状态：已完成 / 可玩（前置已过）/ 锁定
+func training_status(training_id: String) -> String:
+	var m := TrainingData.mission(training_id)
+	if m.is_empty():
+		return TrainingData.STATUS_LOCKED
+	if str(training_progress(training_id).get("status", "")) == TrainingData.STATUS_COMPLETED:
+		return TrainingData.STATUS_COMPLETED
+	var pre := str(m["prereq"])
+	if pre == "":
+		return TrainingData.STATUS_UNLOCKED
+	if str(training_progress(pre).get("status", "")) == TrainingData.STATUS_COMPLETED:
+		return TrainingData.STATUS_UNLOCKED
+	return TrainingData.STATUS_LOCKED
+
+
+func training_unlocked(training_id: String) -> bool:
+	return training_status(training_id) != TrainingData.STATUS_LOCKED
+
+
+## 训练关打完（含失败）：记录尝试次数与最好成绩，通关给勋章
+func record_training(training_id: String, won: bool, score: int) -> Dictionary:
+	var m := TrainingData.mission(training_id)
+	if m.is_empty():
+		return {}
+	var cur := training_progress(training_id)
+	var best := maxi(int(cur.get("best", 0)), score)
+	var medal := str(cur.get("medal", ""))
+	var status := str(cur.get("status", TrainingData.STATUS_UNLOCKED))
+	if won:
+		status = TrainingData.STATUS_COMPLETED
+		medal = str(m["medal"])
+	var entry := {
+		"status": status,
+		"best": best,
+		"attempts": int(cur.get("attempts", 0)) + 1,
+		"medal": medal,
+		"at": Time.get_datetime_string_from_system(),
+	}
+	training[training_id] = entry
+	if won:
+		_log_txn("earn_gold", 0, "gold", training_id)
+	changed.emit()
+	save_game()
+	return entry
+
+
+# ── 本地账本（交易记录页）──────────────────────────────────
+
+## 对外记一笔流水（签到、外部奖励等界面侧来源）
+func log_txn(kind: String, amount: int, currency: String, item: String = "") -> void:
+	_log_txn(kind, amount, currency, item)
+
+
+func _log_txn(kind: String, amount: int, currency: String, item: String = "") -> void:
+	txns.push_front({
+		"kind": kind, "amount": amount, "currency": currency,
+		"item": item, "at": Time.get_datetime_string_from_system(),
+	})
+	if txns.size() > 200:
+		txns.resize(200)
+
+
+## 交易记录：days = 0 表示全部历史
+func transactions(days: int = 0) -> Array:
+	if days <= 0:
+		return txns.duplicate()
+	var cutoff := Time.get_unix_time_from_system() - float(days) * 86400.0
+	var out := []
+	for t in txns:
+		var at := str(t.get("at", ""))
+		if at == "":
+			continue
+		var stamp := Time.get_unix_time_from_datetime_string(at)
+		if float(stamp) >= cutoff:
+			out.append(t)
+	return out
+
+
+# ── 英雄战绩（英雄统计页）──────────────────────────────────
+
+func _bump_hero_record(hero_id: String, won: bool, damage: int) -> void:
+	if hero_id == "":
+		return
+	var today := _today()
+	if not hero_daily.has(today):
+		hero_daily[today] = {}
+	# 只留最近 120 天的分桶，避免存档无限膨胀
+	if hero_daily.size() > 120:
+		var dates: Array = hero_daily.keys()
+		dates.sort()
+		for i in dates.size() - 120:
+			hero_daily.erase(dates[i])
+	_merge_hero_bucket(hero_records, hero_id, won, damage)
+	_merge_hero_bucket(hero_daily[today], hero_id, won, damage)
+
+
+func _merge_hero_bucket(bucket: Dictionary, hero_id: String, won: bool, damage: int) -> void:
+	var rec: Array = bucket.get(hero_id, [0, 0, 0])
+	rec[0] = int(rec[0]) + 1
+	if won:
+		rec[1] = int(rec[1]) + 1
+	rec[2] = int(rec[2]) + damage
+	bucket[hero_id] = rec
+
+
+## 按范围取英雄战绩：all / day / week / month → {hero_id: [对局, 胜, 伤害]}
+func hero_scope_records(scope: String) -> Dictionary:
+	if scope == "all":
+		var out := {}
+		for hid in hero_records:
+			var raw: Array = hero_records[hid]
+			out[hid] = [int(raw[0]), int(raw[1]), int(raw[2])]
+		return out
+	var days := 1
+	if scope == "week":
+		days = 7
+	elif scope == "month":
+		days = 30
+	var out := {}
+	var now := Time.get_unix_time_from_system()
+	var bias := float(Time.get_time_zone_from_system().get("bias", 0)) * 60.0
+	for i in days:
+		var stamp := now - float(i) * 86400.0
+		var key := Time.get_date_string_from_unix_time(int(stamp + bias))
+		var bucket: Dictionary = hero_daily.get(key, {})
+		for hid in bucket:
+			var raw: Array = bucket[hid]
+			var rec: Array = out.get(hid, [0, 0, 0])
+			rec[0] = int(rec[0]) + int(raw[0])
+			rec[1] = int(rec[1]) + int(raw[1])
+			rec[2] = int(rec[2]) + int(raw[2])
+			out[hid] = rec
+	return out
+
+
+## 同学派汇总：class_id -> {matches, wins, damage}
+func class_scope_records(scope: String) -> Dictionary:
+	var per_hero := hero_scope_records(scope)
+	var out := {}
+	for hid in per_hero:
+		var hero := Database.hero(str(hid))
+		var cls := hero.class_id if hero != null else "neutral"
+		if not out.has(cls):
+			out[cls] = {"matches": 0, "wins": 0, "damage": 0}
+		var rec: Array = per_hero[hid]
+		out[cls]["matches"] = int(out[cls]["matches"]) + int(rec[0])
+		out[cls]["wins"] = int(out[cls]["wins"]) + int(rec[1])
+		out[cls]["damage"] = int(out[cls]["damage"]) + int(rec[2])
+	return out
+
+
+# ── 首页展示用 ─────────────────────────────────────────────
+
+func win_rate() -> int:
+	var total := int(stats.get("totalMatches", 0))
+	if total <= 0:
+		return 0
+	return clampi(int(stats.get("winCount", 0)) * 100 / total, 0, 100)

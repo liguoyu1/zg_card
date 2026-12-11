@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://c5shotmulligan"]
+
+[ext_resource type="Script" path="res://tests/shot_mulligan.gd" id="1_shot"]
+
+[node name="ShotMulligan" type="Node"]
+script = ExtResource("1_shot")

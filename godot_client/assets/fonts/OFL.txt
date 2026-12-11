@@ -1,0 +1,4 @@
+本目录字体为思源黑体 / 思源宋体（Noto Sans SC / Noto Serif SC）子集，
+版权归 Google / Adobe 所有，遵循 SIL Open Font License 1.1：
+https://openfontlicense.org/open-font-license-official-text/
+允许随应用再分发，不得单独售卖字体本身。

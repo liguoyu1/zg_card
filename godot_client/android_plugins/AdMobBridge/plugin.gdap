@@ -1,0 +1,4 @@
+[plugin]
+name="AdMobBridge"
+binary_type="local"
+binary="bin/AdMobBridge.jar"

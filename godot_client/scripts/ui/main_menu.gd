@@ -1,0 +1,1161 @@
+## 主菜单：主将 + 主行动 + 系统入口。
+##
+## 布局按「一屏装完」排：
+##   顶栏 46 / 公告 32（可选）/ 主体（吃满剩余）/ 底注 16
+## 主体左栏是主将，右栏是行动区。立绘宽高由左栏可用高度反算，锁死 2:3，
+## 所以窗口变高只会整体变大，不会把人物裁成竖条；入口网格固定 5 行，
+## 剩下的高度交给弹性空白 —— 任何尺寸下页面都不会把底部顶出视口。
+extends ScreenBase
+
+const SIDE_W := 396
+const GRID_ROW := 42
+
+var _hero_panel: PanelContainer = null
+var _art_frame: PanelContainer = null
+var _art_tex: TextureRect = null
+var _stats_node: Control = null
+var _news_more: LinkButton = null
+var _hero: HeroData = null
+var _news_label: Label = null
+var _announce_bar: PanelContainer = null
+var _news_items: Array = []
+var _gold_label: Label = null
+var _gems_label: Label = null
+var _dust_label: Label = null
+
+
+## 真机自检开关：iOS 启动后自动截 5 屏到 Documents/shots/。
+## 默认关闭 —— 巡览会自己切屏，手动测 iOS 时会把正在看的页面带走。
+const SHOT_ON_BOOT := false
+
+
+func portrait_base() -> bool:
+	return true
+
+
+## 源端 home_screen.dart:274 有 AdBannerSlot。
+func _init() -> void:
+	wants_banner = true
+
+
+## 首启欢迎卡：源端在 home_screen 的 _init 里读 SharedPreferences 的 tutorial_done，
+## 未完成就叠一层 TutorialOverlay。这里用 Meta.tutorial_done 等价实现。
+func _ready() -> void:
+	super._ready()
+	Analytics.track("home_ready", {
+		"boot_ms": Analytics.boot_ms(),
+		"is_guest": not Api.has_account(),
+	})
+	TutorialOverlay.maybe_show(self)
+	# Xsolla Login widget 授权完会带着 ?token= 跳回站根（Godot 没有 /auth/xsolla 这种子路由），
+	# 所以首页也要认这个参数，兑换成功后清掉地址栏再刷新一次
+	if AppConfig.is_web:
+		var cb_token := Api.web_query_param("token")
+		if cb_token != "":
+			_handle_xsolla_return(cb_token)
+			return
+	# 源端 AuthProvider.loadSession：本地无会话时尝试 Xsolla 静默登录（仅 Web 有效）
+	if AppConfig.is_web and not Api.has_account():
+		_silent_xsolla()
+	# 真机自检：Debug 包启动后把首屏存进 Documents/shots/，方便用 devicectl 拉回来核对
+	if OS.has_feature("ios") and SHOT_ON_BOOT:
+		# 真机自检：每次启动都跑一遍 5 屏巡览，把画面与控件尺寸写进 Documents/shots/，
+		# 方便 pc 端用 devicectl 拉回来逐屏核对。发布前把 SHOT_ON_BOOT 改成 false。
+		await get_tree().process_frame
+		await get_tree().process_frame
+		Layout.dump_ui()
+		Layout.capture_tour(["menu", "menu!more", "collection", "shop", "account", "settings"])
+
+
+## Xsolla 回调：拿 ?token= 换本站会话，成功就重进首页让货币与昵称刷新
+func _handle_xsolla_return(tok: String) -> void:
+	Api.web_redirect(Api.web_page_url())
+	var res: Dictionary = await Api.xsolla_login(tok)
+	if not bool(res.get("ok", false)):
+		toast(Locale.t("auth.xsolla_login_failed", {}, "Xsolla sign-in failed"))
+		return
+	Router.go("menu")
+
+
+## 静默登录成功后刷新一次首页货币/名字（失败静默，不打扰玩家）
+func _silent_xsolla() -> void:
+	var ok: bool = await Api.try_silent_xsolla()
+	if ok:
+		Router.go("menu")
+
+
+func _build() -> void:
+	var vp := get_viewport_rect().size
+	var narrow := vp.x < 1120
+	_hero = Database.hero(SaveData.last_hero())
+	if _hero == null:
+		var all := Database.all_heroes()
+		_hero = all[0] if not all.is_empty() else null
+
+	content.add_theme_constant_override("separation", 12)
+	content.add_child(_header(narrow))
+	if narrow:
+		content.add_child(_narrow_body())
+	else:
+		content.add_child(_wide_body())
+	content.add_child(_announcement_bar())
+	_load_news()
+	# 换周后第一次进主页弹一次「本周试用卡牌」（源端 _checkWeeklyTrial）。
+	# 延后一帧：等本帧布局完成再叠弹窗，否则居中面板会按 0 尺寸居中
+	_check_weekly_trial.call_deferred()
+
+
+func _wide_body() -> Control:
+	# 宽屏两栏比设计高 720 还高 58px（立绘 616 + 顶栏 + 边距），
+	# 直接塞进 VBox 会被裁掉底部统计卡；这里给一层纵向滚动兜住矮屏与横屏手机。
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var body := UI.hbox(16)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_stage_panel())
+	body.add_child(_action_panel())
+	scroll.add_child(body)
+	return scroll
+
+
+func _narrow_body() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var col := UI.vbox(12)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(col)
+	col.add_child(_stage_panel(true))
+	col.add_child(_action_panel(true))
+	return scroll
+
+
+# ── 顶栏 ───────────────────────────────────────────────────
+
+func _header(narrow: bool) -> Control:
+	if narrow:
+		return _header_narrow()
+
+	var head := UI.hbox(14)
+	head.custom_minimum_size = Vector2(0, 46)
+
+	var brand := UI.vbox(0)
+	brand.add_theme_constant_override("separation", 1)
+	# 源端首页顶部是「战国卡牌」大字 + 英文副标题两行，之前只放了副标题当主标题
+	var t := UI.title(Locale.t("home.title", {}, "Warring States Card"), 26, UI.GOLD)
+	t.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
+	t.add_theme_constant_override("shadow_offset_x", 2)
+	t.add_theme_constant_override("shadow_offset_y", 2)
+	brand.add_child(t)
+	# 版本号与「Godot」只在 设置 → 关于 里出现，首页不再重复展示
+	brand.add_child(_status_line())
+	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(brand)
+
+	head.add_child(_currency_bar())
+
+	var lang_btn := UI.ghost_button(str(Locale.LANGUAGE_LABELS.get(Locale.code, Locale.code)),
+			UI.FS_SMALL)
+	lang_btn.custom_minimum_size = Vector2(0, 40)
+	_compact(lang_btn, 40, 14)
+	UI.set_tip(lang_btn, Locale.t("home.language_hint", {}, "Switch language in Settings"))
+	lang_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lang_btn.pressed.connect(func() -> void: Router.go("settings"))
+	head.add_child(lang_btn)
+
+	head.add_child(_account_btn())
+	head.add_child(_settings_btn())
+	head.add_child(_more_btn())
+	return head
+
+
+func _header_narrow() -> Control:
+	var head := UI.vbox(8)
+	var r1 := UI.hbox(10)
+	var brand := UI.vbox(0)
+	brand.add_theme_constant_override("separation", 1)
+	brand.add_child(UI.title(Locale.t("home.title", {}, "Warring States Card"), 22, UI.GOLD))
+	brand.add_child(_status_line())
+	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r1.add_child(brand)
+	r1.add_child(_settings_btn())
+	head.add_child(r1)
+
+	var r2 := UI.hbox(8)
+	r2.add_child(_currency_bar())
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r2.add_child(spacer)
+	var lang_btn := UI.ghost_button(str(Locale.LANGUAGE_LABELS.get(Locale.code, Locale.code)).substr(0, 2),
+			UI.FS_SMALL)
+	lang_btn.custom_minimum_size = Vector2(38, 32)
+	_compact(lang_btn, 32, 8)
+	UI.set_tip(lang_btn, str(Locale.LANGUAGE_LABELS.get(Locale.code, Locale.code)))
+	lang_btn.pressed.connect(func() -> void: Router.go("settings"))
+	r2.add_child(lang_btn)
+	var acc := _account_btn()
+	acc.custom_minimum_size = Vector2(110, 32)
+	r2.add_child(acc)
+	r2.add_child(_more_btn())
+	head.add_child(r2)
+	return head
+
+
+## 把按钮压到目标高度：Button 主题的 content_margin 上下各 18，不换样式就降不下来
+func _compact(b: Button, height: int, pad_x: int = 12) -> Button:
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var sb: StyleBoxFlat = UI.stylebox(
+				Color(0, 0, 0, 0) if state == "normal" else Color(UI.GOLD, 0.10 if state == "hover" else 0.18),
+				8, Color("#2c3648"), 1, 0)
+		sb.content_margin_left = pad_x
+		sb.content_margin_right = pad_x
+		sb.content_margin_top = 0
+		sb.content_margin_bottom = 0
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.custom_minimum_size = Vector2(b.custom_minimum_size.x, height)
+	return b
+
+
+func _account_btn() -> Button:
+	var account_text := Api.player_name if Api.has_account() and Api.player_name != "" \
+			else Locale.t("auth.login", {}, "Login")
+	var b := UI.button(account_text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(150, 40)
+	b.clip_text = true
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_compact(b, 40, 12)
+	b.pressed.connect(func() -> void: Router.go("account", {"mode": "login"}))
+	return b
+
+
+## 设置只留齿轮：文字按钮和玩家名挤在一起，看起来像两个输入框
+func _settings_btn() -> Button:
+	# 齿轮也从字符换成线条图标：字符 ⚙ 走符号回退字体，渲染粗细与线条图标不一致
+	var b := UI.icon_button("settings", 20, Locale.t("general.settings", {}, "Settings"))
+	b.pressed.connect(func() -> void: Router.go("settings"))
+	return b
+
+
+## 版本号 + 联机状态合成一行，替代顶栏里那个孤零零的圆圈
+func _status_line() -> Control:
+	var row := UI.hbox(6)
+	var dot := UI.label("●" if Api.online else "○", UI.FS_TINY,
+			UI.OK_GREEN if Api.online else UI.TEXT_DIM)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UI.set_tip(dot, ("online · %d ms" % Api.ping_ms) if Api.online else "offline")
+	row.add_child(dot)
+	row.add_child(UI.label("v%s  ·  Godot" % AppConfig.GAME_VERSION, UI.FS_TINY, UI.TEXT_DIM))
+	return row
+
+
+## 底部系统公告条（对齐源端 AnnouncementBar：独立一条，有则显示、无则整条隐藏）
+func _announcement_bar() -> Control:
+	var bar := UI.panel(Color("#111822"), 0, UI.LINE)
+	bar.name = "AnnouncementBar"
+	bar.custom_minimum_size = Vector2(0, 32)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.visible = false
+	_announce_bar = bar
+
+	var row := UI.hbox(8)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_child(row)
+	var mark := UI.label("公告", UI.FS_TINY, UI.GOLD_DIM)
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(mark)
+
+	_news_label = UI.label("", UI.FS_TINY, UI.TEXT)
+	_news_label.clip_text = true
+	_news_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_news_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_news_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_news_label)
+
+	_news_more = LinkButton.new()
+	_news_more.text = "▸"
+	_news_more.focus_mode = Control.FOCUS_NONE
+	_news_more.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_news_more.add_theme_font_size_override("font_size", UI.FS_TINY)
+	_news_more.add_theme_color_override("font_color", UI.GOLD_DIM)
+	_news_more.add_theme_color_override("font_hover_color", UI.GOLD)
+	_news_more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_news_more.pressed.connect(_show_news)
+	row.add_child(_news_more)
+	return bar
+
+
+func _currency_bar() -> Control:
+	var row := UI.hbox(8)
+	_gold_label = UI.label("")
+	_gems_label = UI.label("")
+	_dust_label = UI.label("")
+	for pair in [[_gold_label, UI.GOLD], [_gems_label, UI.JADE], [_dust_label, UI.TEXT_DIM]]:
+		var chip := UI.card(8)
+		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var l: Label = pair[0]
+		l.add_theme_font_size_override("font_size", UI.FS_SMALL)
+		l.add_theme_color_override("font_color", pair[1])
+		l.custom_minimum_size = Vector2(70, 0)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		chip.add_child(l)
+		row.add_child(chip)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_paint_currency(Meta.gold, Meta.gems, Meta.dust)
+	Meta.currency_changed.connect(_paint_currency)
+	return row
+
+
+func _paint_currency(g: int, m: int, d: int) -> void:
+	if _gold_label == null:
+		return
+	_gold_label.text = "◆ %d" % g
+	_gems_label.text = "❖ %d" % m
+	_dust_label.text = "✦ %d" % d
+
+
+# ── 主将 ───────────────────────────────────────────────────
+
+func _stage_panel(narrow: bool = false) -> Control:
+	_hero_panel = UI.panel(UI.PANEL)
+	_hero_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hero_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if narrow else Control.SIZE_EXPAND_FILL
+
+	var col := UI.vbox(10)
+	_hero_panel.add_child(col)
+
+	if narrow:
+		# 单列：先立绘（按宽度算高），再信息
+		col.add_child(_art_frame_new(true))
+		col.add_child(_hero_info(true))
+	else:
+		var row := UI.hbox(20)
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row.add_child(_art_frame_new(false))
+		row.add_child(_hero_info(false))
+		col.add_child(row)
+
+	col.add_child(UI.hsep(1, Color("#242b38")))
+	_stats_node = _stats_row()
+	col.add_child(_stats_node)
+
+	if not narrow:
+		get_viewport().size_changed.connect(_fit_art)
+		_fit_art.call_deferred()
+	return _hero_panel
+
+
+func _art_frame_new(narrow: bool) -> Control:
+	_art_frame = PanelContainer.new()
+	_art_frame.clip_contents = true
+	_art_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_art_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if narrow else Control.SIZE_SHRINK_BEGIN
+	var tint := UI.class_color(_hero.class_id) if _hero != null else UI.GOLD_DIM
+	_art_frame.add_theme_stylebox_override("panel",
+			UI.stylebox(Color(tint, 0.12), 10, Color(tint.lightened(0.28), 0.85), 2, 0))
+
+	_art_tex = TextureRect.new()
+	if _hero != null:
+		var tex := Database.hero_texture(_hero.id)
+		if tex != null:
+			_art_tex.texture = tex
+	_art_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	# 窄屏用 contain：帧被压扁时整张立绘等比缩小，不会只剩上半身；
+	# 宽屏的帧本身按 2:3 反算，cover 才不会留边。
+	_art_tex.stretch_mode = (TextureRect.STRETCH_KEEP_ASPECT_CENTERED if narrow
+			else TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+	_art_tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art_tex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_frame.add_child(_art_tex)
+
+	if narrow:
+		# 窄屏：限宽不限高，锁 2:3 后水平居中
+		_art_frame.custom_minimum_size = Vector2(320, 480)
+		get_viewport().size_changed.connect(_fit_art_narrow)
+		_fit_art_narrow.call_deferred()
+	return _art_frame
+
+
+## 宽屏：立绘按「视口预算」反算，锁 2:3。
+##
+## 不能拿面板实测高度来算——立绘一旦撑高面板，下一帧算出来的高度又更大，
+## 会把整页顶出视口（用户看到的底部被裁就是这个正反馈）。
+func _fit_art() -> void:
+	if _art_frame == null:
+		return
+	var vp := get_viewport_rect().size
+	# 上下边距 44 + 顶栏实测 68 + 一处 12 间距
+	var budget := vp.y - 44.0 - 81.0 - 12.0
+	# 面板内边距 36 + 分隔与间距 26 + 底部 4 个战绩格 86
+	var h := clampf(budget - 148.0, 200.0, 560.0)
+	var w := h * 2.0 / 3.0
+	var left_w: float = vp.x - 60.0 - 16.0 - float(SIDE_W) - 32.0
+	var max_w: float = maxf(160.0, left_w * 0.46)
+	if w > max_w:
+		w = max_w
+		h = w * 1.5
+	if absf(_art_frame.custom_minimum_size.x - w) > 1.0 \
+			or absf(_art_frame.custom_minimum_size.y - h) > 1.0:
+		_art_frame.custom_minimum_size = Vector2(roundf(w), roundf(h))
+
+
+## 窄屏：宽度上限 340，高度由 2:3 反算；不封顶高度，否则图会被横向裁掉脸
+func _fit_art_narrow() -> void:
+	if _art_frame == null:
+		return
+	var vp := get_viewport_rect().size
+	var w := clampf(vp.x - 60.0 - 36.0, 200.0, 340.0)
+	var h := w * 1.5
+	# 竖屏矮窗口：立绘最多占半屏，否则信息区整块被顶到屏幕外
+	var max_h := maxf(240.0, vp.y * 0.5)
+	if h > max_h:
+		h = max_h
+		w = h / 1.5
+	if absf(_art_frame.custom_minimum_size.x - w) > 1.0 \
+			or absf(_art_frame.custom_minimum_size.y - h) > 1.0:
+		_art_frame.custom_minimum_size = Vector2(roundf(w), roundf(h))
+
+
+func _hero_info(narrow_info: bool = false) -> Control:
+	var info := UI.vbox(5)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if _hero == null:
+		info.add_child(UI.label("no hero data", UI.FS_BODY, UI.TEXT_DIM))
+		return info
+
+	var name_row := UI.hbox(10)
+	var hero_name := UI.title(Locale.hero_name(_hero), 24, UI.TEXT)
+	hero_name.add_theme_constant_override("line_spacing", -6)
+	name_row.add_child(hero_name)
+	name_row.add_child(_stretch())
+	var hp := UI.label("⛨ %d" % _hero.health, UI.FS_SMALL, UI.BLOOD)
+	UI.set_tip(hp, Locale.t("hero_stats.health", {}, "Health"))
+	hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_row.add_child(hp)
+	info.add_child(name_row)
+
+	info.add_child(UI.label("%s   ·   %s" % [Locale.class_name_of(_hero.class_id),
+			Locale.hero_kingdom(_hero)], UI.FS_SMALL, UI.TEXT_DIM))
+
+	# 英雄技能：浅一层的内嵌卡
+	var skill := UI.card(9)
+	var sv := UI.vbox(2)
+	skill.add_child(sv)
+	sv.add_child(UI.label(Locale.t("hero_select.hero_power", {}, "Hero Power"),
+			UI.FS_TINY, UI.GOLD))
+	sv.add_child(UI.title(Locale.hero_power_name(_hero), UI.FS_H3, UI.GOLD))
+	var desc := UI.label(Locale.hero_power_desc(_hero), UI.FS_SMALL, UI.TEXT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 宽屏的 info 宽由父级 HBox 定（宽度本身又依赖内容），不给下限会被压成一字一行
+	desc.custom_minimum_size = Vector2(280 if not narrow_info else 0, 0)
+	sv.add_child(desc)
+	info.add_child(skill)
+
+	info.add_child(_rank_card())
+
+	var flavor_text := TextSanitizer.clean(
+			Locale.t("hero.%s.flavor" % _hero.id, {}, _hero.flavor))
+	if flavor_text != "":
+		var quote := UI.label("“" + flavor_text + "”", UI.FS_SMALL, UI.TEXT_DIM)
+		quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		quote.custom_minimum_size = Vector2(280 if not narrow_info else 0, 0)
+		info.add_child(quote)
+
+	var recent := _recent_card()
+	if recent != null:
+		info.add_child(recent)
+
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(gap)
+	return info
+
+
+## 段位卡：段位名 + 距下一段位的进度条
+func _rank_card() -> Control:
+	var p := UI.card(9)
+	var v := UI.vbox(4)
+	p.add_child(v)
+	var head := UI.hbox(10)
+	head.add_child(UI.label(Locale.t("home.rank", {}, "Rank"), UI.FS_TINY, UI.GOLD))
+	var name_l := UI.label(_rank_text(), UI.FS_SMALL, UI.TEXT)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_l)
+	v.add_child(head)
+
+	var cur: Dictionary = Meta.current_rank()
+	var cur_min := int(cur.get("min", 0))
+	var delta: int = Meta.rank_next_delta()
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, 8)
+	# 主题给 ProgressBar 的默认最小高度是 24，必须连样式一起换掉才压得下去
+	var bar_bg := UI.stylebox(Color("#1b2231"), 4, Color(0, 0, 0, 0), 0, 0)
+	bar_bg.content_margin_top = 0
+	bar_bg.content_margin_bottom = 0
+	bar.add_theme_stylebox_override("background", bar_bg)
+	var bar_fill := UI.stylebox(UI.GOLD_DIM, 4, Color(0, 0, 0, 0), 0, 0)
+	bar_fill.content_margin_top = 0
+	bar_fill.content_margin_bottom = 0
+	bar.add_theme_stylebox_override("fill", bar_fill)
+	bar.show_percentage = false
+	bar.max_value = 1.0
+	bar.step = 0.01
+	if delta <= 0:
+		bar.value = 1.0
+	else:
+		var span: int = max(1, (Meta.rating + delta) - cur_min)
+		bar.value = clamp(float(Meta.rating - cur_min) / float(span), 0.0, 1.0)
+	v.add_child(bar)
+
+	var hint := Locale.t("home.rank_capped", {}, "Top rank reached") if delta <= 0 \
+			else Locale.t("home.rank_next", {"points": str(delta)}, "%d points to the next rank")
+	v.add_child(UI.label(hint, UI.FS_TINY, UI.TEXT_DIM))
+	return p
+
+
+## 最近对局：最多 2 条；没打过就不占地方
+func _recent_card() -> Control:
+	var items: Array = Meta.history
+	if items.is_empty():
+		return null
+	var p := UI.card(6)
+	var v := UI.vbox(1)
+	p.add_child(v)
+	var head := UI.hbox(8)
+	head.add_child(UI.label(Locale.t("home.recent_matches", {}, "Recent matches"),
+			UI.FS_TINY, UI.GOLD))
+	head.add_child(_stretch())
+	v.add_child(head)
+
+	for i in mini(1, items.size()):
+		var rec: Dictionary = items[i]
+		var won := bool(rec.get("won", false))
+		var row := UI.hbox(8)
+		var dot := ColorRect.new()
+		dot.color = UI.OK_GREEN if won else UI.BLOOD
+		dot.custom_minimum_size = Vector2(3, 12)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(dot)
+		var hero := Database.hero(str(rec.get("hero", "")))
+		var hero_name := Locale.hero_name(hero) if hero != null else "—"
+		var name_l := UI.label(hero_name, UI.FS_TINY, UI.TEXT if won else UI.TEXT_DIM)
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_l)
+		var change := int(rec.get("change", 0))
+		var change_l := UI.label("%+d" % change, UI.FS_TINY,
+				UI.OK_GREEN if change >= 0 else UI.BLOOD)
+		change_l.custom_minimum_size = Vector2(44, 0)
+		change_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(change_l)
+		v.add_child(row)
+	return p
+
+
+func _stretch() -> Control:
+	var c := Control.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+## 战绩：4 个数值格（大字数字，视觉重量足），沿用统计页的同款 chip
+func _stats_row() -> Control:
+	var row := UI.hbox(10)
+	var matches := int(Meta.stats.get("totalMatches", 0))
+	var wins := int(Meta.stats.get("winCount", 0))
+	var rate := 0.0 if matches == 0 else float(wins) / float(matches) * 100.0
+	for cell in [
+		[str(matches), Locale.t("game.matches", {}, "Matches")],
+		[str(wins), Locale.t("game.wins", {}, "Wins")],
+		["%.0f%%" % rate, Locale.t("game.win_rate", {}, "Win rate")],
+		[str(Meta.best_streak), Locale.t("game.streak", {}, "Streak")],
+	]:
+		var chip := UI.stat_chip(cell[0], cell[1])
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(chip)
+	return row
+
+
+func _rank_text() -> String:
+	return "%s · %d" % [_rank_name(), Meta.rating]
+
+
+func _rank_name() -> String:
+	var id := str(Meta.current_rank()["id"])
+	var tier := ["bronze", "silver", "gold", "diamond"]
+	for t in tier:
+		if id.begins_with(t):
+			return t.capitalize()
+	return id.capitalize()
+
+
+# ── 行动区 ─────────────────────────────────────────────────
+
+func _action_panel(narrow: bool = false) -> Control:
+	var p := UI.panel(UI.PANEL)
+	if not narrow:
+		p.custom_minimum_size = Vector2(SIDE_W, 0)
+		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var v := UI.vbox(10)
+	p.add_child(v)
+
+	# 主行动：青铜牌 + 交叉水彩图标，Button 自带图标与文字整体居中的排布
+	var battle := UI.primary_button(Locale.t("home.btn_battle", {}, "Battle"))
+	battle.add_theme_font_size_override("font_size", 22)
+	battle.custom_minimum_size = Vector2(0, 72)
+	battle.icon = UI.icon_tex("i_battle")
+	battle.add_theme_constant_override("icon_max_width", 32)
+	battle.add_theme_constant_override("h_separation", 12)
+	battle.pressed.connect(func() -> void: Router.go("hero_select"))
+	v.add_child(battle)
+
+	var online := UI.button(Locale.t("home.pk", {}, "PK").replace("⚔", "").strip_edges(), 17)
+	online.custom_minimum_size = Vector2(0, 54)
+	online.icon = UI.icon_tex("i_online")
+	online.add_theme_constant_override("icon_max_width", 24)
+	online.add_theme_constant_override("h_separation", 10)
+	online.pressed.connect(func() -> void: Router.go("hero_select", {"mode": "online"}))
+	v.add_child(online)
+
+	v.add_child(UI.section(Locale.t("home.more", {}, "More")))
+
+	# 次级入口：2 列 × 5 行，等高，图标走水彩位图（128px 源图 + mipmap 降到 24px）
+	var grid := GridContainer.new()
+	grid.columns = 2 if not narrow else 1
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 0)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for entry in [
+		["adventure", "i_adventure", "home.btn_adventure", "Adventure"],
+		["training", "i_training", "home.btn_training", "Training"],
+		["deck_editor", "i_deck", "deck_editor.title", "Deck"],
+		["quests", "i_quests", "home.btn_quests", "Quests"],
+		["battle_pass", "i_battlepass", "home.btn_pack", "Battle Pass"],
+		["rank", "i_rank", "home.btn_leaderboard", "Ranked"],
+		["transactions", "i_transactions", "home.transactions", "Records"],
+	]:
+		var screen: String = entry[0]
+		var row := UI.menu_row(entry[1], Locale.t(entry[2], {}, entry[3]), UI.FS_SMALL)
+		row.custom_minimum_size = Vector2(0, GRID_ROW)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.pressed.connect(func() -> void: Router.go(screen))
+		grid.add_child(row)
+	v.add_child(grid)
+
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gap.custom_minimum_size = Vector2(0, 4)
+	v.add_child(gap)
+
+	v.add_child(_quest_row())
+	v.add_child(_checkin_row())
+	var guest := _guest_row()
+	if guest != null:
+		v.add_child(guest)
+	return p
+
+
+func _style_primary(b: Button) -> void:
+	b.add_theme_stylebox_override("normal",
+			UI.texture_stylebox("res://assets/ui/btn_bronze.webp", 16, 14, Color(1, 1, 1)))
+	b.add_theme_stylebox_override("hover",
+			UI.texture_stylebox("res://assets/ui/btn_bronze.webp", 16, 14, Color(1.14, 1.10, 1.02)))
+	b.add_theme_stylebox_override("pressed",
+			UI.texture_stylebox("res://assets/ui/btn_bronze.webp", 16, 14, Color(0.86, 0.82, 0.76)))
+	if b is IconButton:
+		(b as IconButton).tint(Color("#1c1409"), Color("#0b0e14"))
+
+
+func _style_outline(b: Button) -> void:
+	b.add_theme_stylebox_override("normal",
+			UI.stylebox(Color(UI.GOLD, 0.05), 10, Color(UI.GOLD, 0.34), 1, 12))
+	b.add_theme_stylebox_override("hover",
+			UI.stylebox(Color(UI.GOLD, 0.13), 10, UI.GOLD, 1, 12))
+	b.add_theme_stylebox_override("pressed",
+			UI.stylebox(Color(UI.GOLD, 0.2), 10, UI.GOLD, 1, 12))
+	if b is IconButton:
+		(b as IconButton).tint(UI.TEXT, UI.GOLD)
+
+
+## 每日任务：一行摘要（明细在任务页），点击进入
+func _quest_row() -> Control:
+	var done := 0
+	for q in Meta.quests:
+		if bool(q.get("completed", false)):
+			done += 1
+	var row := MenuRow.new("quests", Locale.t("home.btn_quests", {}, "Quests"), UI.FS_SMALL)
+	row.custom_minimum_size = Vector2(0, 44)
+	row.pressed.connect(func() -> void: Router.go("quests"))
+
+	var cnt := UI.label("%d/%d" % [done, Meta.quests.size()], UI.FS_SMALL,
+			UI.OK_GREEN if done > 0 and done >= Meta.quests.size() else UI.TEXT_DIM)
+	cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cnt.anchor_left = 1.0
+	cnt.anchor_right = 1.0
+	cnt.anchor_top = 0.5
+	cnt.anchor_bottom = 0.5
+	cnt.offset_left = -78
+	cnt.offset_right = -32
+	cnt.offset_top = -10
+	cnt.offset_bottom = 10
+	cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(cnt)
+
+	var arrow := UI.label("▸", UI.FS_SMALL, UI.GOLD_DIM)
+	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	arrow.anchor_left = 1.0
+	arrow.anchor_right = 1.0
+	arrow.anchor_top = 0.5
+	arrow.anchor_bottom = 0.5
+	arrow.offset_left = -26
+	arrow.offset_right = -8
+	arrow.offset_top = -10
+	arrow.offset_bottom = 10
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(arrow)
+	return row
+
+
+# ── 签到 / 游客提示 / 更多菜单（对齐源端 home_screen）────────
+
+## 签到：源端主页常驻一行，成功后按后端返回的金币与连签数提示
+func _checkin_row() -> Control:
+	var row := UI.hbox(10)
+	row.custom_minimum_size = Vector2(0, 40)
+	var lb := UI.label(Locale.t("home.checkin_tip", {}, "Check in daily for gold"),
+			UI.FS_TINY, UI.TEXT_DIM)
+	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb.clip_text = true
+	row.add_child(lb)
+	var btn := UI.button(Locale.t("home.btn_checkin", {}, "Check in"), UI.FS_TINY)
+	btn.custom_minimum_size = Vector2(92, 34)
+	btn.pressed.connect(func() -> void: _do_checkin(btn))
+	row.add_child(btn)
+	return row
+
+
+func _do_checkin(btn: Button) -> void:
+	if btn.disabled:
+		return
+	btn.disabled = true
+	var res: Dictionary = await Api.checkin()
+	if bool(res.get("success", false)):
+		var gold := int(res.get("gold", 0))
+		var streak := int(res.get("streak", 0))
+		if gold > 0:
+			Meta.add_gold(gold)
+			Meta.log_txn("checkin", gold, "gold", "daily")
+		btn.text = Locale.t("home.checkin_done", {"streak": str(streak)}, "Checked in")
+		# 源端区分「普通签到」与「连击含额外奖励」两种提示
+		var bonus := int(res.get("bonus", 0))
+		if bonus > 0:
+			toast(Locale.t("home.checkin_bonus",
+					{"streak": str(streak), "gold": str(int(res.get("goldTotal", gold)))},
+					"Day %s streak! +%d" % [str(streak), gold]))
+		else:
+			toast(Locale.t("home.checkin_ok", {"gold": str(gold)}, "Checked in"))
+	else:
+		btn.disabled = false
+		toast(Locale.t("home.checkin_failed", {}, "Check-in failed"))
+
+
+## 游客提示：源端只在未登录时出现，点「去注册」进注册页
+func _guest_row() -> Control:
+	if Api.has_account():
+		return null
+	var row := UI.hbox(10)
+	row.custom_minimum_size = Vector2(0, 36)
+	var lb := UI.label(Locale.t("home.guest_hint", {}, "Guest mode"), UI.FS_TINY, UI.GOLD_DIM)
+	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb.clip_text = true
+	row.add_child(lb)
+	var go := UI.button(Locale.t("home.guest_register", {}, "Register"), UI.FS_TINY)
+	go.custom_minimum_size = Vector2(84, 30)
+	go.pressed.connect(func() -> void: Router.go("account", {"mode": "register"}))
+	row.add_child(go)
+	return row
+
+
+func _more_btn() -> Button:
+	# 与设置、账户按钮同一种控件（实心按钮），图标用 IconPainter 现画三点，
+	# 不再用文字「更多」——三个按钮排在一起时文字版明显像另一种控件。
+	var b := UI.icon_button("more", 20, Locale.t("home.more", {}, "More"))
+	b.pressed.connect(_show_more_menu)
+	return b
+
+
+## 更多菜单：邀请好友 / 客服 / 皮肤 / 法律 / 登录或登出 / 删除账号。
+## 源端是顶栏 PopupMenu，这里用居中面板，窄屏也不会挤出屏幕。
+func _show_more_menu() -> void:
+	var layer := _overlay(110)
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_child(UI.title(Locale.t("home.more", {}, "More"), UI.FS_H3, UI.GOLD))
+	box.add_child(UI.hsep(1, Color("#242b38")))
+
+	var items: Array = [
+		["i_online", "home.invite_friends", "Invite friends", _show_invite],
+		["i_quests", "home.contact_support", "Contact support", _show_support],
+		["i_collection", "home.skin", "Skins", _show_skin],
+		["i_transactions", "home.legal", "Legal", func() -> void: Router.go("legal")],
+		["i_online", "home.download_title", "Get the app", _show_download],
+	]
+	if Api.has_account():
+		items.append(["i_rank", "home.logout", "Sign out", _do_logout])
+		items.append(["i_achievements", "home.delete_account", "Delete account", _confirm_delete])
+	else:
+		items.append(["i_rank", "home.login", "Sign in",
+				func() -> void: Router.go("account", {"mode": "login"})])
+	for it in items:
+		var row := UI.menu_row(str(it[0]), Locale.t(str(it[1]), {}, str(it[2])), UI.FS_SMALL)
+		row.custom_minimum_size = Vector2(0, 42)
+		var cb: Callable = it[3]
+		row.pressed.connect(func() -> void:
+			layer.queue_free()
+			cb.call())
+		box.add_child(row)
+
+
+func _do_logout() -> void:
+	Api.logout()
+	toast(Locale.t("home.logout", {}, "Signed out"))
+	Router.go("menu")
+
+
+func _show_invite() -> void:
+	if not Api.has_account():
+		toast(Locale.t("home.invite_login_first", {}, "Sign in to share"))
+		return
+	var link := "https://yidian.games/?ref=%s" % Api.player_id
+	DisplayServer.clipboard_set(link)
+	_confirm_dialog(Locale.t("home.invite_title", {}, "Invite friends"),
+			"%s\n\n%s" % [Locale.t("home.invite_desc", {}, ""), link],
+			Locale.t("common.close", {}, "Close"), func() -> void: pass)
+	toast(Locale.t("invite.autocopied", {}, "Link copied"))
+
+
+func _show_support() -> void:
+	if not Api.has_account():
+		toast(Locale.t("home.login_first_support", {}, "Sign in to contact support"))
+		return
+	var layer := _overlay(112, 520.0)
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_child(UI.title(Locale.t("support.title", {}, "Contact support"), UI.FS_H3, UI.GOLD))
+	var msg := TextEdit.new()
+	msg.custom_minimum_size = Vector2(460, 120)
+	msg.placeholder_text = Locale.t("support.message_hint", {}, "Describe your issue")
+	msg.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	box.add_child(msg)
+	var contact := LineEdit.new()
+	contact.placeholder_text = Locale.t("support.contact_hint", {}, "Contact (optional)")
+	box.add_child(contact)
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel := UI.button(Locale.t("common.cancel", {}, "Cancel"))
+	cancel.pressed.connect(func() -> void: layer.queue_free())
+	row.add_child(cancel)
+	var submit := UI.button(Locale.t("support.submit", {}, "Submit"))
+	submit.pressed.connect(func() -> void: _submit_support(msg.text, contact.text, layer, submit))
+	row.add_child(submit)
+	box.add_child(row)
+
+
+func _submit_support(message: String, contact: String, layer: CanvasLayer, btn: Button) -> void:
+	if message.strip_edges() == "":
+		toast(Locale.t("support.message_hint", {}, "Message required"))
+		return
+	btn.disabled = true
+	var res: Dictionary = await Api.support_ticket(message, contact)
+	if bool(res.get("ok", false)):
+		toast(Locale.t("support.sent", {}, "Submitted"))
+		layer.queue_free()
+	else:
+		btn.disabled = false
+		toast(Locale.t("support.fail", {}, "Submit failed"))
+
+
+func _show_skin() -> void:
+	if not Api.has_account():
+		toast(Locale.t("home.login_first_skin", {}, "Sign in to use skins"))
+		return
+	_confirm_dialog(Locale.t("home.skin", {}, "Skins"),
+			Locale.t("home.skin_coming_soon", {}, "Coming soon"),
+			Locale.t("common.close", {}, "Close"), func() -> void: pass)
+
+
+## 删号：源端两次确认，第一次讲清后果，第二次要求永久删除
+func _confirm_delete() -> void:
+	_confirm_dialog(Locale.t("home.delete_account", {}, "Delete account"),
+			Locale.t("home.delete_account_confirm_desc", {}, ""),
+			Locale.t("home.delete_account", {}, "Delete"),
+			_confirm_delete_again)
+
+
+func _confirm_delete_again() -> void:
+	_confirm_dialog(Locale.t("home.delete_account_again_title", {}, "Confirm again"),
+			Locale.t("home.delete_account_again_desc", {}, ""),
+			Locale.t("home.delete_account_confirm_btn", {}, "Delete permanently"),
+			_do_delete_account)
+
+
+func _do_delete_account() -> void:
+	var ok: bool = await Api.delete_account()
+	if ok:
+		toast(Locale.t("home.delete_account_success", {}, "Account deleted"))
+		Router.go("menu")
+	else:
+		toast(Locale.t("matchmaking.error", {}, "Network unavailable"))
+
+
+## 通用弹层：CanvasLayer + 遮罩 + 居中面板，box 通过 meta 交回调用方填内容
+func _overlay(layer_index: int, min_width: float = 340.0) -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.layer = layer_index
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.5)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+			layer.queue_free())
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 22))
+	panel.custom_minimum_size = Vector2(min_width, 0)
+	center.add_child(panel)
+	var box := UI.vbox(10)
+	panel.add_child(box)
+	layer.set_meta("box", box)
+	return layer
+
+
+## 确认弹窗：标题 + 正文 + 取消/确认
+func _confirm_dialog(title_text: String, body_text: String, ok_text: String,
+		cb: Callable) -> void:
+	var layer := _overlay(115, 480.0)
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_child(UI.title(title_text, UI.FS_H3, UI.GOLD))
+	var body := UI.label(body_text, UI.FS_SMALL, UI.TEXT_DIM)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(430, 0)
+	box.add_child(body)
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel := UI.button(Locale.t("common.cancel", {}, "Cancel"))
+	cancel.pressed.connect(func() -> void: layer.queue_free())
+	row.add_child(cancel)
+	var ok := UI.button(ok_text)
+	ok.pressed.connect(func() -> void:
+		layer.queue_free()
+		cb.call())
+	row.add_child(ok)
+	box.add_child(row)
+
+
+# ── 公告 ───────────────────────────────────────────────────
+
+## 系统公告（/api/announcements）：写进副行，不占布局高度，点 ▸ 展开全文
+func _load_news() -> void:
+	_news_items = await Api.announcements(Locale.code)
+	if _news_items.is_empty() or not is_instance_valid(_news_label):
+		return
+	var first: Dictionary = _news_items[0]
+	# 服务端标题带 emoji，随包字体没有这些字形，不清洗就是一排方框
+	var title := TextSanitizer.clean(str(first.get("title", "")))
+	if title == "":
+		title = TextSanitizer.clean(str(first.get("content", ""))).replace("\n", " ")
+	if title == "":
+		return
+	_news_label.text = title
+	UI.set_tip(_news_label, title)
+	if is_instance_valid(_announce_bar):
+		_announce_bar.visible = true
+	_news_more.visible = true
+
+
+## 测试用：塞一条假公告，验证长标题只截断不换行
+func debug_news() -> void:
+	if not is_instance_valid(_news_label):
+		return
+	_news_label.text = "维护公告：12 月 11 日 02:00 - 04:00 例行维护，期间无法登录"
+	UI.set_tip(_news_label, _news_label.text)
+	if is_instance_valid(_announce_bar):
+		_announce_bar.visible = true
+	_news_more.visible = true
+
+
+func _show_news() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 110
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.86)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 26))
+	panel.custom_minimum_size = Vector2(680, 0)
+	var box := UI.vbox(12)
+	panel.add_child(box)
+	center.add_child(panel)
+	box.add_child(UI.title(Locale.t("home.announce", {}, "News"), UI.FS_H3, UI.GOLD))
+	box.add_child(UI.hsep(1, Color("#242b38")))
+	for item in _news_items:
+		box.add_child(UI.title(TextSanitizer.clean(str(item.get("title", ""))),
+				UI.FS_H3, UI.TEXT))
+		var body := UI.label(TextSanitizer.clean(str(item.get("content", ""))),
+				UI.FS_SMALL, UI.TEXT_DIM)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(560, 0)
+		box.add_child(body)
+		box.add_child(UI.vspace(6))
+	var close := UI.button(Locale.t("common.close", {}, "Close"))
+	close.pressed.connect(func() -> void: layer.queue_free())
+	var wrap := UI.hbox(0)
+	wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrap.add_child(close)
+	box.add_child(wrap)
+
+# ── 客户端下载（源端 _buildDownloadSection）───────────────────
+#
+# 地址与源端 home_screen.dart 常量逐字一致：iOS 走 App Store，
+# Android 走 Google Play（国内直连不稳，另给 itch.io 镜像），
+# 再留一条历史版本直连，最新包出问题时可以回退。
+
+const DL_IOS := "https://apps.apple.com/app/id6782076699"
+const DL_ANDROID := "https://play.google.com/store/apps/details?id=com.zgcard.warring_states_card"
+const DL_ITCH := "https://guoyuli.itch.io/warring-states-card/purchase"
+const DL_HISTORY := [
+	["v1.0.0 (2026-08-17)",
+			"https://dl-production-4a3d.up.railway.app/dl/app-arm64-v8a-release-1.0.0-20260817.apk"],
+]
+
+
+func _show_download() -> void:
+	var layer := _overlay(110, 520.0)
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_child(UI.title(Locale.t("home.download_title", {}, "Get the app"), UI.FS_H3, UI.GOLD))
+	var ver := Locale.t("home.version", {}, "")
+
+	# Android 组：推荐项 + 历史版本 + 海外镜像
+	box.add_child(UI.label("%s · %s · %s" % [
+			Locale.t("home.download_android", {}, "Android"),
+			Locale.t("home.download_recommended", {}, "Recommended"), ver],
+			UI.FS_SMALL, UI.TEXT_DIM))
+	_dl_row(box, Locale.t("home.download_recommended", {}, "Recommended") + " · Google Play",
+			"Google Play · " + ver, DL_ANDROID)
+	for item in DL_HISTORY:
+		_dl_row(box, Locale.t("home.download_legacy", {}, "Previous versions"),
+				str(item[0]), str(item[1]))
+	_dl_row(box, Locale.t("home.download_android_mirror", {}, "itch.io"), "itch.io · " + ver, DL_ITCH)
+
+	box.add_child(UI.hsep(1, Color("#242b38")))
+
+	# iOS 组：只给商店链接
+	box.add_child(UI.label("%s · App Store · %s" % [
+			Locale.t("home.download_ios", {}, "App Store"), ver], UI.FS_SMALL, UI.TEXT_DIM))
+	_dl_row(box, Locale.t("home.download_ios", {}, "App Store"), "App Store", DL_IOS)
+
+	var close := UI.ghost_button(Locale.t("common.close", {}, "Close"), UI.FS_SMALL)
+	close.custom_minimum_size = Vector2(0, 38)
+	close.pressed.connect(func() -> void: layer.queue_free())
+	box.add_child(close)
+
+
+## 一行下载项：主文本 + 灰色副文本，点了用系统浏览器打开
+func _dl_row(box: VBoxContainer, label_text: String, sub_text: String, url: String) -> void:
+	var b := UI.menu_row("i_online", label_text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(0, 46)
+	var sub := UI.label(sub_text, UI.FS_TINY, UI.TEXT_DIM)
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub.position = Vector2(14, 28)
+	b.add_child(sub)
+	b.pressed.connect(func() -> void: OS.shell_open(url))
+	box.add_child(b)
+
+
+# ── 本周试用卡牌（源端 _checkWeeklyTrial + _WeeklyTrialDialog）────
+#
+# 游客不弹（源端要求已注册邮箱）；每周首次进主页弹一次，
+# 展示本周 8 张未拥有的试用卡——这些卡在卡组编辑器和收藏页都能直接用。
+
+## 当前周序号：2024-01-01 起算的自然周，与 DeckStore.trial_ids() 同一基准
+func _trial_week() -> int:
+	return int((Time.get_unix_time_from_system() - 1704067200.0) / 604800.0)
+
+
+func _check_weekly_trial() -> void:
+	if not Api.has_paid_account():
+		return
+	var week := _trial_week()
+	if Meta.last_trial_week == week:
+		return
+	var trials: Dictionary = Decks.trial_ids()
+	if trials.is_empty():
+		return
+	var cards: Array = []
+	for c in Database.all_cards():
+		if trials.has(c.base_id):
+			cards.append(c)
+	if cards.is_empty():
+		return
+	# 排序同源端：稀有度优先，同稀有度按费用
+	cards.sort_custom(func(a: CardData, b: CardData) -> bool:
+		if a.rarity != b.rarity:
+			return a.rarity < b.rarity
+		return a.cost < b.cost)
+
+	var layer := _overlay(112, 700.0)
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_child(UI.title(Locale.t("home.trial_weekly_title", {}, "This week's trial cards"),
+			UI.FS_H3, UI.GOLD))
+	var desc := UI.label(Locale.t("home.trial_weekly_desc", {},
+			"8 random cards each week, refreshed next week"), UI.FS_SMALL, UI.TEXT_DIM)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(640, 0)
+	box.add_child(desc)
+
+	var grid := GridContainer.new()
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	for c in cards:
+		var cell := UI.vbox(2)
+		var view := CardView.new()
+		view.setup(c, "small", false)
+		view.resize_to(Vector2(84, 112))
+		cell.add_child(view)
+		# 源端每张试用卡下面带一行「{稀有度} · {费用}费」（home.trial_cost）
+		cell.add_child(UI.label(Locale.t("home.trial_cost",
+				{"rarity": Locale.rarity_name(c.rarity), "cost": str(c.cost)},
+				"%s · %d" % [Locale.rarity_name(c.rarity), c.cost]),
+				UI.FS_TINY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		grid.add_child(cell)
+	box.add_child(grid)
+
+	var ok := UI.primary_button(Locale.t("home.trial_accept", {}, "Accept"))
+	ok.custom_minimum_size = Vector2(0, 42)
+	ok.pressed.connect(func() -> void: layer.queue_free())
+	box.add_child(ok)
+
+	# 弹过就记账，换周前不再打扰（源端 lastTrialWeek）
+	Meta.last_trial_week = week
+	Meta.save_game()

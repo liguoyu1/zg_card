@@ -1,0 +1,475 @@
+## 卡牌视图：一整套牌面绘制（框、费用宝石、立绘位、描述、攻防、关键词）。
+##
+## 全部走 _draw()，因为战场同时会有 7+7 张随从 + 10 张手牌，节点树方案
+## 光 Label 就上百个，滚动与动画都会抖。绘制版一次 paint 解决，且缩放不糊。
+class_name CardView
+extends Control
+
+signal clicked(uid: String)
+
+const SIZE_HAND := Vector2(126, 178)
+const SIZE_BOARD := Vector2(100, 132)
+const SIZE_PREVIEW := Vector2(170, 240)
+const SIZE_SMALL := Vector2(84, 112)
+
+var card: CardData = null
+var view_mode: String = "hand"      # hand / board / preview / small
+var playable: bool = true
+var selected: bool = false
+var targetable: bool = false
+## 未拥有的卡：整卡压暗 + 锁链，明确「看得到但用不了」
+var locked: bool = false
+## 右下角状态角标："" / "owned" / "trial"
+var badge: String = ""
+var show_desc: bool = true
+var mana_available: int = -1        # >=0 时费用宝石按可用法力变色
+
+var _hover: bool = false
+var _tween: Tween = null
+
+static var _sb_cache: StyleBoxFlat = null
+static var _sb_glow: StyleBoxFlat = null
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_entered.connect(_on_enter)
+	mouse_exited.connect(_on_exit)
+	focus_mode = Control.FOCUS_NONE
+	set_meta("uid", "")
+
+
+func setup(c: CardData, mode: String = "hand", desc: bool = true) -> void:
+	card = c
+	view_mode = mode
+	show_desc = desc
+	match mode:
+		"board":
+			custom_minimum_size = SIZE_BOARD
+		"preview":
+			custom_minimum_size = SIZE_PREVIEW
+		"small":
+			custom_minimum_size = SIZE_SMALL
+		_:
+			custom_minimum_size = SIZE_HAND
+	size = custom_minimum_size
+	pivot_offset = size * 0.5
+	if c != null:
+		set_meta("uid", c.uid)
+	queue_redraw()
+
+
+## 指定绘制尺寸（保持 126:178 比例的手牌 / 100:132 的随从比例由调用方决定）。
+## _draw() 统一以 size.x/126 作为缩放因子，所以改 size 即可整套等比缩放。
+func resize_to(sz: Vector2) -> void:
+	custom_minimum_size = sz
+	size = sz
+	pivot_offset = sz * 0.5
+	queue_redraw()
+
+
+func refresh(c: CardData = null) -> void:
+	if c != null:
+		card = c
+	queue_redraw()
+
+
+func _on_enter() -> void:
+	_hover = true
+	if view_mode != "board":
+		_scale_to(1.06)
+	queue_redraw()
+
+
+func _on_exit() -> void:
+	_hover = false
+	_scale_to(1.0)
+	queue_redraw()
+
+
+func _scale_to(target: float) -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_property(self, "scale", Vector2.ONE * target, 0.12)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if card != null:
+			Audio.play_sfx("click", 0.05)
+			clicked.emit(card.uid)
+			accept_event()
+
+
+## 立绘矩形：收藏格（small）铺满整卡，手牌留出描述区，详情以图为主。
+## 抽成静态函数是为了让无头测试能断言几何，不用真的渲染。
+static func art_rect(mode: String, desc: bool, sz: Vector2) -> Rect2:
+	var w := sz.x
+	var h := sz.y
+	var s := w / 126.0
+	if mode == "small":
+		return Rect2(2 * s, 2 * s, w - 4 * s, h - 4 * s)
+	if mode == "board":
+		return Rect2(7 * s, 25 * s, w - 14 * s, h - 25 * s - 24 * s)
+	var ratio := 0.44 if mode == "hand" else (0.48 if mode == "small" else 0.52)
+	return Rect2(7 * s, 25 * s, w - 14 * s, h * ratio)
+
+
+## 卡面版式：把「名字 / 插画 / 描述 / 攻防」四段的高度一次算清。
+## 关键规则是**描述优先拿够行数、插画吃剩余高度**——之前插画固定占 52%，
+## 卡一变小描述就只剩 1 行，长描述直接被截断（换牌页 5 张并排最明显）。
+func layout_box() -> Dictionary:
+	var w := size.x
+	var h := size.y
+	var s := w / 126.0
+	var stat_r := clampf(11.0 * s, 9.0, 15.0)
+	var has_stats := card != null and (card.is_minion() or card.type == Enums.WEAPON)
+	var stats_h := (stat_r * 2.0 + 5.0 * s) if has_stats else 4.0 * s
+	var art := art_rect(view_mode, show_desc, size)
+	var fs := clampf(10.5 * s, 9.0, 15.0)
+	var lines := 3
+	if card != null and show_desc and view_mode != "board" and view_mode != "small":
+		var text := Locale.card_desc(card)
+		var per_line := maxi(1, int((w - 16.0 * s) / (fs * 1.02)))
+		var est := int(ceil(float(text.length()) / float(max(per_line, 1))))
+		lines = clampi(maxi(est, 1), 1, 5)
+		var need_h := lines * fs * 1.4 + 3.0 * s
+		var avail := h - art.position.y - stats_h - need_h - 4.0 * s
+		art.size.y = clampf(avail, h * 0.28, h * 0.55)
+	var desc_y := art.end.y + 5.0 * s
+	var desc_h := h - desc_y - stats_h - 3.0 * s
+	return {"s": s, "art": art, "desc_y": desc_y, "desc_h": desc_h,
+			"fs": fs, "lines": lines, "stat_r": stat_r}
+
+
+func _draw() -> void:
+	if card == null:
+		return
+	var w := size.x
+	var h := size.y
+	var s := w / 126.0
+	var font := UI.ui_font()
+
+	var rarity_col := Enums.rarity_color(card.rarity)
+	var frame_border := rarity_col if card.is_minion() or card.is_spell() else UI.GOLD_DIM
+	if card.has(Enums.TAUNT) and view_mode == "board":
+		frame_border = Color("#b8a06a")
+
+	# 底框
+	var bg := Color("#131a25")
+	if card.type == Enums.SPELL:
+		bg = Color("#141b2a")
+	elif card.type == Enums.WEAPON:
+		bg = Color("#1a1712")
+	if _sb_cache == null:
+		_sb_cache = StyleBoxFlat.new()
+		_sb_cache.anti_aliasing = true
+	_sb_cache.bg_color = bg
+	_sb_cache.set_corner_radius_all(int(8 * s))
+	_sb_cache.set_border_width_all(maxi(1, int(1.5 * s)))
+	_sb_cache.border_color = frame_border
+	draw_style_box(_sb_cache, Rect2(Vector2.ZERO, size))
+
+	# 牌面层次：纯色底太平，加一道顶部提亮 + 内描边，才有「压铸金属」的质感
+	draw_rect(Rect2(Vector2(2 * s, 2 * s), Vector2(w - 4 * s, h * 0.34)),
+			Color(1, 1, 1, 0.045))
+	draw_rect(Rect2(Vector2(2 * s, 2 * s), Vector2(w - 4 * s, h - 4 * s)),
+			Color(1, 1, 1, 0.05), false, maxi(1, int(s * 0.8)))
+
+	# 立绘位：优先用 Flutter 版同一张 webp 立绘，缺图才回落学派底色
+	# 不看描述的场合（收藏格 small、场上牌 board）立绘吃满整张牌：
+	# 之前 small 也套用「上 40% 插画 + 下 60% 描述区」的版式，而描述又被关掉了，
+	# 结果就是图上只露一半、下面一整片空底板。
+	var full_art := view_mode == "small"
+	var box := layout_box()
+	var art: Rect2 = box.art
+	var tint := UI.class_color(card.owner)
+	tint.a = 0.85
+	draw_rect(art, tint.darkened(0.55))
+	var tex := Database.card_texture(card.base_id)
+	if tex != null:
+		var tex_size := tex.get_size()
+		if full_art:
+			# 收藏格：整张插画完整显示（contain）。卡图是 341×512 的竖图，
+			# 塞进 84×112 只差 8px 宽，左右补底色比裁掉原图里的竖排题字划算。
+			var sc := minf(art.size.x / tex_size.x, art.size.y / tex_size.y)
+			var dw := tex_size.x * sc
+			var dh := tex_size.y * sc
+			var dst := Rect2(art.position + (art.size - Vector2(dw, dh)) * 0.5, Vector2(dw, dh))
+			draw_texture_rect(tex, dst, false, Color(1, 1, 1, 1))
+		else:
+			var scale_cover := maxf(art.size.x / tex_size.x, art.size.y / tex_size.y)
+			var src_size := art.size / scale_cover
+			var src := Rect2((tex_size - src_size) * 0.5, src_size)
+			draw_texture_rect_region(tex, art, src, Color(1, 1, 1, 1))
+		# 插画下沿分 6 段渐变融进卡身底色，去掉插画与描述区之间的硬边
+		var fade_h := art.size.y * (0.20 if full_art else 0.32)
+		var steps := 6
+		var seg_h := fade_h / float(steps)
+		for i in range(steps):
+			var t := float(i + 1) / float(steps)
+			draw_rect(Rect2(art.position.x, art.end.y - fade_h + seg_h * i,
+					art.size.x, seg_h + 1.0), Color(bg, t))
+	draw_rect(art, Color(1, 1, 1, 0.06), false, maxi(1, int(s)))
+	if tex == null and card.type == Enums.SPELL:
+		# 法术：中央菱形符印
+		var c := art.get_center()
+		var r := art.size.y * 0.26
+		var pts := PackedVector2Array([
+			c + Vector2(0, -r), c + Vector2(r * 0.72, 0),
+			c + Vector2(0, r), c + Vector2(-r * 0.72, 0)])
+		draw_colored_polygon(pts, Color(tint.lightened(0.45), 0.55))
+	elif tex == null and card.type == Enums.WEAPON:
+		var c2 := art.get_center()
+		draw_line(c2 + Vector2(-art.size.x * 0.28, art.size.y * 0.22),
+				c2 + Vector2(art.size.x * 0.28, -art.size.y * 0.22),
+				Color(tint.lightened(0.6), 0.75), maxi(2, int(3 * s)))
+		draw_line(c2 + Vector2(-art.size.x * 0.1, art.size.y * 0.3),
+				c2 + Vector2(art.size.x * 0.06, art.size.y * 0.12),
+				UI.GOLD_DIM, maxi(2, int(2 * s)))
+	elif tex == null:
+		var glyph := card.name.substr(0, 1)
+		var gs := int(46 * s)
+		draw_string(font, art.position + Vector2(0, art.size.y * 0.62 + gs * 0.32),
+				glyph, HORIZONTAL_ALIGNMENT_CENTER, art.size.x, gs,
+				Color(1, 1, 1, 0.28))
+
+	# 费用宝石
+	var gem_r := 13.0 * s
+	var gem_center := Vector2(gem_r + 2 * s, gem_r + 2 * s)
+	var gem_col := UI.GOLD
+	if mana_available >= 0 and card.cost > mana_available:
+		gem_col = Color("#7a2b22")
+	draw_circle(gem_center, gem_r, gem_col)
+	draw_arc(gem_center, gem_r, 0, TAU, 24, Color(0, 0, 0, 0.45), maxi(1, int(s)), true)
+	draw_string(font, gem_center + Vector2(-gem_r, gem_r * 0.42), str(card.cost),
+			HORIZONTAL_ALIGNMENT_CENTER, gem_r * 2.0, int(15 * s), Color("#141005"))
+
+	# 名字
+	var name_size := clampi(int(13 * s), 10, 18)
+	if view_mode == "board" or view_mode == "small":
+		name_size = clampi(int(11 * s), 8, 14)
+	var name_y := 18 * s + name_size * 0.35
+	if full_art:
+		name_y = h - 9 * s
+		name_size = maxi(9, name_size)
+	draw_string(font, Vector2(gem_r * 2 + 4 * s, name_y),
+			Locale.card_name(card), HORIZONTAL_ALIGNMENT_CENTER,
+			w - gem_r * 2 - 8 * s, name_size, UI.TEXT)
+
+	# 名字与插画之间一道极细金线：原来是硬切，看着像两张图拼起来的
+	if not full_art and view_mode != "board":
+		var ly := 18 * s + name_size + 1.5 * s
+		draw_line(Vector2(gem_r * 2 + 6 * s, ly), Vector2(w - 8 * s, ly),
+				Color(UI.GOLD, 0.22), maxf(1.0, s))
+
+	# 描述：高度与行数都取自 layout_box，保证不压到攻防圈
+	if show_desc and view_mode != "board":
+		var desc_y: float = box.desc_y
+		var desc_h: float = box.desc_h
+		var fs: float = box.fs
+		if desc_h > 10.0:
+			var desc_color := UI.TEXT_DIM if playable else Color("#6d7484")
+			draw_multiline_string(font, Vector2(7 * s, desc_y + fs),
+					Locale.card_desc(card), HORIZONTAL_ALIGNMENT_CENTER,
+					w - 14 * s, int(fs), int(box.lines), desc_color)
+
+	# 关键词小标：挪到卡底栏（攻防圈之间），不再压在插画上挡画面
+	if (view_mode == "hand" or view_mode == "preview") and s > 0.7:
+		_draw_keyword_chips(s, font)
+
+	# 攻击 / 生命
+	if card.is_minion() or card.type == Enums.WEAPON:
+		var badge_r: float = box.stat_r
+		var y := h - badge_r - 3 * s
+		_draw_stat(font, Vector2(badge_r + 3 * s, y), badge_r, str(card.attack), UI.GOLD, s)
+		var hp_col := UI.BLOOD
+		var hp_text := str(card.health)
+		if card.max_health > 0 and card.health < card.max_health:
+			hp_text = "%d/%d" % [card.health, card.max_health]
+		_draw_stat(font, Vector2(w - badge_r - 3 * s, y), badge_r, hp_text, hp_col, s)
+
+	# 状态叠层
+	if selected:
+		draw_style_box(_glow_style(UI.GOLD, 3.0), Rect2(Vector2.ZERO, size))
+	elif targetable:
+		draw_style_box(_glow_style(UI.JADE, 2.5), Rect2(Vector2.ZERO, size))
+	elif _hover:
+		draw_style_box(_glow_style(Color(1, 1, 1, 0.35), 1.5), Rect2(Vector2.ZERO, size))
+
+	if not playable and view_mode == "hand":
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.45))
+	if card.is_dormant and view_mode == "board":
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.08, 0.35))
+
+	if locked:
+		_draw_lock(s)
+	if badge != "":
+		_draw_badge(s, font)
+
+
+## 锁链覆盖：压暗整卡，中间一把挂锁，斜向两道锁链穿过卡面。
+func _draw_lock(s: float) -> void:
+	var w := size.x
+	var h := size.y
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05, 0.56))
+	var steel := Color(0.74, 0.77, 0.82, 0.92)
+	var lw := maxf(1.6, 2.1 * s)
+	var cx := w * 0.5
+	var cy := h * 0.53
+
+	# 两道斜向锁链（先画链，锁压在最上层）
+	for k in 2:
+		var dir := 1.0 if k == 0 else -1.0
+		var start := Vector2(cx - dir * w * 0.44, cy - h * 0.31)
+		var steps := 5
+		for i in range(steps):
+			var f := float(i) / float(maxi(steps - 1, 1))
+			var p := start + Vector2(dir * w * 0.88 * f, h * 0.62 * f)
+			draw_polyline(_ellipse(p, 6.2 * s, 3.5 * s, dir * 0.72), steel, lw, true)
+
+	# 锁体
+	var body_w := 24.0 * s
+	var body_h := 19.0 * s
+	draw_arc(Vector2(cx, cy - body_h * 0.62), 8.2 * s, PI, TAU, 20, steel, lw, true)
+	var body := Rect2(cx - body_w * 0.5, cy - body_h * 0.3, body_w, body_h)
+	draw_rect(body, Color(0.07, 0.09, 0.12, 0.96))
+	draw_rect(body, steel, false, lw)
+	# 钥匙孔
+	draw_circle(Vector2(cx, cy + body_h * 0.16), 2.3 * s, steel)
+	draw_line(Vector2(cx, cy + body_h * 0.16), Vector2(cx, cy + body_h * 0.5), steel, lw)
+
+
+func _ellipse(center: Vector2, rx: float, ry: float, rot: float, seg: int = 14) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in range(seg + 1):
+		var a := TAU * float(i) / float(seg)
+		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry).rotated(rot))
+	return pts
+
+
+## 状态角标：右下角一小条，颜色区分已拥有/试用。
+func _draw_badge(s: float, font: Font) -> void:
+	var text := Locale.t("card_library.badge_owned", {}, "Owned")
+	var col := Color(0.44, 0.64, 0.42)
+	if badge == "trial":
+		text = Locale.t("card_library.badge_trial", {}, "Trial")
+		col = Color(0.36, 0.68, 0.66)
+	var fsz := maxi(8, int(8.5 * s))
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+	var pw := tw + 6.0 * s
+	var ph := 12.0 * s
+	# 放右上角：左下有费用、右下有攻防，只有这里空
+	var r := Rect2(size.x - pw - 3.0 * s, 3.0 * s, pw, ph)
+	draw_rect(r, Color(col, 0.9))
+	draw_string(font, Vector2(r.position.x, r.position.y + ph * 0.74), text,
+			HORIZONTAL_ALIGNMENT_CENTER, pw, fsz, Color("#0b0f14"))
+
+
+func _draw_stat(font: Font, center: Vector2, r: float, text: String, col: Color, s: float) -> void:
+	draw_circle(center + Vector2(0, 1.4 * s), r + 1.0 * s, Color(0, 0, 0, 0.34))
+	draw_circle(center, r, Color("#0d1117"))
+	draw_arc(center, r, 0, TAU, 20, col, maxi(1, int(1.6 * s)), true)
+	var fs := int(13 * s)
+	if text.length() > 2:
+		fs = int(9 * s)
+	draw_string(font, center + Vector2(-r, fs * 0.42), text,
+			HORIZONTAL_ALIGNMENT_CENTER, r * 2, fs, col)
+
+
+## 关键词小标画在卡底栏：左右两个攻防圈之间居中，横排不越界就逐个排。
+func _draw_keyword_chips(s: float, font: Font) -> void:
+	var keys := Enums.keyword_key_list(card.keywords)
+	if keys.is_empty():
+		return
+	var badge_r := clampf(11.0 * s, 9.0, 15.0)
+	var left_limit := badge_r * 2.0 + 7.0 * s
+	var right_limit := size.x - badge_r * 2.0 - 7.0 * s
+	var inner := right_limit - left_limit
+	if inner < 20.0 * s:
+		return
+	var chip_h := 11.0 * s
+	var gap := 3.0 * s
+	var items: Array = []
+	var total := 0.0
+	for k in keys:
+		var text := _keyword_glyph(k)
+		if text == "":
+			continue
+		var cw := maxf(15.0 * s,
+				font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(8.5 * s)).x + 7.0 * s)
+		if total + cw > inner and not items.is_empty():
+			break
+		items.append({"k": k, "text": text, "w": cw})
+		total += cw + gap
+	if items.is_empty():
+		return
+	total -= gap
+	var x := left_limit + (inner - total) * 0.5
+	var y := size.y - badge_r * 2.0 - 1.0 * s
+	for it in items:
+		var cw: float = it.w
+		var col := _keyword_color(it.k)
+		var r := Rect2(x, y, cw, chip_h)
+		draw_rect(r, Color(0.04, 0.05, 0.07, 0.9))
+		draw_rect(r, Color(col, 0.85), false, maxf(1.0, 0.8 * s))
+		draw_string(font, Vector2(r.position.x, r.position.y + chip_h * 0.76), it.text,
+				HORIZONTAL_ALIGNMENT_CENTER, cw, int(8.5 * s), col)
+		x += cw + gap
+
+
+func _keyword_glyph(k: String) -> String:
+	match k:
+		"battlecry":
+			return "BC"
+		"deathrattle":
+			return "DR"
+		"charge":
+			return "CH"
+		"taunt":
+			return "TA"
+		"divine_shield":
+			return "DS"
+		"poisonous":
+			return "PS"
+		"windfury":
+			return "WF"
+		"lifesteal":
+			return "LS"
+		"stealth":
+			return "ST"
+		"inspire":
+			return "IN"
+		"combo":
+			return "CB"
+		_:
+			return ""
+
+
+func _keyword_color(k: String) -> Color:
+	match k:
+		"taunt":
+			return Color("#b8a06a")
+		"divine_shield":
+			return Color("#d8c98a")
+		"charge", "windfury":
+			return Color("#c98b5a")
+		"poisonous":
+			return Color("#7fa36b")
+		"stealth":
+			return Color("#8a8fa8")
+		_:
+			return UI.TEXT_DIM
+
+
+func _glow_style(col: Color, width: float) -> StyleBoxFlat:
+	if _sb_glow == null:
+		_sb_glow = StyleBoxFlat.new()
+		_sb_glow.anti_aliasing = true
+	_sb_glow.bg_color = Color(0, 0, 0, 0)
+	_sb_glow.border_color = col
+	_sb_glow.set_border_width_all(int(width))
+	_sb_glow.set_corner_radius_all(int(size.x / 126.0 * 8))
+	return _sb_glow

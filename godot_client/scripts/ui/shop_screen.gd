@@ -1,0 +1,647 @@
+## 商店：钻石充值 → 金币兑换 → 英雄直购 → 卡牌直购。
+##
+## 与 Flutter 源端 shop_screen.dart 对齐：
+##   · 没有任何概率卡包，英雄和卡牌都是明码直购（用户明确要的就是这个）
+##   · 卡价 = 稀有度基准 + 身材/关键词加成，再 ×1.5；钻石价 = ceil(金币价 / 50)
+##   · 英雄价见 ShopDefs.HERO_BASE（源端表值 ×2）
+##   · 钻石五档 60/300/600/1500/3000；金币兑换 20→1000 / 100→5000 / 200→10000
+##
+## 支付按平台分流（见 scripts/net/iap.gd）：
+##   Web / Android → Xsolla 支付页，回调后轮询服务端余额入账
+##   iOS → App Store 内购（StoreKit），未接插件时如实提示，不伪造成功
+extends ScreenBase
+
+const RARITY_FILTERS := ["all", "common", "rare", "epic", "legendary"]
+
+var _rarity: String = "all"
+var _list_box: VBoxContainer
+var _currency: Label
+var _overlay: CanvasLayer = null
+var _purchasing := false
+
+
+func _build() -> void:
+	var bar := topbar(Locale.t("home.shop", {}, "Shop"), "menu")
+	var ledger := UI.button(Locale.t("txn.title", {}, "Transactions"), UI.FS_SMALL)
+	ledger.custom_minimum_size = Vector2(130, 40)
+	ledger.pressed.connect(func() -> void: Router.go("transactions"))
+	bar.add_child(ledger)
+	var checkin := UI.button(Locale.t("shop.checkin", {}, "Daily Check-in"), UI.FS_SMALL)
+	checkin.custom_minimum_size = Vector2(150, 40)
+	checkin.pressed.connect(func() -> void: _claim_checkin(checkin))
+	bar.add_child(checkin)
+	content.add_child(bar)
+
+	var head := UI.hbox(12)
+	_currency = UI.label("", UI.FS_H2, UI.GOLD)
+	_currency.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_currency)
+	# 支付渠道贴在余额右边，玩家一眼知道这台机器会走哪个通道
+	var chan := UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
+	chan.text = "%s · %s" % [Locale.t("shop.pay_channel", {}, "Payment"),
+			Iap.channel_name()]
+	head.add_child(chan)
+	content.add_child(head)
+	_refresh_currency()
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	_list_box = UI.vbox(18)
+	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_list_box)
+
+	Meta.currency_changed.connect(func(_g: int, _m: int, _d: int) -> void: _refresh_currency())
+	# 原生内购异步回调失败时（收据缺失 / 校验没过）也走同一套提示，不必等买家返回商店页
+	Iap.failed.connect(_on_purchase_failed)
+	_rebuild_body()
+
+
+func _on_purchase_failed(reason: String) -> void:
+	match reason:
+		"receipt":
+			toast(Locale.t("shop.buy_failed_receipt", {}, "Purchase failed: receipt missing"))
+		"verify":
+			toast(Locale.t("shop.buy_failed_verify", {},
+					"Payment went through but verification failed — please contact support"))
+		_:
+			toast(Locale.t("shop.buy_failed", {}, "Purchase failed"))
+
+
+func _refresh_currency() -> void:
+	if _currency == null:
+		return
+	_currency.text = "%s  %d        %s  %d" % [
+		Locale.t("common.gold", {}, "Gold"), Meta.gold,
+		Locale.t("shop.gem", {}, "Gems"), Meta.gems]
+
+
+func _rebuild_body() -> void:
+	if _list_box == null:
+		return
+	for c in _list_box.get_children():
+		c.queue_free()
+	_build_gems()
+	_build_gold_exchange()
+	_build_heroes()
+	_build_cardbacks()
+	_build_cards()
+	_build_restore()
+
+
+# ── 恢复购买（源端置底的 restore_purchases）─────────────────
+#
+# 源端在商店最底部放「恢复购买记录」：iOS 换机/重装后，把已经付过钱但没入账的
+# 记录重新向 App Store 校验。Godot 侧 StoreKit 还没接，所以这里照实提示不可用，
+# 而不是把一个按不动的按钮藏起来——商店页少这一项，审核会直接问。
+func _build_restore() -> void:
+	_list_box.add_child(UI.vspace(10))
+	var btn := UI.ghost_button(Locale.t("shop.restore_purchases", {}, "Restore purchases"),
+			UI.FS_SMALL)
+	btn.custom_minimum_size = Vector2(0, 40)
+	btn.pressed.connect(_on_restore_purchases)
+	_list_box.add_child(btn)
+
+
+func _on_restore_purchases() -> void:
+	if not Iap.has_storekit():
+		toast(Locale.t("shop.storekit_missing", {},
+				"App Store in-app purchase is not wired on this build yet"))
+		return
+	toast(Locale.t("shop.restoring", {}, "Restoring purchases..."))
+	var got: int = await Iap.restore_purchases()
+	if got > 0:
+		toast(Locale.t("shop.restore_success", {"gems": str(got)}, "Restored"))
+		_refresh_currency()
+	else:
+		toast(Locale.t("shop.restore_failed", {}, "Restore failed"))
+
+
+# ── 卡背（对手手牌展示的那一面）────────────────────────────
+
+func _build_cardbacks() -> void:
+	_list_box.add_child(UI.section(Locale.t("shop.card_backs", {}, "Card backs")))
+	_list_box.add_child(UI.label(Locale.t("shop.card_backs_hint", {},
+			"The back of your hand — your opponent sees it every match."),
+			UI.FS_TINY, UI.TEXT_DIM))
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	for id in CardBackDefs.ids():
+		grid.add_child(_cardback_item(str(id)))
+	_list_box.add_child(grid)
+
+
+func _cardback_item(id: String) -> Control:
+	var owned := Meta.has_cardback(id)
+	var equipped := Meta.cardback == id
+	var holder := UI.panel(Color("#131a26"), 10, UI.GOLD if equipped else UI.LINE)
+	var v := UI.vbox(6)
+	holder.add_child(v)
+	var view := CardBackView.new()
+	view.setup(id, Vector2(92, 126))
+	view.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(view)
+	v.add_child(UI.label(CardBackDefs.display_name(id), UI.FS_SMALL,
+			UI.GOLD if equipped else UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var foot := UI.hbox(6)
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	if equipped:
+		foot.add_child(UI.label(Locale.t("shop.card_back_equipped", {}, "In use"),
+				UI.FS_TINY, UI.OK_GREEN))
+	elif owned:
+		var use := UI.button(Locale.t("shop.card_back_use", {}, "Use"), UI.FS_TINY)
+		use.custom_minimum_size = Vector2(84, 30)
+		use.pressed.connect(func() -> void:
+			Meta.equip_cardback(id)
+			toast(Locale.t("shop.card_back_equipped", {}, "In use"))
+			_rebuild_body())
+		foot.add_child(use)
+	else:
+		var sp := CardBackDefs.spec(id)
+		var g := int(sp["gold"])
+		var gm := int(sp["gems"])
+		var buy := UI.button("%s %d" % [Locale.t("common.gold", {}, "Gold"), g], UI.FS_TINY)
+		buy.custom_minimum_size = Vector2(0, 30)
+		buy.pressed.connect(func() -> void:
+			_ask_currency(id, g, gm, func(cur: String) -> void: _buy_cardback(id, cur)))
+		foot.add_child(buy)
+	v.add_child(foot)
+	return holder
+
+
+func _buy_cardback(id: String, currency: String) -> void:
+	var res := Meta.buy_cardback(id, currency)
+	if bool(res.get("ok", false)):
+		Meta.equip_cardback(id)
+		toast(Locale.t("shop.purchase_success_name",
+				{"name": CardBackDefs.display_name(id)}, "Purchased"))
+	else:
+		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+	_refresh_currency()
+	_rebuild_body()
+
+
+# ── 钻石充值（IAP / Xsolla）───────────────────────────────
+
+func _build_gems() -> void:
+	_list_box.add_child(UI.section("%s · %s" % [
+			Locale.t("shop.gems_title", {}, "Gems"),
+			Iap.channel_name()]))
+
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	var chan := Iap.channel()
+	for tier in ShopDefs.GEM_TIERS:
+		var gems := int(tier["gems"])
+		var bonus := ShopDefs.gem_bonus(gems, chan)
+		var card := UI.card(14)
+		var box := UI.vbox(6)
+		card.add_child(box)
+		box.add_child(UI.title("%d" % gems, UI.FS_H2, UI.GOLD))
+		box.add_child(UI.label(Locale.t("shop.gem", {}, "Gems"), UI.FS_TINY, UI.TEXT_DIM))
+		if bonus > 0:
+			box.add_child(UI.label("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")],
+					UI.FS_SMALL, UI.OK_GREEN))
+		else:
+			box.add_child(UI.label(" ", UI.FS_SMALL, UI.TEXT_DIM))
+		var btn := UI.primary_button(ShopDefs.usd_text(float(tier["usd"])))
+		btn.custom_minimum_size = Vector2(0, 46)
+		var sku := str(tier["sku"])
+		btn.pressed.connect(func() -> void: _on_buy_gems(sku))
+		box.add_child(btn)
+		if not Iap.supports_gems():
+			btn.disabled = true
+		grid.add_child(card)
+	_list_box.add_child(grid)
+
+	if not Iap.supports_gems():
+		_list_box.add_child(UI.label(
+				Locale.t("shop.storekit_missing", {},
+						"App Store in-app purchase is not wired on this build yet"),
+				UI.FS_SMALL, UI.BLOOD))
+
+
+func _on_buy_gems(sku: String) -> void:
+	if _purchasing:
+		return
+	_purchasing = true
+	var res: Dictionary = await Iap.buy_gems(sku)
+	_purchasing = false
+	match str(res.get("reason", "")):
+		"login":
+			# 源端 _requireLogin：弹窗讲清「购买前需要登录」，按钮直达登录页
+			_prompt_account(Locale.t("shop.need_login_title", {}, "Sign-in required"),
+					Locale.t("shop.need_login_desc", {}, "Sign in or register before buying"))
+		"need_account":
+			# 源端 _requirePaidAccount：游客不能买钻石，要邮箱注册账号
+			_prompt_account(Locale.t("shop.need_account_title", {}, "Account required"),
+					Locale.t("shop.need_account_desc", {},
+							"Guest accounts cannot buy gems — register with a valid email"))
+		"receipt":
+			toast(Locale.t("shop.buy_failed_receipt", {}, "Purchase failed: receipt missing"))
+		"verify":
+			toast(Locale.t("shop.buy_failed_verify", {},
+					"Payment went through but verification failed — please contact support"))
+		"gateway":
+			toast(Locale.t("shop.buy_failed", {}, "Purchase failed"))
+		"storekit_missing":
+			toast(Locale.t("shop.storekit_missing", {},
+					"App Store in-app purchase is not wired on this build yet"))
+		"cancelled":
+			# 用户自己点了取消：不弹错误，静默留在商店
+			pass
+		"timeout":
+			toast(Locale.t("shop.buy_timeout", {},
+					"No response from App Store — the order may still settle, check your balance later"))
+		"product":
+			toast(Locale.t("shop.buy_failed_product", {},
+					"Product not available in App Store Connect"))
+		_:
+			if bool(res.get("ok", false)):
+				if str(res.get("channel", "")) == "ios":
+					# 内购：收据已由服务端核销，钻石已到账，直接给结果弹窗
+					_refresh_currency()
+					_show_payment_result(int(res.get("gained", 0)))
+					return
+				toast(Locale.t("shop.payment_opened", {},
+						"Payment page opened — gems arrive after the receipt is confirmed"))
+				if str(res.get("channel", "")) == "xsolla":
+					# 网络渠道：等服务端 webhook 入账，再把差额补进本地，最后给结果弹窗
+					var got: int = await Iap.poll_balance()
+					if got > 0:
+						_refresh_currency()
+					_show_payment_result(got)
+
+
+## 支付结果弹窗（源端 AlertDialog）：只有「成功 / 处理中」两态，绝不误报失败。
+## 未确认入账时挂两个出口：平台申请售后 + 联系客服（category=payment）。
+func _show_payment_result(gained: int) -> void:
+	var ok := gained > 0
+	var title := Locale.t("shop.xsolla_success", {}, "Purchase complete") if ok \
+			else Locale.t("shop.xsolla_pending", {}, "Payment processing")
+	var desc := Locale.t("shop.xsolla_success_desc", {},
+			"Gems credited — check your balance") if ok \
+			else Locale.t("shop.xsolla_pending_desc", {},
+					"Order is being settled; gems arrive automatically after settlement")
+	_close_overlay()
+	var layer := _make_overlay(title)
+	var body: VBoxContainer = layer.get_meta("body")
+	var d := UI.label(desc, UI.FS_SMALL, UI.TEXT_DIM)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(480, 0)
+	body.add_child(d)
+	body.add_child(UI.vspace(4))
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	if not ok:
+		var sale := UI.button(Locale.t("shop.after_sales", {}, "Request refund"), UI.FS_SMALL)
+		sale.add_theme_color_override("font_color", UI.BLOOD)
+		sale.pressed.connect(_open_after_sales)
+		row.add_child(sale)
+		var support := UI.button(Locale.t("home.contact_support", {}, "Contact support"), UI.FS_SMALL)
+		support.pressed.connect(func() -> void:
+			_close_overlay()
+			_support_dialog("payment"))
+		row.add_child(support)
+	var done := UI.primary_button(Locale.t("ok", {}, "OK"))
+	done.custom_minimum_size = Vector2(120, 42)
+	done.pressed.connect(_close_overlay)
+	row.add_child(done)
+	body.add_child(row)
+
+
+## 账号提示弹窗（源端 _promptAccount）：取消 / 登录注册，两者都关闭弹窗。
+## 源端这里永远返回 false —— 点完跳登录页，付款流程这一轮就结束。
+func _prompt_account(title_text: String, desc_text: String) -> void:
+	_close_overlay()
+	var layer := _make_overlay(title_text)
+	var body: VBoxContainer = layer.get_meta("body")
+	var d := UI.label(desc_text, UI.FS_SMALL, UI.TEXT_DIM)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(460, 0)
+	body.add_child(d)
+	body.add_child(UI.vspace(4))
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel := UI.button(Locale.t("shop.cancel", {}, "Cancel"), UI.FS_SMALL)
+	cancel.pressed.connect(_close_overlay)
+	row.add_child(cancel)
+	var go := UI.primary_button(Locale.t("shop.login_register", {}, "Sign in / Register"))
+	go.custom_minimum_size = Vector2(160, 42)
+	go.pressed.connect(func() -> void:
+		_close_overlay()
+		Router.go("account"))
+	row.add_child(go)
+	body.add_child(row)
+
+
+## 售后：Apple 支付问题走 reportaproblem，其余走 Xsolla 帮助中心（同源端）
+func _open_after_sales() -> void:
+	var url := "https://reportaproblem.apple.com" if Iap.channel() == "ios" \
+			else "https://help.xsolla.com"
+	OS.shell_open(url)
+
+
+## 商店内客服：与主页同一个接口，只是带上 category=payment 便于服务端分流
+func _support_dialog(category: String) -> void:
+	if not Api.has_account():
+		toast(Locale.t("home.login_first_support", {}, "Sign in to contact support"))
+		return
+	_close_overlay()
+	var layer := _make_overlay(Locale.t("support.title", {}, "Contact support"))
+	var body: VBoxContainer = layer.get_meta("body")
+	var msg := TextEdit.new()
+	msg.custom_minimum_size = Vector2(460, 120)
+	msg.placeholder_text = Locale.t("support.message_hint", {}, "Describe your issue")
+	msg.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	body.add_child(msg)
+	var contact := LineEdit.new()
+	contact.placeholder_text = Locale.t("support.contact_hint", {}, "Contact (optional)")
+	body.add_child(contact)
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel := UI.button(Locale.t("common.cancel", {}, "Cancel"), UI.FS_SMALL)
+	cancel.pressed.connect(_close_overlay)
+	row.add_child(cancel)
+	var submit := UI.button(Locale.t("support.submit", {}, "Submit"), UI.FS_SMALL)
+	submit.pressed.connect(func() -> void:
+		var text := msg.text.strip_edges()
+		if text == "":
+			toast(Locale.t("support.message_hint", {}, "Message required"))
+			return
+		submit.disabled = true
+		var res: Dictionary = await Api.support_ticket(text, contact.text.strip_edges(), category)
+		if bool(res.get("ok", false)):
+			toast(Locale.t("support.sent", {}, "Submitted"))
+			_close_overlay()
+		else:
+			submit.disabled = false
+			toast(Locale.t("support.fail", {}, "Submit failed")))
+	row.add_child(submit)
+	body.add_child(row)
+
+
+# ── 钻石换金币 ─────────────────────────────────────────────
+
+func _build_gold_exchange() -> void:
+	_list_box.add_child(UI.section(Locale.t("shop.gold_title", {}, "Gold")))
+	var row := UI.hbox(12)
+	for tier in ShopDefs.GOLD_EXCHANGE:
+		var gems_cost := int(tier["gems"])
+		var gold_gain := int(tier["gold"])
+		var card := UI.card(14)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var box := UI.vbox(6)
+		card.add_child(box)
+		box.add_child(UI.title("%d %s" % [gold_gain, Locale.t("common.gold", {}, "Gold")],
+				UI.FS_H3, UI.GOLD))
+		var btn := UI.button("%s %d" % [Locale.t("shop.gem", {}, "Gems"), gems_cost])
+		btn.custom_minimum_size = Vector2(0, 42)
+		btn.pressed.connect(func() -> void:
+			if Meta.exchange_gold(gems_cost, gold_gain):
+				toast("+%d %s" % [gold_gain, Locale.t("common.gold", {}, "Gold")])
+			else:
+				toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
+			_refresh_currency())
+		box.add_child(btn)
+		row.add_child(card)
+	_list_box.add_child(row)
+
+
+# ── 英雄直购 ───────────────────────────────────────────────
+
+func _build_heroes() -> void:
+	# 源端每 8 小时只挂 4 个英雄（_heroShopCache 为周期种子），不是全量目录
+	var head := UI.section(Locale.t("shop.hero_shop", {}, "Heroes"))
+	_list_box.add_child(head)
+	_list_box.add_child(UI.label(
+			Locale.t("shop.hero_shop_refresh", {"code": ShopDefs.cycle_code()},
+					"Refreshes every cycle · batch %s" % ShopDefs.cycle_code()),
+			UI.FS_TINY, UI.TEXT_DIM))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	var heroes := ShopDefs.cycle_pick(Database.all_heroes(),
+			ShopDefs.CYCLE_HERO_COUNT, ShopDefs.cycle_seed() + 1)
+	for h in heroes:
+		var owned := Meta.hero_unlocked(h.id)
+		var card := UI.card(10)
+		var box := UI.vbox(4)
+		card.add_child(box)
+
+		var art := TextureRect.new()
+		var tex := Database.hero_texture(h.id)
+		if tex != null:
+			art.texture = tex
+		art.custom_minimum_size = Vector2(0, 150)
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.clip_contents = true
+		box.add_child(art)
+
+		box.add_child(UI.title(Locale.hero_name(h), UI.FS_BODY, UI.TEXT))
+		box.add_child(UI.label("%s · %s" % [Locale.class_name_of(h.class_id),
+				Locale.hero_kingdom(h)], UI.FS_TINY, UI.TEXT_DIM))
+
+		if owned:
+			box.add_child(UI.label(Locale.t("shop.owned", {}, "Owned"), UI.FS_SMALL, UI.OK_GREEN))
+		else:
+			var price := ShopDefs.hero_price(h.id)
+			var gem := ShopDefs.hero_gem_price(h.id)
+			var btn := UI.button("%d" % price, UI.FS_SMALL)
+			btn.custom_minimum_size = Vector2(0, 38)
+			var hid: String = str(h.id)
+			btn.pressed.connect(func() -> void: _ask_currency(hid, price, gem,
+					func(cur: String) -> void: _do_buy_hero(hid, cur)))
+			box.add_child(btn)
+		grid.add_child(card)
+	_list_box.add_child(grid)
+
+
+func _do_buy_hero(hero_id: String, currency: String) -> void:
+	var res := Meta.buy_hero(hero_id, currency)
+	if bool(res.get("ok", false)):
+		var h := Database.hero(hero_id)
+		toast(Locale.t("shop.purchase_success_name",
+				{"name": Locale.hero_name(h) if h != null else hero_id},
+				"Purchased"))
+		check_achievements_safe()
+	else:
+		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+	_refresh_currency()
+	_rebuild_body()
+
+
+# ── 卡牌直购 ───────────────────────────────────────────────
+
+func _build_cards() -> void:
+	# 源端卡牌商店：从非普通卡里按 8 小时种子洗牌取 6 张。
+	# 稀有度筛选是这批之外的事——源端没有筛选行，这里保留筛选只是让已轮到的卡好找，
+	# 但候选池仍受「本批 6 张」限制，不会因为点筛选就放出全部卡。
+	_list_box.add_child(UI.section(Locale.t("shop.card_shop", {}, "Cards")))
+	_list_box.add_child(UI.label(
+			Locale.t("shop.card_shop_refresh", {"code": ShopDefs.cycle_code()},
+					"Refreshes every cycle · batch %s" % ShopDefs.cycle_code()),
+			UI.FS_TINY, UI.TEXT_DIM))
+
+	var pool: Array = []
+	for c in Database.all_cards():
+		if c.rarity != Enums.COMMON:
+			pool.append(c)
+	var batch := ShopDefs.cycle_pick(pool, ShopDefs.CYCLE_CARD_COUNT, ShopDefs.cycle_seed())
+
+	var filter_row := UI.hbox(6)
+	for r in RARITY_FILTERS:
+		var b := UI.button(Locale.t("rarity.%s" % r, {}, r), UI.FS_SMALL)
+		b.custom_minimum_size = Vector2(84, 32)
+		if _rarity == r:
+			b.add_theme_stylebox_override("normal",
+					UI.stylebox(Color(UI.GOLD, 0.28), 8, UI.GOLD, 1, 10))
+		var key: String = r
+		b.pressed.connect(func() -> void:
+			_rarity = key
+			_rebuild_body())
+		filter_row.add_child(b)
+	_list_box.add_child(filter_row)
+
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	if batch.is_empty():
+		_list_box.add_child(UI.label(Locale.t("shop.no_recommend", {}, "No cards this batch"),
+				UI.FS_SMALL, UI.TEXT_DIM))
+		return
+	for c in batch:
+		if _rarity != "all" and MetaDefs._rarity_key(c.rarity) != _rarity:
+			continue
+		var holder := UI.vbox(3)
+		var view := CardView.new()
+		view.setup(c, "small")
+		view.resize_to(Vector2(132, 186))
+		var card_ref: CardData = c
+		view.clicked.connect(func(_uid: String) -> void: _confirm_buy(card_ref))
+		holder.add_child(view)
+		var price := MetaDefs.card_price(c)
+		holder.add_child(UI.label("%d" % price, UI.FS_TINY, UI.GOLD,
+				HORIZONTAL_ALIGNMENT_CENTER))
+		grid.add_child(holder)
+	_list_box.add_child(grid)
+
+
+func _confirm_buy(card: CardData) -> void:
+	var price := MetaDefs.card_price(card)
+	var gem := MetaDefs.gem_price(price)
+	_ask_currency(card.base_id, price, gem,
+			func(cur: String) -> void: _do_buy_card(card, cur))
+
+
+func _do_buy_card(card: CardData, currency: String) -> void:
+	var res := Meta.buy_card(card.base_id, currency)
+	if bool(res.get("ok", false)):
+		toast(Locale.t("shop.purchase_success_name",
+				{"name": Locale.card_name(card)}, "Purchased"))
+	else:
+		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+	_refresh_currency()
+	_rebuild_body()
+
+
+## 明码直购：金币 / 钻石二选一（源端 _chooseCurrency 的对应物）
+func _ask_currency(asset_id: String, gold_price: int, gem_price: int,
+		on_pick: Callable) -> void:
+	if _overlay != null:
+		_overlay.queue_free()
+	var title_text := asset_id
+	var card := Database.make_card(asset_id)
+	if card != null:
+		title_text = Locale.card_name(card)
+	else:
+		var h := Database.hero(asset_id)
+		if h != null:
+			title_text = Locale.hero_name(h)
+		elif CardBackDefs.spec(asset_id)["id"] == asset_id:
+			title_text = CardBackDefs.display_name(asset_id)
+	_overlay = _make_overlay(title_text)
+	var body: VBoxContainer = _overlay.get_meta("body")
+	body.add_child(UI.label(Locale.t("shop.choose_payment", {}, "Choose payment"),
+			UI.FS_SMALL, UI.TEXT_DIM))
+	var row := UI.hbox(10)
+	var gold_btn := UI.button("%s %d" % [Locale.t("common.gold", {}, "Gold"), gold_price])
+	gold_btn.custom_minimum_size = Vector2(0, 46)
+	gold_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gold_btn.pressed.connect(func() -> void:
+		_close_overlay()
+		on_pick.call("gold"))
+	var gem_btn := UI.button("%s %d" % [Locale.t("shop.gem", {}, "Gems"), gem_price])
+	gem_btn.custom_minimum_size = Vector2(0, 46)
+	gem_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gem_btn.pressed.connect(func() -> void:
+		_close_overlay()
+		on_pick.call("gem"))
+	row.add_child(gold_btn)
+	row.add_child(gem_btn)
+	body.add_child(row)
+
+
+# ── 杂项 ───────────────────────────────────────────────────
+
+func check_achievements_safe() -> void:
+	if Meta.has_method("check_achievements"):
+		Meta.check_achievements()
+
+
+func _claim_checkin(btn: Button) -> void:
+	btn.disabled = true
+	var res: Dictionary = await Api.checkin()
+	if bool(res.get("success", false)):
+		var gained := int(res.get("gold", 0))
+		if gained > 0:
+			Meta.add_gold(gained)
+			Meta.log_txn("checkin", gained, "gold", "daily")
+		btn.text = Locale.t("shop.checked_in", {}, "Checked in today")
+		toast("+%d %s" % [gained, Locale.t("common.gold", {}, "Gold")])
+	else:
+		btn.disabled = false
+		btn.text = Locale.t("shop.checkin", {}, "Daily Check-in")
+		toast(Locale.t("matchmaking.error", {}, "Network unavailable"))
+
+
+func _make_overlay(title_text: String) -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := UI.panel(UI.PANEL, 16, UI.GOLD_DIM)
+	panel.custom_minimum_size = Vector2(520, 0)
+	center.add_child(panel)
+	var body := UI.vbox(14)
+	panel.add_child(body)
+	body.add_child(UI.title(title_text, UI.FS_H3, UI.GOLD))
+	layer.set_meta("body", body)
+	var close_on_click := Button.new()
+	close_on_click.flat = true
+	close_on_click.set_anchors_preset(Control.PRESET_FULL_RECT)
+	close_on_click.modulate = Color(1, 1, 1, 0)
+	layer.add_child(close_on_click)
+	close_on_click.pressed.connect(func() -> void: _close_overlay())
+	return layer
+
+
+func _close_overlay() -> void:
+	if _overlay != null and is_instance_valid(_overlay):
+		_overlay.queue_free()
+	_overlay = null

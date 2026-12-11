@@ -1,0 +1,370 @@
+## 卡牌图鉴：按学派 / 类型筛选，点开看详情。
+extends ScreenBase
+
+var _owner_filter: String = "all"
+## all / owned / trial / unowned —— 对齐源端 card_library 的拥有状态筛选
+var _status_filter: String = "all"
+var _type_filter: int = -1
+## 网格里的卡面尺寸（手牌比例 126:178）
+const GRID_CARD := Vector2(110, 155)
+## 右侧详情的大卡面（同样比例，只是放大）
+const PREVIEW_CARD := Vector2(300, 424)
+var _grid: GridContainer
+var _scroll: ScrollContainer
+var _detail: VBoxContainer
+var _side: Control
+var _preview: CardView = null
+var _selected: CardData = null
+var _count_label: Label
+
+
+## 源端 card_library_screen.dart 有 3 处 AdBannerSlot（Tab 内与详情下方），Web 才有。
+func _init() -> void:
+	wants_banner = true
+
+
+func _build() -> void:
+	content.add_child(topbar(Locale.t("card_library.title", {}, "Card Library")))
+
+	var filters := UI.hbox(6)
+	_add_filter_button(filters, "all", Locale.t("card_library.all", {}, "All"))
+	for owner in Enums.OWNERS:
+		_add_filter_button(filters, owner, Locale.class_name_of(owner))
+	content.add_child(filters)
+
+	# 拥有状态：卡池是「初始卡 + 每周试用 8 张 + 商店购买」，其余只能看不能用
+	var status_row := UI.hbox(6)
+	_add_status_button(status_row, "all", Locale.t("card_library.all", {}, "All"))
+	_add_status_button(status_row, "owned", Locale.t("card_library.owned", {}, "Owned"))
+	_add_status_button(status_row, "trial", Locale.t("card_library.trial", {}, "Trial"))
+	_add_status_button(status_row, "unowned", Locale.t("card_library.unowned", {}, "Not owned"))
+	_add_status_button(status_row, "wishlist", Locale.t("card_library.wishlist_count",
+			{"count": str(Meta.favorites.size())},
+			"Wishlist (%d)" % Meta.favorites.size()))
+	content.add_child(status_row)
+
+	var type_row := UI.hbox(6)
+	_add_type_button(type_row, -1, Locale.t("card_library.all_cards", {}, "All Cards"))
+	_add_type_button(type_row, Enums.MINION, Locale.t("card_library.type_minion", {}, "Minion"))
+	_add_type_button(type_row, Enums.SPELL, Locale.t("card_library.type_spell", {}, "Spell"))
+	_add_type_button(type_row, Enums.WEAPON, Locale.t("card_library.type_weapon", {}, "Weapon"))
+	var deck_btn := UI.button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
+	deck_btn.custom_minimum_size = Vector2(112, 32)
+	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
+	type_row.add_child(deck_btn)
+	_count_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	type_row.add_child(_count_label)
+	content.add_child(type_row)
+
+	var body := UI.hbox(18)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var scroll := ScrollContainer.new()
+	_scroll = scroll
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_grid = GridContainer.new()
+	_grid.columns = 7
+	get_viewport().size_changed.connect(_relayout)
+	# 列数必须按网格实际可用宽度算：viewport 宽减掉导航栏和边距只是估算，
+	# iOS 横屏（1560 逻辑宽）下会多算 108px，最后整列卡被右侧详情面板压掉一半
+	scroll.resized.connect(_relayout)
+	_grid.add_theme_constant_override("h_separation", 12)
+	_grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(_grid)
+	body.add_child(scroll)
+
+	var side := UI.panel(Color("#121a26"), 14, UI.LINE)
+	_side = side
+	side.resized.connect(func() -> void: _fit_preview())
+	side.custom_minimum_size = Vector2(352, 0)
+	# 详情里塞了大卡面，矮窗口要能滚，否则卡底被裁（又一次"显示不全"）
+	var side_scroll := ScrollContainer.new()
+	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_detail = UI.vbox(10)
+	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side_scroll.add_child(_detail)
+	side.add_child(side_scroll)
+	body.add_child(side)
+	content.add_child(body)
+
+	_relayout()
+	_fill_grid()
+	_fill_detail()
+
+
+func _add_filter_button(row: HBoxContainer, owner: String, text: String) -> void:
+	var b := UI.button(text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(80, 32)
+	if _owner_filter == owner:
+		b.add_theme_stylebox_override("normal",
+				UI.stylebox(Color(UI.class_color(owner), 0.35), 8, UI.GOLD, 1, 10))
+	b.pressed.connect(func() -> void:
+		_owner_filter = owner
+		_rebuild())
+	row.add_child(b)
+
+
+func _add_status_button(row: HBoxContainer, status: String, text: String) -> void:
+	var b := UI.button(text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(88, 32)
+	if _status_filter == status:
+		b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+	b.pressed.connect(func() -> void:
+		_status_filter = status
+		_rebuild())
+	row.add_child(b)
+
+
+func _add_type_button(row: HBoxContainer, type_id: int, text: String) -> void:
+	var b := UI.button(text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(88, 32)
+	if _type_filter == type_id:
+		b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+	b.pressed.connect(func() -> void:
+		_type_filter = type_id
+		_rebuild())
+	row.add_child(b)
+
+
+func _visible_cards() -> Array[CardData]:
+	var out: Array[CardData] = []
+	var owned := Decks.owned_ids()
+	var trial := Decks.trial_ids()
+	for c in Database.all_cards():
+		if _owner_filter != "all" and c.owner != _owner_filter:
+			continue
+		if _type_filter >= 0 and c.type != _type_filter:
+			continue
+		var is_owned := owned.has(c.base_id)
+		var is_trial := trial.has(c.base_id) and not is_owned
+		match _status_filter:
+			"owned":
+				if not is_owned:
+					continue
+			"trial":
+				if not is_trial:
+					continue
+			"unowned":
+				if is_owned or is_trial:
+					continue
+			"wishlist":
+				if not Meta.is_favorite(c.base_id):
+					continue
+		out.append(c)
+	return out
+
+
+func _fill_grid() -> void:
+	for child in _grid.get_children():
+		child.queue_free()
+	var cards := _visible_cards()
+	var owned := Decks.owned_ids()
+	var trial := Decks.trial_ids()
+	if _count_label != null:
+		# 三个数分开写：拥有多少、当周试用多少、图鉴总共多少
+		# 之前只有一个「全部卡牌 (196)」，玩家会误以为这些卡自己都已经有了
+		_count_label.text = "%s · %s %d · %s" % [
+			Locale.t("card_library.owned_count", {"count": str(owned.size())},
+					"Owned %d" % owned.size()),
+			Locale.t("card_library.trial", {}, "Trial"), trial.size(),
+			Locale.t("card_library.all_cards_count",
+					{"count": str(Database.all_cards().size())},
+					"All %d" % Database.all_cards().size())]
+	if cards.is_empty() and _status_filter == "wishlist":
+		var empty := UI.vbox(8)
+		empty.custom_minimum_size = Vector2(0, 120)
+		empty.add_child(UI.title(Locale.t("card_library.wishlist_empty", {},
+				"Wishlist is empty"), UI.FS_H3, UI.TEXT_DIM))
+		empty.add_child(UI.label(Locale.t("card_library.wishlist_hint", {},
+				"Tap \"Add to wishlist\" in a card's details"), UI.FS_SMALL, UI.TEXT_DIM))
+		_grid.columns = 1
+		_grid.add_child(empty)
+		return
+	for c in cards:
+		var view := CardView.new()
+		view.setup(c, "small", false)
+		view.resize_to(GRID_CARD)
+		view.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var is_owned := owned.has(c.base_id)
+		if is_owned:
+			view.badge = "owned"
+		elif trial.has(c.base_id):
+			view.badge = "trial"
+		else:
+			view.locked = true
+		view.clicked.connect(func(uid: String) -> void:
+			_selected = Database.template(uid)
+			_fill_detail())
+		_grid.add_child(view)
+
+
+func _fill_detail() -> void:
+	for child in _detail.get_children():
+		child.queue_free()
+	if _selected == null:
+		_detail.add_child(UI.label(Locale.t("card_library.search_hint", {},
+				"Select a card to see details"), UI.FS_SMALL, UI.TEXT_DIM))
+		return
+	var c := _selected
+	_detail.add_child(UI.title(Locale.card_name(c), UI.FS_H3, UI.TEXT))
+	var meta_line := "%s · %s · %s" % [
+			Locale.class_name_of(c.owner), Locale.rarity_name(c.rarity),
+			_type_name(c.type)]
+	_detail.add_child(UI.label(meta_line, UI.FS_TINY, UI.TEXT_DIM))
+	# 身材/费用一行（源端 card_library.card_stats，只有随从有攻防）
+	if c.is_minion():
+		_detail.add_child(UI.label(Locale.t("card_library.card_stats", {
+				"cost": str(c.cost), "attack": str(c.attack), "health": str(c.health)},
+				"%d⚔%d ❤%d" % [c.cost, c.attack, c.health]), UI.FS_SMALL, UI.GOLD))
+
+	# 拥有状态（同一行里带上重复张数，省一行高度留给卡面）
+	var owned := Decks.owned_ids()
+	var trial := Decks.trial_ids()
+	var state_text := Locale.t("card_library.unowned", {}, "Not owned")
+	var state_col := UI.TEXT_DIM
+	if owned.has(c.base_id):
+		state_text = Locale.t("card_library.owned", {}, "Owned")
+		state_col = UI.OK_GREEN
+	elif trial.has(c.base_id):
+		state_text = Locale.t("card_library.trial", {}, "Trial")
+		state_col = UI.JADE
+	var state_row := UI.hbox(8)
+	state_row.add_child(UI.label(state_text, UI.FS_SMALL, state_col))
+	if owned.has(c.base_id):
+		var counts := Meta.card_count(c.base_id)
+		if counts > 1:
+			state_row.add_child(UI.label(Locale.t("card_library.owned_count_x",
+					{"n": str(counts)}, "Owned ×%d" % counts), UI.FS_TINY, UI.OK_GREEN))
+	_detail.add_child(state_row)
+
+	# 卡面：宽度跟侧栏实际宽度走，锁 2:3 并居中 —— 整张卡完整可见，
+	# 不再用固定 300×424 逼玩家滚动才能看到下半张。
+	var avail_w := 300.0
+	if _detail != null and _detail.size.x > 1.0:
+		avail_w = _detail.size.x
+	elif _side != null and _side.size.x > 1.0:
+		avail_w = _side.size.x - 36.0
+	var cw := clampf(avail_w - 4.0, 150.0, 300.0)
+	_preview = CardView.new()
+	_preview.setup(c, "preview")
+	_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_detail.add_child(_preview)
+	_fit_preview()
+	_fit_preview_soon()
+
+	var desc := UI.label(Locale.card_desc(c), UI.FS_SMALL, UI.TEXT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail.add_child(desc)
+	var flavor := UI.label(Locale.card_flavor(c), UI.FS_TINY, UI.TEXT_DIM)
+	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail.add_child(flavor)
+
+	# 动作区：看过卡面之后再决定怎么处理，所以统一压到最下面、逐行铺满
+	if owned.has(c.base_id) and c.rarity == Enums.COMMON:
+		var dust_btn := UI.ghost_button(Locale.t("card_library.dust_action", {},
+				"Disenchant"), UI.FS_SMALL)
+		dust_btn.custom_minimum_size = Vector2(0, 38)
+		dust_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dust_btn.pressed.connect(func() -> void: _disenchant(c))
+		_detail.add_child(dust_btn)
+
+	var fav := Meta.is_favorite(c.base_id)
+	var fav_btn := UI.button(Locale.t("card_library.wishlist_remove" if fav
+			else "card_library.wishlist_add", {}, "Remove from wishlist" if fav
+			else "Add to wishlist"), UI.FS_SMALL)
+	fav_btn.custom_minimum_size = Vector2(0, 38)
+	fav_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var base_id := c.base_id
+	fav_btn.pressed.connect(func() -> void:
+		Meta.toggle_favorite(base_id)
+		_fill_detail())
+	_detail.add_child(fav_btn)
+
+	if not owned.has(c.base_id):
+		var go := UI.button(Locale.t("shop.title", {}, "Shop"), UI.FS_SMALL)
+		go.custom_minimum_size = Vector2(0, 38)
+		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		go.pressed.connect(func() -> void: Router.go("shop"))
+		_detail.add_child(go)
+
+## 布局还没跑完时子节点高度全是 0，等两帧再量一次，卡面尺寸才是终值
+func _fit_preview_soon() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_fit_preview()
+
+
+## 卡面按「宽度」和「面板剩余高度」双向约束：2:3 比例不变，整张卡始终在面板里完整可见。
+## 竖屏时面板矮，卡就跟着缩小，而不是按 300 宽画出去被裁掉下半张。
+func _fit_preview() -> void:
+	if _preview == null or not is_instance_valid(_preview):
+		return
+	var avail_w := 300.0
+	if _detail != null and is_instance_valid(_detail) and _detail.size.x > 1.0:
+		avail_w = _detail.size.x
+	elif _side != null and is_instance_valid(_side) and _side.size.x > 1.0:
+		avail_w = _side.size.x - 36.0
+	var cw := clampf(avail_w - 4.0, 150.0, 300.0)
+	if _side != null and is_instance_valid(_side) and _side.size.y > 160.0:
+		# 卡面之外的内容（卡名/类型/状态/描述/风味/按钮）实测高度，再扣间距与内边距：
+		# 硬编码预留值在 720 高的桌面上会把卡压到 150 宽，实测才准
+		var others := 0.0
+		var rows := 0
+		if _detail != null and is_instance_valid(_detail):
+			for ch in _detail.get_children():
+				if ch == _preview or not (ch is Control):
+					continue
+				others += (ch as Control).size.y
+				rows += 1
+		if others > 20.0:
+			others += 10.0 * float(rows) + 20.0
+			var by_h := (_side.size.y - others) / 1.4133
+			cw = clampf(minf(cw, by_h), 132.0, 300.0)
+	_preview.resize_to(Vector2(cw, round(cw * 1.4133)))
+
+
+## 列数按可用宽度算，宽屏不留大片空白，窄屏也不挤出横条
+func _relayout() -> void:
+	# 页面重建后旧网格可能已释放，size_changed 还会回调到旧实例上
+	if _grid == null or not is_instance_valid(_grid):
+		return
+	var avail := get_viewport_rect().size.x - 352.0 - 18.0 - 168.0
+	if _scroll != null and is_instance_valid(_scroll) and _scroll.size.x > 0.0:
+		avail = _scroll.size.x
+	var cols := clampi(int((avail + 12.0) / (GRID_CARD.x + 12.0)), 3, 12)
+	if _grid.columns != cols:
+		_grid.columns = cols
+
+
+## 分解一张已拥有的普通卡：源端返 5 钻 + 1 金，然后刷新页面
+func _disenchant(c: CardData) -> void:
+	var res: Dictionary = Meta.disenchant_card(c.base_id)
+	if not bool(res.get("ok", false)):
+		toast(Locale.t("card_library.dust_failed", {}, "Can't disenchant this card"))
+		return
+	toast(Locale.t("card_library.dust_done", {
+			"gems": str(int(res.get("gems", 0))),
+			"gold": str(int(res.get("gold", 0)))},
+			"+%d gems, +%d gold" % [int(res.get("gems", 0)), int(res.get("gold", 0))]))
+	_rebuild()
+
+
+func _type_name(t: int) -> String:
+	match t:
+		Enums.SPELL:
+			return Locale.t("card_library.type_spell", {}, "Spell")
+		Enums.WEAPON:
+			return Locale.t("card_library.type_weapon", {}, "Weapon")
+		_:
+			return Locale.t("card_library.type_minion", {}, "Minion")
+
+
+func _rebuild() -> void:
+	for child in content.get_children():
+		child.queue_free()
+	await get_tree().process_frame
+	_build()

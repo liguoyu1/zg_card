@@ -1,0 +1,307 @@
+## 成就（含玩家统计）：与 Flutter `achievement_screen.dart` 同结构。
+##
+## 两页签：
+##   1. 成就——完成度圆环 + 已解锁数 + 等级 + 称号，7 类筛选，逐条进度条
+##   2. 统计——场次/伤害/金币/连胜/收藏/英雄胜场 + 最近 10 场对战
+##
+## 胜率类成就在样本不足 20 场时进度显示 0（源实现同样如此，避免「2 胜 2 场 = 100%」假满条）。
+extends ScreenBase
+
+## 带称号的成就（源的 titleReward 非空项）；称号文本走 achievement.<id>.reward
+const TITLED := [
+	"ach_50_wins", "ach_100_wins", "ach_200_wins", "ach_500_wins",
+	"ach_collect_150", "ach_adventure_all",
+	"ach_damage_5k", "ach_damage_10k", "ach_damage_20k",
+	"ach_gold_10k", "ach_streak_10", "ach_streak_20",
+	"ach_hero_sunbin_50", "ach_hero_wuqi_50", "ach_hero_lianpo_50",
+	"ach_hero_suqing_50", "ach_hero_zhangyi_50", "ach_hero_guiguzi_50",
+]
+
+const CATEGORIES := ["all", "battle", "collection", "adventure", "gold", "streak", "hero"]
+const CAT_MATCH := {
+	"battle": ["win", "match", "damage", "winrate"],
+	"collection": ["collect"],
+	"adventure": ["adventure"],
+	"gold": ["gold"],
+	"streak": ["streak"],
+	"hero": ["hero"],
+}
+
+var _tab: int = 0
+var _cat: String = "all"
+var _tabs: HBoxContainer
+var _body: VBoxContainer
+var _scroll: ScrollContainer
+
+
+func portrait_base() -> bool:
+	return true
+
+
+## 源端 achievement_screen.dart 有 2 处 AdBannerSlot。
+func _init() -> void:
+	wants_banner = true
+
+
+func _build() -> void:
+	content.add_child(topbar(Locale.t("achievement.title", {}, "Achievements"), "menu"))
+
+	_tabs = UI.hbox(8)
+	content.add_child(_tabs)
+	content.add_child(UI.hsep())
+
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(_scroll)
+	_body = UI.vbox(10)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_body)
+
+	_refresh()
+
+
+func _refresh() -> void:
+	_rebuild_tabs()
+	_rebuild_body()
+
+
+func _rebuild_tabs() -> void:
+	for c in _tabs.get_children():
+		c.queue_free()
+	var labels := [
+		Locale.t("achievement.title", {}, "Achievements"),
+		Locale.t("achievement.stats_title", {}, "Stats"),
+	]
+	for i in labels.size():
+		var btn := UI.button(labels[i], UI.FS_SMALL)
+		if i == _tab:
+			btn.modulate = UI.GOLD
+		var idx := i
+		btn.pressed.connect(func() -> void:
+			_tab = idx
+			_refresh())
+		_tabs.add_child(btn)
+
+
+func _rebuild_body() -> void:
+	for c in _body.get_children():
+		c.queue_free()
+	if _tab == 0:
+		_build_overview()
+		_build_category_bar()
+		_build_list()
+	else:
+		_build_stats()
+
+
+# ── 成就页 ─────────────────────────────────────────────────
+
+func _build_overview() -> void:
+	var total := MetaDefs.ACHIEVEMENTS.size()
+	var done := Meta.achievements.size()
+	var card := UI.panel(UI.PANEL_LIGHT, 14, UI.GOLD_DIM)
+	_body.add_child(card)
+	var row := UI.hbox(14)
+	card.add_child(row)
+
+	var ring := ProgressRing.new()
+	ring.custom_minimum_size = Vector2(64, 64)
+	ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ring)
+	ring.set_value(0.0 if total == 0 else float(done) / float(total))
+
+	var info := UI.vbox(4)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+	info.add_child(UI.label(Locale.t("achievement.unlocked_count", {
+		"unlocked": str(done), "total": str(total)}, "%d/%d" % [done, total]),
+		UI.FS_H3, UI.TEXT))
+	info.add_child(UI.label(Locale.t("achievement.level_label", {
+		"level": str(Meta.level)}, "Level %d" % Meta.level), UI.FS_SMALL, UI.TEXT_DIM))
+
+	var title := _current_title()
+	if title != "":
+		var chip := UI.panel(Color("#2a2116"), 6, UI.GOLD_DIM)
+		chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		chip.add_child(UI.label(title, UI.FS_TINY, UI.GOLD))
+		info.add_child(chip)
+
+
+## 已解锁成就里最后一条带称号的（源的取法：titles.last）
+func _current_title() -> String:
+	var best := ""
+	for a in MetaDefs.ACHIEVEMENTS:
+		var id := str(a["id"])
+		if not TITLED.has(id):
+			continue
+		if Meta.achievements.has(id):
+			best = Locale.t("achievement.%s.reward" % id, {}, "")
+	if best == "":
+		return ""
+	return Locale.t("achievement.reward_title", {"title": best}, best)
+
+
+func _build_category_bar() -> void:
+	var bar := HFlowContainer.new()
+	bar.add_theme_constant_override("h_separation", 8)
+	bar.add_theme_constant_override("v_separation", 6)
+	_body.add_child(bar)
+	for cat in CATEGORIES:
+		var btn := UI.button(Locale.t("achievement.categories.%s" % cat, {}, cat), UI.FS_SMALL)
+		if cat == _cat:
+			btn.modulate = UI.GOLD
+		var key := str(cat)
+		btn.pressed.connect(func() -> void:
+			_cat = key
+			_refresh())
+		bar.add_child(btn)
+
+
+func _matches_category(id: String) -> bool:
+	if _cat == "all":
+		return true
+	for needle in CAT_MATCH.get(_cat, []):
+		if id.find(needle) >= 0:
+			return true
+	return false
+
+
+func _build_list() -> void:
+	var shown := 0
+	for a in MetaDefs.ACHIEVEMENTS:
+		var id := str(a["id"])
+		if not _matches_category(id):
+			continue
+		shown += 1
+		_body.add_child(_row(a, Meta.achievements.has(id)))
+	if shown == 0:
+		_body.add_child(UI.label(Locale.t("achievement.filter_all", {}, "-"),
+				UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _row(a: Dictionary, unlocked: bool) -> Control:
+	var id := str(a["id"])
+	var card := UI.panel(UI.PANEL_LIGHT if unlocked else UI.PANEL, 10,
+			UI.GOLD_DIM if unlocked else UI.LINE)
+	var row := UI.hbox(14)
+	card.add_child(row)
+
+	var left := UI.vbox(4)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(UI.label(Locale.t("achievement.%s.name" % id, {}, id), UI.FS_BODY,
+			UI.GOLD if unlocked else UI.TEXT))
+	left.add_child(UI.label(Locale.t("achievement.%s.desc" % id, {}, ""), UI.FS_SMALL, UI.TEXT_DIM))
+
+	var current := _progress_value(a)
+	var target := maxi(1, int(a["target"]))
+	var bar := ProgressBar.new()
+	bar.min_value = 0
+	bar.max_value = target
+	bar.value = current
+	bar.custom_minimum_size = Vector2(0, 8)
+	bar.show_percentage = false
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_theme_stylebox_override("background",
+			UI.stylebox(UI.PANEL_DEEP, 4, Color(0, 0, 0, 0), 0, 0))
+	bar.add_theme_stylebox_override("fill",
+			UI.stylebox(UI.GOLD if unlocked else UI.GOLD_DIM, 4, Color(0, 0, 0, 0), 0, 0))
+	left.add_child(bar)
+	row.add_child(left)
+
+	var right := UI.vbox(2)
+	right.custom_minimum_size = Vector2(118, 0)
+	right.add_child(UI.label("+%d %s" % [int(a["gold"]), Locale.t("common.gold", {}, "Gold")],
+			UI.FS_SMALL, UI.GOLD))
+	if unlocked:
+		right.add_child(UI.label(Locale.t("achievement.unlocked", {}, "Unlocked"),
+				UI.FS_TINY, UI.OK_GREEN))
+	else:
+		right.add_child(UI.label("%d / %d" % [current, target], UI.FS_TINY, UI.TEXT_DIM))
+	row.add_child(right)
+	return card
+
+
+## 胜率类：样本不足 20 场时按 0 显示，避免假满条
+## 「收藏家」按**实际拥有**的卡牌种类实时算：初始 20 张 + 商店购买 + 奖励。
+## 周试用只是当周临时可用，不计入；也不能读 stats.cardsCollected 的缓存（买卡后不刷新）
+func _progress_value(a: Dictionary) -> int:
+	var stat := str(a["stat"])
+	if stat == "cardsCollected":
+		return Decks.owned_ids().size()
+	var value := Meta.stat_value(stat)
+	if stat == "winRate" and int(Meta.stats.get("totalMatches", 0)) < 20:
+		return 0
+	return value
+
+
+# ── 统计页 ─────────────────────────────────────────────────
+
+func _build_stats() -> void:
+	var matches := int(Meta.stats.get("totalMatches", 0))
+	var wins := int(Meta.stats.get("winCount", 0))
+	var winrate := 0 if matches == 0 else wins * 100 / matches
+
+	_body.add_child(_stat_row(
+			Locale.t("achievement.stats_battle", {}, "Battles"),
+			Locale.t("achievement.stats_battle_format", {
+				"matches": str(matches), "wins": str(wins), "winrate": str(winrate)},
+				"%d / %d / %d%%" % [matches, wins, winrate])))
+	_body.add_child(_stat_row(
+			Locale.t("achievement.stats_damage", {}, "Damage"),
+			Locale.t("achievement.stats_total_damage", {
+				"value": str(Meta.stat_value("totalDamage"))}, "")))
+	_body.add_child(_stat_row(
+			Locale.t("achievement.stats_gold", {}, "Gold"),
+			Locale.t("achievement.stats_total_gold", {
+				"value": str(Meta.stat_value("totalGoldEarned"))}, "")))
+	_body.add_child(_stat_row(
+			Locale.t("achievement.stats_win_streak", {}, "Streak"),
+			Locale.t("achievement.stats_max_streak", {
+				"value": str(Meta.stat_value("maxWinStreak"))}, "")))
+	_body.add_child(_stat_row(
+			Locale.t("achievement.stats_collection", {}, "Collection"),
+			Locale.t("achievement.stats_collection_count", {
+				"value": str(Decks.owned_ids().size())}, "")))
+	var hero_wins := int(Meta.stats.get("heroAnyWins", 0))
+	if hero_wins > 0:
+		_body.add_child(_stat_row(
+				Locale.t("achievement.stats_hero", {}, "Hero"),
+				Locale.t("achievement.stats_hero_wins", {"value": str(hero_wins)}, "")))
+
+	if not Meta.history.is_empty():
+		_body.add_child(UI.vspace(8))
+		_body.add_child(UI.label(Locale.t("achievement.recent_matches", {}, "Recent Matches"),
+				UI.FS_H3, UI.GOLD))
+		var shown := 0
+		# history 是「新在前」，取最近 10 条
+		for rec in Meta.history:
+			if shown >= 10:
+				break
+			shown += 1
+			_body.add_child(_match_row(rec))
+
+
+func _match_row(rec: Dictionary) -> Control:
+	var won := bool(rec.get("won", false))
+	var card := UI.panel(UI.PANEL, 8, UI.LINE)
+	var row := UI.hbox(10)
+	card.add_child(row)
+	row.add_child(UI.label(Locale.t("achievement.match_win" if won else "achievement.match_lose", {},
+			"Win" if won else "Loss"), UI.FS_SMALL, UI.OK_GREEN if won else UI.BLOOD))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	row.add_child(UI.label(Locale.t("achievement.match_duration", {
+		"duration": str(int(rec.get("duration", 0)))}, "%ds" % int(rec.get("duration", 0))),
+		UI.FS_TINY, UI.TEXT_DIM))
+	return card
+
+
+func _stat_row(label_text: String, value_text: String) -> Control:
+	var card := UI.panel(UI.PANEL, 10, UI.LINE)
+	var box := UI.vbox(2)
+	card.add_child(box)
+	box.add_child(UI.label(label_text, UI.FS_TINY, UI.TEXT_DIM))
+	box.add_child(UI.label(value_text, UI.FS_BODY, UI.TEXT))
+	return card

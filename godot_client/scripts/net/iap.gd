@@ -1,0 +1,226 @@
+## 支付通道：按平台分流。
+##
+##   Web / Android  → Xsolla（POST /api/payment/create-token 拿支付页地址，系统浏览器打开，
+##                    支付完成后轮询 /api/balance/get/<id> 等 webhook 入账）
+##   iOS            → App Store 内购（StoreKit）。原生侧是 ios_native/StoreKitBridge.m，
+##                    由 tools/patch_ios_project.py 注入 Xcode 工程的 App target，
+##                    GDScript 通过 scripts/net/storekit_bridge.gd 与它文件通信。
+##                    拿到收据后 POST /api/balance/verify-iap 交服务端校验并发放钻石
+##                    （transactionId 幂等），客户端绝不在本地凭空加余额。
+##
+## 与 Flutter 源端 lib/domain/services/purchase_service.dart 保持同一套语义：
+## 购买成功 = 收据已被服务端核销并到账，不是「支付页打开了」。
+extends Node
+
+const Bridge := preload("res://scripts/net/storekit_bridge.gd")
+
+signal gems_granted(count: int, channel: String)
+signal failed(reason: String)
+
+## 轮询服务端余额的次数与间隔（源端 6 次 × 2.5s）
+const POLL_TIMES := 6
+const POLL_WAIT := 2.5
+
+
+func channel() -> String:
+	if OS.has_feature("ios"):
+		return "ios"
+	return "xsolla"
+
+
+func channel_name() -> String:
+	return "App Store" if channel() == "ios" else "Xsolla"
+
+
+func supports_gems() -> bool:
+	# iOS 有原生 StoreKit 桥、其他平台走 Xsolla，两种都能买
+	return true
+
+
+## StoreKit 桥是否就绪（iOS 上原生代码已编译进 App）
+func has_storekit() -> bool:
+	return Bridge.available()
+
+
+## 购买一档宝石。
+##   iOS：发 StoreKit 请求 → 拿收据 → 服务端核销 → 入账，返回 {ok, gained, channel}
+##   其他：打开 Xsolla 支付页，返回 {ok, url, pending}
+func buy_gems(sku: String) -> Dictionary:
+	var tier := ShopDefs.tier_of(sku)
+	if tier.is_empty():
+		return {"ok": false, "reason": "sku"}
+
+	if channel() == "ios":
+		return await _buy_ios(sku)
+
+	# Xsolla：要登录态 + JWT，匿名设备账号也能买
+	if not Api.has_account():
+		return {"ok": false, "reason": "login"}
+	# 游客/匿名设备账号不放行网银通道：源端只让「注册且带邮箱」的账号付款，
+	# 出问题才有可追溯的账单主体。iOS 走 App Store 匿名会话，不受这条限制。
+	if not Api.has_paid_account():
+		return {"ok": false, "reason": "need_account"}
+	var res := await Api.create_payment_token(sku)
+	if res.is_empty() or str(res.get("url", "")) == "":
+		return {"ok": false, "reason": "gateway"}
+	var url := str(res["url"])
+	if AppConfig.is_web:
+		# Web 端必须同页跳转：window.open 会被浏览器当弹窗拦掉，
+		# 而且支付完回跳时新标签页拿不到站点会话（源端也是同页 location 跳）
+		Api.web_redirect(url)
+	else:
+		OS.shell_open(url)
+	return {"ok": true, "channel": "xsolla", "url": url, "pending": true}
+
+
+## iOS 内购全流程。任一环节失败都返回明确 reason，商店页据此给不同提示：
+##   cancelled    用户自己取消（不报错，静默回到商店）
+##   storekit_missing  原生桥不可用（本机不是 iOS 构建）
+##   product      商品在 App Store Connect 没配好
+##   receipt      交易成功但收据为空
+##   verify       服务端校验没过
+##   login        还没登录，无法把钻石记到账号上
+func _buy_ios(sku: String) -> Dictionary:
+	if not has_storekit():
+		return {"ok": false, "reason": "storekit_missing"}
+	if not Api.has_paid_account():
+		return {"ok": false, "reason": "need_account"}
+
+	var purchase := await Bridge.buy(sku)
+	if not bool(purchase.get("ok", false)):
+		var why := str(purchase.get("reason", "failed"))
+		if why == "cancelled":
+			return {"ok": false, "reason": "cancelled"}
+		if why == "receipt":
+			if _is_local_store_test(purchase):
+				return _grant_local(sku)
+			failed.emit("receipt")
+			return {"ok": false, "reason": "receipt"}
+		if why == "unavailable":
+			return {"ok": false, "reason": "storekit_missing"}
+		if why == "timeout":
+			return {"ok": false, "reason": "timeout"}
+		# 商品不存在 / 支付被禁：错误正文里通常带 "product"，转成 product 分支
+		var err := str(purchase.get("error", "")).to_lower()
+		if err.contains("product"):
+			return {"ok": false, "reason": "product"}
+		return {"ok": false, "reason": "generic", "error": err}
+
+	var verified := await Api.verify_iap(str(purchase["receipt"]), str(purchase["productId"]),
+			str(purchase.get("transactionId", "")))
+	if not bool(verified.get("success", false)):
+		# Xcode StoreKit 本地配置（Run 时挂 .storekit）没有 Apple 交易号，
+		# 收据也不是 Apple 签发的，verifyReceipt 必然失败——只在 Debug 包里本地发放，
+		# 正式包（非 Debug）永远以服务端核销为准。
+		if _is_local_store_test(purchase):
+			return _grant_local(sku)
+		failed.emit("verify")
+		return {"ok": false, "reason": "verify"}
+
+	var gained := int(verified.get("gained", 0))
+	if gained > 0:
+		Meta.grant_gems(gained, "ios")
+		gems_granted.emit(gained, "ios")
+	elif not bool(verified.get("alreadyProcessed", false)):
+		# 服务端没给增量也没标记重复：以服务端余额为准补差
+		gained = await poll_balance()
+	return {"ok": true, "channel": "ios", "gained": gained}
+
+
+## 是否 Xcode 本地 StoreKit 配置（StoreKit Testing）产生的交易：
+## 这类交易 transactionIdentifier 为 nil（原生侧落成空串），且收据不是 Apple 签发。
+func _is_local_store_test(purchase: Dictionary) -> bool:
+	if not OS.is_debug_build():
+		return false
+	var tx := str(purchase.get("transactionId", ""))
+	return tx == "" or tx == "0"
+
+
+## Debug + 本地 StoreKit 配置下按档位直接发放（真机联调用，不扣款、不到服务端）
+func _grant_local(sku: String) -> Dictionary:
+	var tier := ShopDefs.tier_of(sku)
+	var total := ShopDefs.gem_total(int(tier.get("gems", 0)), "ios")
+	Meta.grant_gems(total, "ios")
+	gems_granted.emit(total, "ios")
+	print("[iap] 本地 StoreKit 测试交易：%s → +%d 钻石（Xcode .storekit 配置，未真实扣款）"
+			% [sku, total])
+	return {"ok": true, "channel": "ios", "gained": total, "local_sandbox": true}
+
+
+## 支付回来后由商店页调用：等 webhook 把钻石记到服务端，再把差额补进本地
+func poll_balance() -> int:
+	if not Api.has_account():
+		return 0
+	var before := Meta.gems
+	for i in POLL_TIMES:
+		await get_tree().create_timer(POLL_WAIT).timeout
+		var b := await Api.balance()
+		if b.is_empty():
+			continue
+		var server := int(b.get("gems", 0))
+		if server > Meta.gems:
+			var gain := server - Meta.gems
+			Meta.grant_gems(gain, channel())
+			gems_granted.emit(gain, channel())
+			return gain
+	var after := Meta.gems
+	return maxi(0, after - before)
+
+
+## 原生侧回传结果的兼容入口（历史上插件是 push 式回调）。
+## 现在改成拉取式（Bridge.buy 自己等结果），这里保留给「回调里带完整 payload」的场景。
+func handle_storekit_result(payload: Dictionary) -> Dictionary:
+	var st := str(payload.get("status", "ok"))
+	if st == "no_receipt":
+		failed.emit("receipt")
+		return {"ok": false, "reason": "receipt"}
+	if st == "verify_failed":
+		failed.emit("verify")
+		return {"ok": false, "reason": "verify"}
+	var receipt := str(payload.get("receipt", ""))
+	if receipt != "":
+		var verified := await Api.verify_iap(receipt, str(payload.get("productId", "")),
+				str(payload.get("transactionId", "")))
+		if not bool(verified.get("success", false)):
+			failed.emit("verify")
+			return {"ok": false, "reason": "verify"}
+		var got := int(verified.get("gained", 0))
+		if got > 0:
+			Meta.grant_gems(got, "ios")
+			gems_granted.emit(got, "ios")
+		return {"ok": true, "channel": "ios", "gained": got}
+	var gain: int = await poll_balance()
+	if gain > 0:
+		gems_granted.emit(gain, channel())
+	return {"ok": true, "channel": "ios", "gained": gain}
+
+
+## 恢复购买（源端 `PurchaseService.restorePurchases`）。
+##
+## iOS 换机或重装后，App Store 里已经付过、但本地没有记录的订单需要重新校验：
+## 原生侧调 SKPaymentQueue.restoreCompletedTransactions 把历史交易全捞回来，
+## 这里逐条交服务端核销（服务端幂等，已发过的不会重复发）。
+## 返回成功核销到的钻石总数；非 iOS 返回 0，调用方据此提示「无可恢复订单」。
+func restore_purchases() -> int:
+	if channel() != "ios" or not has_storekit():
+		return 0
+	var list := await Bridge.restore()
+	if list.is_empty():
+		return 0
+	var total := 0
+	for item in list:
+		if not item is Dictionary:
+			continue
+		var row: Dictionary = item
+		var receipt := str(row.get("receipt", ""))
+		if receipt == "":
+			continue
+		var verified := await Api.verify_iap(receipt, str(row.get("productId", "")),
+				str(row.get("transactionId", "")))
+		if not bool(verified.get("success", false)):
+			continue
+		total += int(verified.get("gained", 0))
+	if total > 0:
+		Meta.grant_gems(total, "ios")
+		gems_granted.emit(total, "ios")
+	return total

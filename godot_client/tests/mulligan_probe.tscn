@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://c5mulliganprobe"]
+
+[ext_resource type="Script" path="res://tests/mulligan_probe.gd" id="1_mull"]
+
+[node name="MulliganProbe" type="Node"]
+script = ExtResource("1_mull")

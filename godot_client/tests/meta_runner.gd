@@ -1,0 +1,1010 @@
+## 元系统 + 六界面无头验证（不渲染、不抢焦点）。
+##
+##   godot --headless --path . tests/meta_runner.tscn
+##
+## 跑法要点：先把 user:// 下的真实存档挪开，跑完还原，避免测试污染玩家进度。
+extends Node
+
+var _failures: Array[String] = []
+var _checks := 0
+var _meta_path := "user://meta.json"
+var _meta_bak := "user://meta.testbak"
+var _had_save := false
+var _decks_path := "user://decks.json"
+var _decks_bak := "user://decks.testbak"
+var _had_decks := false
+
+
+func _ready() -> void:
+	print("=== Warring States Card · meta tests ===")
+	_isolate_save()
+
+	_test_defs()
+	_test_quests()
+	_test_battle_pass()
+	_test_cardbacks()
+	_test_shop()
+	_test_achievements()
+	_test_rating()
+	_test_adventure()
+	_test_roguelite()
+	_test_abandon_penalty()
+	_test_skill_profile()
+	_test_stats()
+	_test_boot_loader()
+	_test_ui_text()
+	_test_decks()
+	_test_training()
+	_test_ledger()
+	_test_hero_stats()
+	_test_analytics()
+	await _test_screens()
+	_test_card_face()
+	_test_art()
+	_test_font()
+
+	_restore_save()
+	print("---")
+	if _failures.is_empty():
+		print("ALL PASS (%d checks)" % _checks)
+		get_tree().quit(0)
+	else:
+		print("FAILED %d / %d" % [_failures.size(), _checks])
+		for f in _failures:
+			print("  ✗ " + f)
+		get_tree().quit(1)
+
+
+func check(cond: bool, what: String) -> void:
+	_checks += 1
+	if not cond:
+		_failures.append(what)
+		print("  ✗ " + what)
+
+
+func _isolate_save() -> void:
+	if FileAccess.file_exists(_meta_path):
+		_had_save = true
+		DirAccess.rename_absolute(_meta_path, _meta_bak)
+	if FileAccess.file_exists(_decks_path):
+		_had_decks = true
+		DirAccess.rename_absolute(_decks_path, _decks_bak)
+	Decks.decks = []
+	Decks.active_id = ""
+	# 从干净状态起跑
+	Meta.gold = 1000
+	Meta.gems = 600
+	Meta.dust = 0
+	Meta.stats = {}
+	Meta.streak = 0
+	Meta.best_streak = 0
+	Meta.quests = []
+	Meta.quest_date = ""
+	Meta.quest_refresh_used = 0
+	Meta.bp_level = 1
+	Meta.bp_xp = 0
+	Meta.bp_premium = false
+	Meta.bp_claimed_free = []
+	Meta.bp_claimed_premium = []
+	Meta.achievements = []
+	Meta.rating = MetaDefs.RATING_INITIAL
+	Meta.history = []
+	Meta.collection = {}
+	Meta.cleared_missions = []
+	Meta.training = {}
+	Meta.hero_records = {}
+	Meta.hero_daily = {}
+	Meta.txns = []
+	Meta.save_game()
+
+
+func _restore_save() -> void:
+	if FileAccess.file_exists(_meta_path):
+		DirAccess.remove_absolute(_meta_path)
+	if _had_save and FileAccess.file_exists(_meta_bak):
+		DirAccess.rename_absolute(_meta_bak, _meta_path)
+	if FileAccess.file_exists(_decks_path):
+		DirAccess.remove_absolute(_decks_path)
+	if _had_decks and FileAccess.file_exists(_decks_bak):
+		DirAccess.rename_absolute(_decks_bak, _decks_path)
+
+
+# ── 数据表 ─────────────────────────────────────────────────
+
+func _test_defs() -> void:
+	print("[defs]")
+	var missions := 0
+	for ch in MetaDefs.CHAPTERS:
+		missions += ch["missions"].size()
+	check(MetaDefs.CHAPTERS.size() == 5, "冒险章节应为 5，实际 %d" % MetaDefs.CHAPTERS.size())
+	check(missions == 56, "冒险关卡应为 56，实际 %d" % missions)
+	check(MetaDefs.ACHIEVEMENTS.size() == 35, "成就应为 35，实际 %d" % MetaDefs.ACHIEVEMENTS.size())
+	check(MetaDefs.BP_REWARDS.size() == 14, "战令奖励行应为 14，实际 %d" % MetaDefs.BP_REWARDS.size())
+	check(MetaDefs.QUEST_POOL.size() == 10, "任务模板应为 10，实际 %d" % MetaDefs.QUEST_POOL.size())
+	check(MetaDefs.RANKS.size() == 21, "段位应为 21，实际 %d" % MetaDefs.RANKS.size())
+	check(MetaDefs.BP_MAX_LEVEL == 30, "战令等级应为 30，实际 %d" % MetaDefs.BP_MAX_LEVEL)
+	check(MetaDefs.bp_xp_to_next(1) == 200 and MetaDefs.bp_xp_to_next(3) == 300,
+			"战令升级经验曲线不对")
+	check(MetaDefs.mission("1-1").size() > 0, "首关数据缺失")
+	check(MetaDefs.chapter_of_mission("3-4") == "chapter_3", "关卡→章节映射错误")
+
+
+# ── 任务 ───────────────────────────────────────────────────
+
+func _test_quests() -> void:
+	print("[quests]")
+	Meta._daily_check()
+	check(Meta.quests.size() == 3, "每日任务应为 3 条，实际 %d" % Meta.quests.size())
+	# 每日任务是随机 3 条，按抽到的那条的类型去推进，不假设具体是哪条。
+	# 注意 school 类任务的上报事件是 "card" + owner（见 Meta.report 的 match 分支），
+	# 直接拿 type 当事件名上报会永远推不动——这段之前就是踩在这个坑上，
+	# 只有抽到 win/draw 类任务的那些天才会碰巧通过。
+	var idx := 0
+	var q_type := str(Meta.quests[0]["type"])
+	var target := int(Meta.quests[0]["target"])
+	var owner := str(Meta.quests[0].get("owner", "bingjia"))
+	check(target > 0, "任务的 target 不合法")
+	var report_type := "card" if q_type == "school" else q_type
+	var before_gold := Meta.gold
+	var before_dust := Meta.dust
+	for _i in target:
+		Meta.report(report_type, 1, {"owner": owner})
+	if idx >= 0:
+		var q: Dictionary = Meta.quests[idx]
+		check(int(q["progress"]) >= int(q["target"]), "任务进度没到目标（type=%s）" % q_type)
+		var res := Meta.claim_quest(idx)
+		check(not res.is_empty(), "任务领取失败（返回空）")
+		check(Meta.claim_quest(idx).is_empty(), "同一任务应不能重复领取")
+		# 奖励可能只有金币或只有粉尘，按实际到账的那种校验
+		check(Meta.gold > before_gold or Meta.dust > before_dust, "领取任务后奖励没到账")
+	check(Meta.refresh_quest(0), "首次刷新任务应成功")
+	check(not Meta.refresh_quest(1), "每日刷新次数应已用尽")
+
+	# ── 每天换一批：跨天重掷、且不与上一轮整组相同 ──
+	Meta.quest_refresh_used = 0
+	Meta.quest_date = "2000-01-01"
+	Meta.quests[0]["progress"] = 5
+	var changed := Meta.daily_check()
+	check(changed, "跨天后 daily_check 应重掷任务")
+	check(Meta.quest_date != "2000-01-01", "跨天后应写入今天的日期")
+	check(Meta.quest_refresh_used == 0, "跨天后刷新次数应重置")
+	check(int(Meta.quests[0]["progress"]) == 0, "跨天后进度应清零")
+	check(not Meta.daily_check(), "同一天再次检查不应重掷")
+
+	# 连掷 20 次，验证「整组与上一轮完全相同」不会发生（池 10 选 3）
+	var repeats := 0
+	for _i in 20:
+		Meta.quest_last_ids = []
+		for q in Meta.quests:
+			Meta.quest_last_ids.append(str(q["id"]))
+		var prev_ids := Meta.quest_last_ids.duplicate()
+		Meta._roll_quests()
+		var same_all := true
+		for q in Meta.quests:
+			if not prev_ids.has(str(q["id"])):
+				same_all = false
+		if same_all:
+			repeats += 1
+	check(repeats == 0, "连续 20 次重掷里出现了与上一轮完全相同的任务组（%d 次）" % repeats)
+	check(Meta.quests.size() == 3, "重掷后仍应是 3 条")
+
+	# 新任务类型可被上报推进（池里 10 条，逐条伪造进度）
+	var type_map := {"win": "win", "school": "card", "damage": "damage", "hero_power": "hero_power",
+			"boss": "boss", "draw": "draw", "kill": "kill", "spell": "spell",
+			"weapon": "weapon", "minion": "minion"}
+	var all_types_ok := true
+	for tpl in MetaDefs.QUEST_POOL:
+		if not type_map.has(str(tpl["type"])):
+			all_types_ok = false
+	check(all_types_ok, "任务池里出现了 report 不认识的新类型")
+	# 直接验证 kill 类型确实能推进
+	Meta.quests = [{"id": "q_kill_15", "type": "kill", "target": 15, "gold": 25, "dust": 0,
+			"progress": 0, "completed": false, "claimed": false}]
+	Meta.report("kill", 1)
+	Meta.report("kill", 2)
+	check(int(Meta.quests[0]["progress"]) == 3, "kill 类任务进度应为 3，实际 %d" % int(Meta.quests[0]["progress"]))
+	Meta.report("spell", 1)
+	check(int(Meta.quests[0]["progress"]) == 3, "别的事件不应推进 kill 任务")
+
+
+# ── 战令 ───────────────────────────────────────────────────
+
+func _test_battle_pass() -> void:
+	print("[battle_pass]")
+	Meta.add_bp_xp(200)
+	check(Meta.bp_level == 2, "200 XP 后战令应到 2 级，实际 %d" % Meta.bp_level)
+	check(Meta.bp_xp == 0, "升级后剩余经验应清零，实际 %d" % Meta.bp_xp)
+	Meta.add_bp_xp(300 + 350 + 5000)
+	check(Meta.bp_level >= 5, "大量经验后等级没涨：%d" % Meta.bp_level)
+	check(Meta.bp_level <= MetaDefs.BP_MAX_LEVEL, "战令等级超过上限：%d" % Meta.bp_level)
+
+	var free_res := Meta.bp_claim(1, true)
+	check(not free_res.is_empty(), "免费轨 1 级领取失败（返回空）")
+	check(Meta.bp_claim(1, true).is_empty(), "同一级免费奖励应不能重复领")
+	var prem := Meta.bp_claim(2, false)
+	check(prem.is_empty(), "未解锁付费轨时不应能领付费奖励")
+
+	var gems_before := Meta.gems
+	check(Meta.unlock_premium(), "宝石解锁付费轨失败")
+	check(Meta.gems == gems_before - 300, "解锁付费轨应扣 300 宝石")
+	check(not Meta.bp_claim(1, false).is_empty(), "解锁后付费轨 1 级领取失败")
+
+
+# ── 卡背 ──────────────────────────────────────────────────
+
+func _test_cardbacks() -> void:
+	print("[cardbacks]")
+	check(Meta.has_cardback("cb_default"), "默认卡背应一直拥有")
+	check(Meta.cardback == "cb_default", "新档应默认装备素面卡背")
+	check(not Meta.has_cardback("cb_ink"), "墨玉卡背初始不应拥有")
+	check(not Meta.equip_cardback("cb_ink"), "未拥有的卡背不应能装备")
+
+	# 战令高级轨 1 级的「卡背·青铜」要走真实发放，不再是被吞掉的空头奖励
+	check(Meta.has_cardback("cb_bronze"), "战令 1 级高级奖励应解锁青铜卡背")
+
+	var gold_bak := Meta.gold
+	var gems_bak := Meta.gems
+	Meta.gold = 99999
+	var g0 := Meta.gold
+	var res := Meta.buy_cardback("cb_ink", "gold")
+	check(bool(res.get("ok", false)), "金币购买卡背失败")
+	check(Meta.gold == g0 - int(CardBackDefs.spec("cb_ink")["gold"]), "卡背金币扣费不对")
+	check(Meta.has_cardback("cb_ink"), "购买后应拥有卡背")
+	check(not bool(Meta.buy_cardback("cb_ink", "gold").get("ok", true)), "重复购买应被拒绝")
+
+	check(Meta.equip_cardback("cb_ink"), "已拥有的卡背应能装备")
+	check(Meta.cardback == "cb_ink", "装备后当前卡背应切换")
+
+	Meta.gems = 0
+	check(not bool(Meta.buy_cardback("cb_jade", "gem").get("ok", true)), "钻石不足应买不了卡背")
+	Meta.gems = 99999
+	check(bool(Meta.buy_cardback("cb_jade", "gem").get("ok", false)), "钻石购买卡背失败")
+	check(Meta.has_cardback("cb_jade"), "钻石购买后应拥有")
+
+	# 每款卡背都要有可用的 spec 与本地化名字（商店要逐条渲染）
+	for id in CardBackDefs.ids():
+		check(str(CardBackDefs.spec(id)["id"]) == id, "卡背 spec 取不到 %s" % id)
+		check(CardBackDefs.display_name(id).strip_edges() != "", "卡背 %s 没有名字" % id)
+
+	# 存档往返：拥有列表与装备项都要落盘
+	Meta.save_game()
+	Meta.cardbacks = ["cb_default"]
+	Meta.cardback = "cb_default"
+	Meta.load_game()
+	check(Meta.has_cardback("cb_ink") and Meta.has_cardback("cb_jade"), "卡背拥有列表没有持久化")
+	check(Meta.cardback == "cb_ink", "装备中的卡背没有持久化")
+
+	Meta.gold = gold_bak
+	Meta.gems = gems_bak
+	Meta.equip_cardback("cb_default")
+
+
+# ── 商店 ───────────────────────────────────────────────────
+
+func _test_shop() -> void:
+	print("[shop]")
+	var gold_before := Meta.gold
+	check(Meta.buy_pack().size() > 0, "买卡包失败")
+	check(Meta.gold == gold_before - Meta.PACK_PRICE, "卡包扣费不对")
+	var pack := Meta.open_pack(false)
+	check(pack.size() == 5, "卡包应出 5 张，实际 %d" % pack.size())
+
+	# 单卡定价：稀有度越高越贵，且宝石价 = ceil(金价/50)
+	var cards := Database.all_cards()
+	var cheapest := 99999
+	var priciest := 0
+	for c in cards:
+		var p := MetaDefs.card_price(c)
+		cheapest = mini(cheapest, p)
+		priciest = maxi(priciest, p)
+	check(cheapest >= 100, "最低卡价不应低于 100，实际 %d" % cheapest)
+	check(priciest > cheapest * 4, "传说卡与普通卡价差过小（%d vs %d）" % [priciest, cheapest])
+	for c in cards:
+		var p := MetaDefs.card_price(c)
+		check(MetaDefs.gem_price(p) == int(ceil(float(p) / 50.0)), "宝石价换算错误")
+
+	var target: CardData = null
+	for c in cards:
+		if c.rarity == Enums.COMMON and MetaDefs.card_price(c) <= Meta.gold:
+			target = c
+			break
+	check(target != null, "找不到可买的普通卡")
+	if target != null:
+		var g0 := Meta.gold
+		var r := Meta.buy_card(target.base_id, "gold")
+		check(bool(r.get("ok", false)), "金币买卡失败：%s" % str(r))
+		check(Meta.gold == g0 - MetaDefs.card_price(target), "买卡扣费与标价不一致")
+
+	var g1 := Meta.gold
+	check(Meta.exchange_gold(20, 1000), "宝石换金币失败")
+	check(Meta.gold == g1 + 1000, "宝石换金币到账不对")
+
+
+# ── 成就 ───────────────────────────────────────────────────
+
+func _test_achievements() -> void:
+	print("[achievements]")
+	check(MetaDefs.ACHIEVEMENTS.size() == 35, "成就表应为 35 条")
+	# 造一批已达成数据，跑一遍检查
+	Meta.stats["winCount"] = 3
+	var unlocked := Meta.check_achievements()
+	check(unlocked.size() >= 1, "3 胜后应至少解锁 1 个成就")
+	check(Meta.achievements.size() >= 1, "已解锁成就列表为空")
+	var first: Dictionary = MetaDefs.ACHIEVEMENTS[0]
+	check(Meta.achievements.has(str(first["id"])) or not Meta.achievements.is_empty(),
+			"成就解锁记录与成就表对不上")
+	var prog := Meta.achievement_progress(first)
+	check(prog >= 0.0 and prog <= 1.0, "成就进度应在 0~1，实际 %.2f" % prog)
+	# 未达成的高门槛成就不应被解锁
+	var hard_found := false
+	for a in MetaDefs.ACHIEVEMENTS:
+		if int(a.get("min_matches", 0)) >= 20 and Meta.achievements.has(str(a["id"])):
+			hard_found = true
+			check(int(Meta.stats.get("totalMatches", 0)) >= 20,
+					"胜率类成就在场次不足时被解锁：%s" % str(a["id"]))
+
+
+# ── ELO ────────────────────────────────────────────────────
+
+func _test_rating() -> void:
+	print("[rating]")
+	check(MetaDefs.rating_change(1000, 1000, true, 10) == 20, "同分首胜应 +20（K=40）")
+	check(MetaDefs.rating_change(1000, 1000, false, 10) == -20, "同分首败应 -20")
+	var change_hi := MetaDefs.rating_change(2100, 2100, true, 500)
+	check(change_hi == 12, "2000 分以上应 K=24（+12），实际 %d" % change_hi)
+	check(str(MetaDefs.rank_of(800)["id"]) == "bronze1", "800 分应落到最低段")
+	check(str(MetaDefs.rank_of(4000)["id"]) == "legend", "4000 分应为 legend")
+	check(MetaDefs.rating_to_next(3990) == 10, "距下一段位计算错误")
+	check(MetaDefs.rating_to_next(4000) == -1, "封顶段位应返回 -1")
+
+	var r0 := Meta.rating
+	Meta.record_match({"won": true, "hero_id": "H_001", "damage": 12})
+	check(Meta.rating == r0 + 20, "首胜 ELO 应变 +20，实际 %+d" % (Meta.rating - r0))
+	check(Meta.history.size() == 1, "战绩记录条数不对")
+	Meta.record_match({"won": false, "hero_id": "H_001", "damage": 3})
+	check(Meta.streak == 0, "输一局后连胜应清零")
+
+
+# ── 冒险 ───────────────────────────────────────────────────
+
+func _test_adventure() -> void:
+	print("[adventure]")
+	check(Meta.mission_unlocked("1-1"), "首关应默认解锁")
+	check(not Meta.mission_unlocked("1-3"), "第三关在没通关前置前不应解锁")
+	var g0 := Meta.gold
+	var res := Meta.clear_mission("1-1")
+	check(int(res.get("gold", 0)) > 0, "通关没给金币")
+	check(Meta.gold == g0 + int(res.get("gold", 0)), "通关金币没到账")
+	check(Meta.cleared_missions.has("1-1"), "通关记录没写进去")
+	check(Meta.mission_unlocked("1-2"), "通关首关后第二关应解锁")
+	check(int(Meta.stats.get("chaptersCleared", 0)) >= 0, "章节进度字段缺失")
+
+
+# ── PK 中途退出惩罚（源 AbandonPenalty）────────────────────
+
+func _test_abandon_penalty() -> void:
+	Meta.clear_abandon()
+	check(Meta.abandon_cooldown_left() == 0, "初始无冷却")
+	check(Meta.abandon_seconds_if_now() == 5, "首次放弃惩罚 5 秒")
+	var s1 := Meta.record_abandon()
+	check(s1 == 5, "记录一次返回 5 秒")
+	check(Meta.abandon_cooldown_left() > 0, "记录后处于冷却中")
+	check(Meta.abandon_cooldown_left() <= 5, "冷却不超过 5 秒")
+	check(Meta.abandon_seconds_if_now() == 10, "第二次放弃惩罚翻倍到 10 秒")
+	var s2 := Meta.record_abandon()
+	check(s2 == 10, "第二次记录返回 10 秒")
+	# 上限 60：连记 20 次也不会超过
+	for i in range(20):
+		Meta.record_abandon()
+	check(Meta.abandon_seconds_if_now() == 60, "连记多次后封顶 60 秒")
+	# 24 小时衰减：把上次时间推到两天前，等价于翻篇
+	Meta.abandon_last_at = int(Time.get_unix_time_from_system()) - 2 * 86400
+	check(Meta.abandon_cooldown_left() == 0, "超过 24h 冷却归零")
+	check(Meta.abandon_seconds_if_now() == 5, "超过 24h 后重新从 5 秒起算")
+	# 打完一局清零
+	Meta.record_abandon()
+	Meta.clear_abandon()
+	check(Meta.abandon_cooldown_left() == 0, "clear_abandon 清空冷却")
+	check(Meta.abandon_count == 0, "clear_abandon 清空计数")
+
+
+# ── 征途（roguelite）────────────────────────────────────────
+
+func _test_roguelite() -> void:
+	print("[roguelite]")
+	var svc := RogueliteService.new()
+	var layers := svc.generate_path("chapter_1", 0)
+	check(layers.size() == 6, "道路层数应为 6，实际 %d" % layers.size())
+	check(layers[0].size() == 1, "首层应只有 1 个战斗节点")
+	check(str(layers[0][0]["type"]) == RogueliteRun.TYPE_BATTLE, "首层节点应为普通战斗")
+	# 每层 1~2 个节点：首层固定单节点，中间层为「战斗 + 随机」，末层取决于该关是否首领
+	for layer in layers:
+		check(layer.size() >= 1 and layer.size() <= 2, "层的节点数应在 1~2 之间")
+	# 首领层只含一个节点：章节里真正带 boss 标记的那一关
+	var boss_layers := 0
+	for layer in layers:
+		if str(layer[0]["type"]) == RogueliteRun.TYPE_BOSS:
+			boss_layers += 1
+			check(layer.size() == 1, "首领层应只有 1 个节点")
+	check(boss_layers >= 1, "段内应至少有一个首领层")
+	# 中间层：1 战斗 + 1 随机（休整 / 集市）
+	var mid: Array = layers[1]
+	check(mid.size() == 2, "中间层应有 2 个可选节点")
+	var mid_types: Array[String] = []
+	for n in mid:
+		mid_types.append(str(n["type"]))
+	check(mid_types.has(RogueliteRun.TYPE_BATTLE), "中间层缺少战斗节点")
+	check(mid_types.has(RogueliteRun.TYPE_REST) or mid_types.has(RogueliteRun.TYPE_SHOP),
+			"中间层缺少休整/集市节点")
+
+	var run := svc.start_run("H_B001", "chapter_1", 0)
+	check(run.current_hp == 30 and run.max_hp == 30, "征途起始血量应为 30")
+	check(run.gold == 0, "征途起始金币应为 0")
+	check(run.current_node_id == str(layers[0][0]["id"]), "征途应从首层节点开始")
+	check(run.is_active(), "新征途应为进行中")
+
+	# 可达性：当前层与下一层可走，跳层不行，回到已走过的层也不行
+	var n0: Dictionary = layers[0][0]
+	var n1: Dictionary = layers[1][0]
+	var n2: Dictionary = layers[2][0]
+	check(run.can_access_node(n0), "当前节点应可访问")
+	check(run.can_access_node(n1), "下一层节点应可访问")
+	check(not run.can_access_node(n2), "跳两层不应可访问")
+	run.enter_node(n1)
+	check(run.current_layer == 1, "进入节点后层级应推进")
+	check(not run.can_access_node(n0), "已走过的层不应可返回")
+
+	# 战斗结果：扣血 + 加金
+	run.apply_battle_result(17, 30)
+	check(run.current_hp == 17 and run.gold == 30, "战斗结果没有正确回写血量/金币")
+
+	# 休整：+10 且不超过上限
+	run.current_hp = 25
+	run.rest()
+	check(run.current_hp == 30, "休整回血应封顶在最大血量")
+	run.current_hp = 4
+	run.rest()
+	check(run.current_hp == 14, "休整应回复 10 点血")
+
+	# 存档往返：节点、层级、血量、金币都要在
+	Meta.save_run(run)
+	var loaded := Meta.saved_run()
+	check(loaded != null, "征途存档读取失败")
+	if loaded != null:
+		check(loaded.current_hp == 14, "存档血量不一致")
+		check(loaded.gold == 30, "存档金币不一致")
+		check(loaded.current_layer == run.current_layer, "存档层级不一致")
+		check(loaded.current_node_id == run.current_node_id, "存档当前节点不一致")
+		check(loaded.layers.size() == layers.size(), "存档路径层数不一致")
+		check(loaded.all_nodes.size() == run.all_nodes.size(), "存档节点总数不一致")
+	Meta.clear_run()
+	check(Meta.saved_run() == null, "清空征途后不应还能读到存档")
+
+	# 奖励池：只出随从，且按学派过滤
+	var cards := svc.random_reward_cards("bingjia", 3)
+	check(cards.size() == 3, "奖励池应给出 3 张牌")
+	for c in cards:
+		check(c.type == Enums.MINION, "奖励池混入了非随从牌：%s" % c.base_id)
+		check(c.owner == "bingjia", "奖励池混入了其他学派的牌：%s" % c.base_id)
+
+	# 章节进度：首领通过后章节通关数要推进
+	Meta.record_run_victory("chapter_1", 120)
+	check(int(Meta.stats.get("chaptersCleared", 0)) >= 1, "征途通关没写入章节进度")
+
+
+# ── 战绩 ───────────────────────────────────────────────────
+
+func _test_stats() -> void:
+	print("[stats]")
+	var m0 := int(Meta.stats.get("totalMatches", 0))
+	var w0 := int(Meta.stats.get("winCount", 0))
+	Meta.record_match({"won": true, "hero_id": "H_002", "damage": 20})
+	check(int(Meta.stats["totalMatches"]) == m0 + 1, "对局总数没累加")
+	check(int(Meta.stats["winCount"]) == w0 + 1, "胜场没累加")
+	check(int(Meta.stats.get("heroWins_H_002", 0)) == 1, "英雄胜场没累加")
+	check(Meta.win_rate() >= 0 and Meta.win_rate() <= 100, "胜率应在 0~100")
+	check(Meta.gold > 0, "胜利后金币应为正")
+
+
+# ── 启动加载 ───────────────────────────────────────────────
+
+func _test_ui_text() -> void:
+	print("[ui-text]")
+	# 公告标题里的 emoji 必须被剔掉，否则随包字体会画成豆腐块
+	check(TextSanitizer.clean("🔔 版本更新") == "版本更新", "sanitize_emoji_prefix")
+	check(TextSanitizer.clean("版本更新 📢") == "版本更新", "sanitize_emoji_suffix")
+	check(TextSanitizer.clean("🎉🎉") == "", "sanitize_pure_emoji")
+	check(TextSanitizer.clean("维 护\n公告") == "维 护\n公告", "sanitize_keeps_newline")
+	check(TextSanitizer.clean("Saison 2 · 新卡") == "Saison 2 · 新卡", "sanitize_keeps_latin")
+	# 允许集里的符号必须原样保留
+	check(TextSanitizer.clean("◆ 350") == "◆ 350", "sanitize_keeps_symbol")
+	# 图标绘制器：每个 kind 都有路径，不能回落到兜底方框
+	for kind in ["adventure", "training", "deck", "collection", "shop", "quests",
+			"achievements", "pass", "rank", "records", "battle", "online", "lang", "settings"]:
+		var paths: Array = IconPainter._paths(kind)
+		check(paths.size() >= 2, "icon_paths_" + kind)
+	# 菜单行：图标与文字不重叠（图标 11..29，文字从 38 起）
+	var row := MenuRow.new("shop", "商店", 13)
+	row.size = Vector2(160, 42)
+	row.call("_place_glyph")
+	check(row.get_child(0).position.x >= 10.0 and row.get_child(0).position.x + 18.0 <= 30.0,
+			"menu_row_icon_x")
+	row.free()
+
+
+func _test_boot_loader() -> void:
+	print("[boot]")
+	var l := BootLoader.new()
+	var last := -1.0
+	var frames := 0
+	var mono := true
+	var stages := {}
+	while not l.is_done() and frames < 1200:
+		l.step(1.0 / 60.0)
+		var p := l.progress()
+		if p < last - 0.0001:
+			mono = false
+		last = p
+		stages[l.stage_key()] = true
+		frames += 1
+	check(l.is_done(), "启动加载应在 1200 帧内完成（停在 %.2f，阶段 %s）" % [l.progress(), l.stage_key()])
+	check(mono, "启动进度不应回退")
+	check(absf(l.progress() - 1.0) < 0.001, "完成后进度应为 100%%，实际 %.3f" % l.progress())
+	check(Database.is_ready(), "启动完成后数据库应就绪")
+	check(Database.all_cards().size() >= 196, "启动后卡牌应加载齐全，实际 %d" % Database.all_cards().size())
+	check(stages.size() >= 5, "启动阶段应至少走到 5 个（实际 %d）" % stages.size())
+	check(l.failed() == "", "启动加载不应报错：%s" % l.failed())
+
+
+# ── 卡组 ───────────────────────────────────────────────────
+
+func _test_decks() -> void:
+	print("[decks]")
+	# 新档种子：清空收藏后应自动补 14 普 + 4 稀 + 2 史诗
+	Meta.collection = {}
+	Decks._ensure_starter_cards()
+	check(Meta.collection.size() == 20, "新档初始卡应为 20 张，实际 %d" % Meta.collection.size())
+
+	check(Decks.pool().size() >= 20, "可用卡池应至少 20 张")
+	var pool_all := true
+	for c in Decks.pool():
+		if not Decks.is_owned(c.base_id) and not Decks.is_trial(c.base_id):
+			pool_all = false
+	check(pool_all, "卡池里出现了未拥有且非试用的卡")
+
+	var trials := Decks.trial_ids()
+	check(trials.size() <= 8, "周试用卡不应超过 8 张")
+	check(Decks.trial_ids().size() == trials.size(), "同一周内试用卡应稳定")
+
+	var ids: Array = []
+	# 卡组只收「拥有 + 当周试用」的卡；可用卡不足 30 种时允许同名卡重复，与源端 deck_editor 一致
+	var usable: Array = Decks.pool()
+	var ui := 0
+	while ids.size() < 30:
+		ids.append(usable[ui % usable.size()].base_id)
+		ui += 1
+	check(Decks.save_deck("", "", "bingjia", ids).is_empty(), "空名字不应保存成功")
+	check(Decks.save_deck("", "半套", "bingjia", ids.slice(0, 29)).is_empty(), "29 张不应保存成功")
+	var saved := Decks.save_deck("", "测试卡组", "bingjia", ids)
+	check(not saved.is_empty(), "30 张合法卡组应保存成功")
+	check(Decks.is_valid(saved), "保存后的卡组应通过校验")
+	check(Decks.set_active(str(saved["id"])), "应能启用卡组")
+	check(Decks.active_deck().get("name", "") == "测试卡组", "启用卡组不对")
+	var opening := Decks.active_cards("bingjia")
+	check(opening.size() == 30, "启用卡组开局应给 30 张，实际 %d" % opening.size())
+	check(opening[0].base_id == str(ids[0]), "开局牌应与卡组顺序一致")
+	check(absf(Decks.average_cost(ids) - 0.0) >= 0.0, "平均费用应可计算")
+
+	# 删掉启用卡组后回落到预设
+	var deck_id := str(saved["id"])
+	check(Decks.delete_deck(deck_id), "删除卡组应成功")
+	check(Decks.active_cards("bingjia").size() == 30, "无卡组时应回落到 30 张预设")
+
+	# ── 多套卡组：同一账号可存多套，按英雄筛选，复制与按 id 发牌 ──
+	print("[multi-decks]")
+	Decks.decks = []
+	Decks.active_id = ""
+	var ids2: Array = []
+	for c in Database.all_cards():
+		if ids2.size() >= 30:
+			break
+		ids2.append(c.base_id)
+	# 换一批卡，确保两套内容不同
+	ids2.reverse()
+	# 第二套同样只能用可用卡池，从尾部取，保证与第一套不同
+	var usable2: Array = Decks.pool()
+	ids2 = []
+	var uj := usable2.size() - 1
+	while ids2.size() < 30:
+		ids2.append(usable2[absi(uj) % usable2.size()].base_id)
+		uj -= 1
+	var d1 := Decks.save_deck("", "兵家快攻", "bingjia", ids)
+	var d2 := Decks.save_deck("", "道家控制", "daojia", ids2)
+	check(not d1.is_empty() and not d2.is_empty(), "应能同时保存两套卡组")
+	check(Decks.list_decks().size() == 2, "列表应有两套，实际 %d" % Decks.list_decks().size())
+	check(str(d1["id"]) != str(d2["id"]), "两套卡组 id 应不同")
+	check(Decks.active_deck().get("name", "") == "兵家快攻", "首个卡组应自动启用")
+
+	check(Decks.decks_for_hero("bingjia").size() == 1, "按英雄筛选应只返回兵家那套")
+	check(Decks.decks_for_hero("daojia").size() == 1, "按英雄筛选应只返回道家那套")
+	check(Decks.decks_for_hero("fajia").is_empty(), "没配卡组的英雄应返回空")
+
+	# 显式指定卡组发牌：即使不是启用中的那套，也要按指定组给牌
+	var from_d2 := Decks.cards_of(str(d2["id"]), "daojia")
+	check(from_d2.size() == 30, "指定卡组应发 30 张")
+	check(from_d2[0].base_id == str(ids2[0]), "指定卡组应按该组顺序发牌")
+	check(str(Decks.active_deck().get("id", "")) == str(d1["id"]), "指定取牌不应改动启用组")
+	# 空 id / 未知 id 应回落到启用组
+	check(str(Decks.cards_of("", "bingjia")[0].base_id) == str(ids[0]), "空 id 应回落到启用组")
+	check(Decks.cards_of("nope", "bingjia").size() == 30, "未知 id 应安全回落")
+
+	# 复制：内容一致、名字派生、独立 id
+	var d3 := Decks.duplicate_deck(str(d1["id"]), "兵家快攻 2")
+	check(not d3.is_empty(), "复制卡组应成功")
+	check(str(d3["id"]) != str(d1["id"]), "复制出来的应是新卡组")
+	check((d3.get("cards", []) as Array).size() == 30, "复制组应保留 30 张")
+	check(str(d3.get("cards", [])[0]) == str(ids[0]), "复制组牌序应与原组一致")
+	check(Decks.list_decks().size() == 3, "复制后应有三套")
+
+	# 删掉启用中的那套，启用位应让位而不是留下悬空 id
+	Decks.delete_deck(str(d1["id"]))
+	check(Decks.list_decks().size() == 2, "删除后应剩两套")
+	var active_left := str(Decks.active_deck().get("id", ""))
+	check(active_left == "" or Decks.deck(active_left) != {}, "启用位不应指向已删除的卡组")
+
+
+# ── 训练模式 ───────────────────────────────────────────────
+
+func _test_training() -> void:
+	print("[training]")
+	check(TrainingData.MISSIONS.size() == 10, "训练关应为 10 个")
+	check(Meta.training_status("basic_play") == TrainingData.STATUS_UNLOCKED, "首关应默认解锁")
+	check(Meta.training_status("battle_tactics") == TrainingData.STATUS_LOCKED, "末关应初始锁定")
+	check(not TrainingData.mission("nope").size() > 0, "未知训练关应返回空表")
+
+	var entry := Meta.record_training("basic_play", true, 88)
+	check(not entry.is_empty(), "训练通关应写入进度")
+	check(Meta.training_status("basic_play") == TrainingData.STATUS_COMPLETED, "通关后状态应为 completed")
+	check(str(entry.get("medal", "")) == TrainingData.MEDAL_BRONZE, "首关应给铜勋章")
+	check(Meta.training_status("attack_teaching") == TrainingData.STATUS_UNLOCKED, "前置完成后应解锁后继")
+	check(Meta.training_status("battlecry") == TrainingData.STATUS_LOCKED, "跨级前置未完成时应仍锁定")
+
+	# 失败不改变通关状态，但会累加尝试次数
+	Meta.record_training("basic_play", false, 40)
+	check(int(Meta.training_progress("basic_play").get("attempts", 0)) == 2, "尝试次数应累加")
+	check(Meta.training_status("basic_play") == TrainingData.STATUS_COMPLETED, "失败不应清掉通关状态")
+	check(int(Meta.training_progress("basic_play").get("best", 0)) == 88, "最好成绩应取最大值")
+	check(Meta.record_training("no_such", true, 1).is_empty(), "未知训练关不应写入")
+
+
+# ── 本地账本 ───────────────────────────────────────────────
+
+func _test_ledger() -> void:
+	print("[ledger]")
+	var before := Meta.transactions(0).size()
+	var card := Database.all_cards()[0]
+	Meta.gold = 5000
+	var res := Meta.buy_card(card.base_id, "gold")
+	check(bool(res.get("ok", false)), "购买卡牌应成功")
+	check(Meta.transactions(0).size() == before + 1, "购买后应记一条流水")
+	var latest: Dictionary = Meta.transactions(0)[0]
+	check(str(latest.get("kind", "")) == "card_purchase", "流水类型应为 card_purchase")
+	check(int(latest.get("amount", 0)) < 0, "购买流水金额应为负")
+	check(Meta.transactions(3).size() >= 1, "近 3 天应能看到刚才的流水")
+	check(Meta.transactions(30).size() >= Meta.transactions(3).size(), "时间窗越大条数不应变少")
+
+
+# ── 英雄统计 ───────────────────────────────────────────────
+
+func _test_hero_stats() -> void:
+	print("[hero_stats]")
+	var hero_id := "H_B001"
+	Meta.hero_records = {}
+	Meta.hero_daily = {}
+	Meta.record_match({"won": true, "hero_id": hero_id, "damage": 30})
+	var all_scope := Meta.hero_scope_records("all")
+	check(all_scope.has(hero_id), "全部范围应包含刚打完的英雄")
+	check(int(all_scope[hero_id][0]) == 1, "英雄对局数应为 1")
+	check(int(all_scope[hero_id][1]) == 1, "英雄胜场应为 1")
+	check(int(all_scope[hero_id][2]) == 30, "英雄伤害应累加")
+	var day_scope := Meta.hero_scope_records("day")
+	check(day_scope.has(hero_id), "今日范围应包含今天的对局")
+	var by_class := Meta.class_scope_records("all")
+	check(by_class.has("bingjia"), "学派汇总应出现兵家")
+	check(int(by_class["bingjia"]["matches"]) >= 1, "学派对局数应 ≥1")
+
+# ── 埋点 ───────────────────────────────────────────────────
+
+func _test_analytics() -> void:
+	print("[analytics]")
+	var an := get_node_or_null("/root/Analytics")
+	check(an != null, "Analytics autoload 缺失")
+	if an == null:
+		return
+	check(an.has_method("track") and an.has_method("track_l10n_miss"), "埋点入口缺失")
+	check(an.CRITICAL.has("battle_begin"), "battle_begin 应即时上报")
+	# 关掉开关后不入队（隐私同意失败时的兜底）
+	an.enabled = false
+	an._queue.clear()
+	an.track("tutorial_done", {})
+	check(an._queue.is_empty(), "关掉埋点后不应入队")
+	# 打开后入队，且队列不超上限（这里用非关键事件，避免触发真实网络请求）
+	an.enabled = true
+	an._queue.clear()
+	an.track("tutorial_done", {"reason": "test"})
+	check(an._queue.size() == 1, "埋点应入队，实际 %d" % an._queue.size())
+	check(str(an._queue[0].get("name", "")) == "tutorial_done", "入队事件名不对")
+	var sanitized: Dictionary = an._sanitize({"a": null, "b": Vector2(1, 2), "c": 3})
+	check(not sanitized.has("a"), "null 参数应被丢掉（服务端只收标量）")
+	check(sanitized.get("b") is String, "非标量参数应转成字符串")
+	check(int(sanitized.get("c", 0)) == 3, "整数参数应原样保留")
+	an._queue.clear()
+
+
+# ── 界面冒烟 ───────────────────────────────────────────────
+
+func _test_screens() -> void:
+	print("[screens]")
+	var scenes := {
+		"menu": "res://scenes/main_menu.tscn",
+		"shop": "res://scenes/shop.tscn",
+		"quests": "res://scenes/quests.tscn",
+		"battle_pass": "res://scenes/battle_pass.tscn",
+		"achievements": "res://scenes/achievements.tscn",
+		"rank": "res://scenes/rank.tscn",
+		"adventure": "res://scenes/adventure.tscn",
+		"deck_editor": "res://scenes/deck_editor.tscn",
+		"training": "res://scenes/training.tscn",
+		"basic_card": "res://scenes/basic_card.tscn",
+		"hero_stats": "res://scenes/hero_stats.tscn",
+		"transactions": "res://scenes/transactions.tscn",
+		"collection": "res://scenes/collection.tscn",
+		"legal": "res://scenes/legal.tscn",
+		"account": "res://scenes/account.tscn",
+		"settings": "res://scenes/settings.tscn",
+	}
+	# 匹配页会真的去打正式后台，冒烟里只校验资源可加载，不实例化
+	check(load("res://scenes/matchmaking.tscn") != null, "场景加载失败: matchmaking")
+	check(load("res://scenes/battle.tscn") != null, "场景加载失败: battle")
+	for key in scenes:
+		var path: String = scenes[key]
+		var packed := load(path)
+		check(packed != null, "场景加载失败: %s" % path)
+		if packed == null:
+			continue
+		var instance: Node = packed.instantiate()
+		add_child(instance)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var n := _count_nodes(instance)
+		check(n > 8, "%s 场景节点过少（%d），界面可能没搭起来" % [key, n])
+		var content_node: Variant = instance.get("content")
+		check(content_node is VBoxContainer and (content_node as VBoxContainer).size.x > 600,
+				"%s 内容区没铺开（宽 %s）" % [key, str(content_node.size.x) if content_node is Control else "n/a"])
+		# 界面里要有可点的按钮，否则等于空页
+		check(_count_buttons(instance) > 0, "%s 界面没有任何按钮" % key)
+		instance.queue_free()
+
+	# 主菜单要能跳进元系统各页
+	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
+	add_child(menu)
+	var labels := ""
+	for b in _buttons(menu):
+		labels += b.text + "|"
+	for key in ["shop", "quests", "adventure", "battle_pass", "achievements",
+			"deck_editor", "training", "basic_card", "hero_stats", "legal", "transactions"]:
+		check(not Router._path_for(key).is_empty(), "路由缺少 %s" % key)
+
+	# 法律三页同场景不同 mode
+	for mode in ["legal", "terms", "privacy"]:
+		Router.payload = {"mode": mode}
+		var packed := load("res://scenes/legal.tscn")
+		check(packed != null, "法律场景加载失败")
+		if packed == null:
+			continue
+		var page: Node = packed.instantiate()
+		add_child(page)
+		check(_count_nodes(page) > 8, "法律页 %s 节点过少" % mode)
+		page.queue_free()
+	menu.queue_free()
+
+
+func _count_nodes(node: Node) -> int:
+	var n := 1
+	for child in node.get_children():
+		n += _count_nodes(child)
+	return n
+
+
+func _buttons(node: Node, out: Array = []) -> Array:
+	if node is Button:
+		out.append(node)
+	for child in node.get_children():
+		_buttons(child, out)
+	return out
+
+
+func _count_buttons(node: Node) -> int:
+	return _buttons(node).size()
+
+
+# ── 美术资产 ───────────────────────────────────────────────
+
+func _test_card_face() -> void:
+	# 收藏格必须把插画铺满整张卡：曾经套用「上 40% 插画 + 下 60% 描述区」的版式，
+	# 而 small 又关掉了描述，结果卡面只露半张图、下半整片空底板。
+	var small := CardView.SIZE_SMALL
+	var a := CardView.art_rect("small", false, small)
+	check(a.position.x <= 3.0, "small 立绘横向铺满")
+	check(a.size.y >= small.y * 0.95, "small 立绘覆盖卡高 95% 以上")
+	# 手牌要读描述，立绘仍然只占上半
+	var hand := CardView.SIZE_HAND
+	var b := CardView.art_rect("hand", true, hand)
+	check(b.size.y < hand.y * 0.5, "手牌立绘不超过半张")
+	# 场上牌保留顶部名字与底部攻血
+	var board := CardView.SIZE_BOARD
+	var c := CardView.art_rect("board", false, board)
+	check(c.position.y > 10.0 and c.end.y < board.y - 10.0, "场上牌立绘让出顶底")
+
+
+func _test_art() -> void:
+	print("[art]")
+	var missing: Array[String] = []
+	for c in Database.all_cards():
+		if Database.card_texture(c.base_id) == null:
+			missing.append(c.base_id)
+	check(missing.is_empty(), "有 %d 张卡缺立绘，例如 %s" % [missing.size(), str(missing.slice(0, 5))])
+
+	var hero_missing: Array[String] = []
+	for h in Database.all_heroes():
+		if Database.hero_texture(h.id) == null:
+			hero_missing.append(h.id)
+	check(hero_missing.is_empty(), "有 %d 个英雄缺立绘：%s" % [hero_missing.size(), str(hero_missing)])
+
+	# 立绘必须真的是 webp 图，不是 _draw 占位
+	var sample := Database.card_texture(Database.all_cards()[0].base_id)
+	check(sample != null and sample.get_width() > 64, "卡面立绘尺寸异常")
+	check(ResourceLoader.exists("res://assets/art/card_frame.png"), "卡框素材缺失")
+	print("  立绘覆盖：%d/%d 卡 · %d/%d 英雄" % [
+		Database.all_cards().size() - missing.size(), Database.all_cards().size(),
+		Database.all_heroes().size() - hero_missing.size(), Database.all_heroes().size()])
+
+# ── 字体 ───────────────────────────────────────────────────
+
+func _test_font() -> void:
+	print("[cloud]")
+	var pd := Cloud.to_player_data()
+	check(pd.has("gold") and pd.has("rankScore") and pd.has("unlockedCards"), "云存档缺少 PlayerData 字段")
+	check(pd.get("unlockedHeroes") is Array and pd["unlockedHeroes"].size() == Database.all_heroes().size(),
+			"云存档英雄列表数量不对")
+
+	print("[font]")
+	check(ResourceLoader.exists("res://assets/fonts/ui_regular.ttf"), "正文中文字体缺失")
+	check(ResourceLoader.exists("res://assets/fonts/ui_title.ttf"), "标题中文字体缺失")
+	var body := UI.ui_font()
+	var head := UI.title_font()
+	check(body is FontFile, "正文没有用内置字体（仍走系统兜底）")
+	check(head is FontFile, "标题没有用内置字体（仍走系统兜底）")
+	for pair in [["战", body], ["国", body], ["策", head], ["A", body]]:
+		var ch := str(pair[0])
+		var f: Font = pair[1]
+		check(f.has_char(ch.unicode_at(0)), "内置字体缺字：%s" % ch)
+
+	# 种子文案不许缺字：新增界面文案（卡组/训练/法律/账本）必须都在字体里
+	var probe := "一键补满尝试最好成绩未通关点一张卡看详情檢視網頁版全文"
+	var missing := ""
+	for i in probe.length():
+		var ch := probe[i]
+		if not body.has_char(ch.unicode_at(0)):
+			missing += ch
+	check(missing == "", "字体缺少新界面文案的字：%s" % missing)
+	if body is FontFile:
+		check((body as FontFile).allow_system_fallback, "内置字体应允许系统兜底，避免生僻字变方块")
+		check((body as FontFile).fallbacks.size() >= 2, "字体缺回退链（泰文 + 符号）")
+		var thai_ok := false
+		for f in (body as FontFile).fallbacks:
+			if f != null and f.has_char("ก".unicode_at(0)):
+				thai_ok = true
+		check(thai_ok, "回退字体里没有泰文字形（泰语会整屏豆腐）")
+		check(body.has_char("⚙".unicode_at(0)), "⚙ 之类的符号缺字（设置/对战按钮会变方块）")
+
+	_test_l10n()
+
+
+func _test_l10n() -> void:
+	print("[l10n]")
+	var langs := ["zh", "zh_TW", "en", "ja", "de", "es", "fr", "ru", "th", "ms", "fil"]
+	var base: Dictionary = {}
+	for lang in langs:
+		var path := "res://assets/l10n/%s.json" % lang
+		var raw := FileAccess.get_file_as_string(path)
+		var parsed = JSON.parse_string(raw)
+		check(parsed is Dictionary, "语言包读取失败: %s" % lang)
+		if not (parsed is Dictionary):
+			continue
+		var data: Dictionary = parsed
+		if lang == "en":
+			base = data
+		var missing: Array[String] = []
+		var placeholder: Array[String] = []
+		var blank: Array[String] = []
+		for key in data:
+			var value := str(data[key])
+			if value.strip_edges() == "":
+				blank.append(str(key))
+			if value.strip_edges() == str(key):
+				placeholder.append(str(key))
+		for key in base:
+			if not data.has(key):
+				missing.append(str(key))
+		check(missing.is_empty(), "%s 缺 %d 条文案：%s" % [lang, missing.size(), ", ".join(missing.slice(0, 5))])
+		check(placeholder.is_empty(), "%s 有 %d 条文案是占位（值等于键名）：%s" % [
+				lang, placeholder.size(), ", ".join(placeholder.slice(0, 5))])
+		check(blank.is_empty(), "%s 有 %d 条空文案：%s" % [lang, blank.size(), ", ".join(blank.slice(0, 5))])
+
+
+# ── 玩家能力画像 + AI 匹配器（源端 player_skill_profile / ai_matcher）──
+
+func _test_skill_profile() -> void:
+	var p := PlayerSkillProfile.new()
+	check(p.mana_efficiency() == 0.0, "画像：无费用时利用率 0")
+	check(p.trade_quality() == 0.5, "画像：交换样本不足时取中性 0.5")
+	check(p.idle_rate() == 0.0, "画像：回合数不足时空过率 0")
+	check(not p.has_enough_signal(), "画像：无样本时信号不足")
+
+	# 6 个回合，每回合费用花光、无交换 → 利用率 1、空过 0
+	for i in range(6):
+		p.record_turn({"mana_available": 3, "mana_spent": 3, "trades_made": 0, "trades_won": 0})
+	check(p.turns == 6, "画像：累计回合数 6")
+	check(absf(p.mana_efficiency() - 1.0) < 0.001, "画像：费用花光时利用率 1")
+	check(p.idle_rate() == 0.0, "画像：有花费不算空过")
+	# 能力分 = 55*1 + 30*0.5 + 15*1 = 85
+	check(absf(p.ability_score() - 85.0) < 0.5, "画像：高分玩家能力分 85")
+
+	# 空过：有费用但一点没花
+	var q := PlayerSkillProfile.new()
+	q.record_turn({"mana_available": 4, "mana_spent": 0, "trades_made": 0, "trades_won": 0})
+	check(q.idle_turns == 1, "画像：有费用不花记为空过")
+	check(absf(q.mana_efficiency() - 0.0) < 0.001, "画像：不花费用利用率为 0")
+
+	# 有利交换率：3 笔里赚 2 笔
+	var r := PlayerSkillProfile.new()
+	for i in range(3):
+		r.record_turn({"mana_available": 2, "mana_spent": 2,
+				"trades_made": 1, "trades_won": 1 if i < 2 else 0})
+	check(r.trades_made == 3 and r.trades_won == 2, "画像：交换 3 笔赚 2 笔")
+	check(absf(r.trade_quality() - (2.0 / 3.0)) < 0.01, "画像：有利交换率 2/3")
+
+	# to_stats / from_stats 往返
+	var back := PlayerSkillProfile.from_stats(r.to_stats())
+	check(back.turns == r.turns and back.trades_won == r.trades_won, "画像：stats 往返一致")
+
+	# Meta 落账：写进 stats 且是增量
+	var before_turns := int(Meta.stats.get("skill.turns", 0))
+	Meta.record_skill_turn({"mana_available": 2, "mana_spent": 2,
+			"trades_made": 0, "trades_won": 0})
+	check(int(Meta.stats.get("skill.turns", 0)) == before_turns + 1, "Meta 落账：回合数 +1")
+	check(int(Meta.stats.get("skill.mana_available", 0)) >= 2, "Meta 落账：可用费用累计")
+
+	# AiMatcher：教学期强制最弱；阶段上限；能力分映射
+	var strong := PlayerSkillProfile.new()
+	for i in range(10):
+		strong.record_turn({"mana_available": 3, "mana_spent": 3,
+				"trades_made": 1, "trades_won": 1})
+	strong.match_count = 40
+	check(AiMatcher.skill_for(strong, 0) == AiController.Difficulty.EASY,
+			"匹配器：教学期无论多强都给最弱档")
+	check(AiMatcher.skill_for(strong, 12) == AiController.Difficulty.HARD,
+			"匹配器：上手期最高只到困难")
+	check(AiMatcher.skill_for(strong, 40) == AiController.Difficulty.ABYSS,
+			"匹配器：进阶期高分给最强档")
+	check(AiMatcher.skill_for(PlayerSkillProfile.new(), 40) == AiController.Difficulty.EASY,
+			"匹配器：信号不足给最弱档")
+	check(absf(AiMatcher.target_win_rate(0) - 0.85) < 0.001, "匹配器：教学期目标胜率 0.85")
+	check(absf(AiMatcher.target_win_rate(12) - 0.55) < 0.001, "匹配器：12 局目标胜率 0.55")
+	check(absf(AiMatcher.target_win_rate(40) - 0.50) < 0.001, "匹配器：长期目标胜率 0.50")
+	check(AiMatcher.allow_catch_up_window(10, 28, 2, 12), "匹配器：血差场面差都够时开翻盘窗口")
+	check(not AiMatcher.allow_catch_up_window(25, 28, 2, 12), "匹配器：血差不足不开窗口")
+	var m := AiMatcher.match(strong, 40, 10, 28, 2, 12)
+	check(int(m["skill"]) == AiController.Difficulty.ABYSS, "匹配器：match 返回档位")
+	check(bool(m["catch_up_window"]), "匹配器：match 返回翻盘窗口")

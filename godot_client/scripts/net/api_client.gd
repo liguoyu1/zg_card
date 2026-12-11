@@ -1,0 +1,609 @@
+## 正式后台客户端（Autoload: Api）。
+##
+## 对着 `server/routes/api/[...].ts` 的路由逐条实现，基址与 Flutter 版
+## `lib/core/api_config.dart` 保持一致（生产 Railway）。可用环境变量
+## `ZG_API_BASE` 覆盖成预发/本地，方便对拍。
+##
+## 设计取舍：
+##   · 只用 HTTPRequest，不引第三方库，Web/iOS/Android 三端都能跑；
+##   · 所有请求串行排队 —— 服务端没有批量接口，并发只会让弱网更乱；
+##   · 任何失败都返回 {ok:false}，调用方按「离线」处理，绝不因为后台挂了把
+##     玩家挡在门外（Flutter 版也是这个策略：匹配失败就静默打 AI）。
+extends Node
+
+signal online_changed(is_online: bool)
+signal leaderboard_loaded(rows: Array)
+signal announcements_loaded(items: Array)
+signal account_changed(player_id: String, player_name: String)
+signal balance_changed(gold: int, gems: int)
+
+const PRODUCTION := "https://app-server-production-39d1.up.railway.app"
+const ACCOUNT_PATH := "user://account.json"
+const DEFAULT_TIMEOUT := 12.0
+
+## 当前基址：默认生产，可用 `ZG_API_BASE` 覆盖（部署预发/本地对拍用）
+var base_url: String = PRODUCTION
+var token: String = ""
+var player_id: String = ""
+var player_name: String = ""
+## 注册账号的邮箱；游客与匿名设备登录为空。支付前用它判断能否走 Xsolla 通道
+var email: String = ""
+var device_id: String = ""
+## 最近一次健康检查结果；false 时所有网络入口都应快速失败
+var online: bool = false
+## 最近一次错误（给界面展示用，不做重试风暴）
+var last_error: String = ""
+## 最近一次往返耗时（毫秒），设置页用来显示链路状况
+var ping_ms: int = 0
+
+var _req: HTTPRequest = null
+var _queue: Array = []
+var _busy: bool = false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var env := OS.get_environment("ZG_API_BASE")
+	if env != "":
+		base_url = env.trim_suffix("/")
+	device_id = _load_or_make_device_id()
+	_load_account()
+
+
+# ── 账号 ───────────────────────────────────────────────────
+
+## 设备登录（幂等，iOS 匿名购买也走这个），失败回落游客登录
+func ensure_account() -> bool:
+	if token != "" and player_id != "":
+		return true
+	var res := await post("/api/auth/device", {"deviceId": device_id})
+	if not _ok(res) or not res["data"].has("token"):
+		var fallback_name := player_name if player_name != "" else "玩家%d" % (int(Time.get_unix_time_from_system()) % 10000)
+		res = await post("/api/auth/guest", {"name": fallback_name})
+	if not _ok(res) or not res["data"].has("token"):
+		return false
+	var data: Dictionary = res["data"]
+	token = str(data.get("token", ""))
+	var player: Dictionary = data.get("player", {})
+	player_id = str(player.get("id", ""))
+	var name := str(player.get("name", ""))
+	if name != "":
+		player_name = name
+	_save_account()
+	account_changed.emit(player_id, player_name)
+	return token != ""
+
+
+## 可用于支付的账号：已登录且带邮箱（游客与匿名设备账号不放行 Xsolla）
+func has_paid_account() -> bool:
+	return has_account() and email != ""
+
+
+func has_account() -> bool:
+	return token != "" and player_id != ""
+
+
+# ── 邮箱账号 ───────────────────────────────────────────────
+
+## 注册：成功直接带上 token，与 Flutter 版登录态一致
+func register(email: String, password: String, name: String = "") -> Dictionary:
+	var body := {"email": email, "password": password}
+	if name != "":
+		body["name"] = name
+	var res := await post("/api/auth/register", body)
+	var out := await _accept_session(res)
+	if bool(out.get("ok", false)) and self.email == "":
+		# 服务端不一定回显邮箱，注册参数就是权威来源（self. 避开形参遮蔽）
+		self.email = email
+		_save_account()
+	return out
+
+
+func login(email: String, password: String) -> Dictionary:
+	var res := await post("/api/auth/login", {"email": email, "password": password})
+	return _accept_session(res)
+
+
+## 退出：只清本地凭据，云端数据保留（下次用邮箱登录还能回来）
+## Xsolla 平台登录：客户端拿到 access token 后交给服务端验证并合并账号
+## （源端 AuthService.xsollaLogin，POST /api/auth/xsolla {token}）
+func xsolla_login(access_token: String) -> Dictionary:
+	if access_token == "":
+		return {"ok": false, "error": "no_token"}
+	var res := await post("/api/auth/xsolla", {"token": access_token})
+	var out := await _accept_session(res)
+	if bool(out.get("ok", false)):
+		_save_account()
+	return out
+
+
+## Xsolla 静默无感登录（源端 AuthProvider.loadSession → trySilentXsollaLogin → xsolla_silent_web.dart）
+## 浏览器已有 login.xsolla.com 会话时 GET /api/jwt/sso 直接返回 JWT，用户无需点按钮。
+## 必须走 JS fetch(withCredentials)：Godot HTTPRequest 在 Web 上跨域不带 cookie。
+func try_silent_xsolla() -> bool:
+	if has_account():
+		return false
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+		return false
+	var pid: String = str(AppConfig.xsolla_project_id)
+	if pid == "":
+		return false
+	var origin := web_origin()
+	var url := "%s/api/jwt/sso?projectId=%s" % [AppConfig.xsolla_login_base(), pid.uri_encode()]
+	if origin != "":
+		url += "&login_url=%s" % (origin + "/auth/xsolla").uri_encode()
+	var js := Engine.get_singleton("JavaScriptBridge")
+	js.call("eval",
+			"window.__zgSso={done:false,token:''};"
+			+ "fetch('%s',{credentials:'include',headers:{'Accept':'application/json'}})" % url
+			+ ".then(function(r){return r.ok?r.json():null})"
+			+ ".then(function(b){var t=b&&(b.token||(b.data&&b.data.token));"
+			+ "window.__zgSso={done:true,token:t||''}})"
+			+ ".catch(function(){window.__zgSso={done:true,token:''}});")
+	for _i in 24:
+		await get_tree().create_timer(0.15).timeout
+		var raw: Variant = js.call("eval",
+				"JSON.stringify(window.__zgSso||{done:true,token:''})")
+		var parsed: Variant = JSON.parse_string(str(raw))
+		if parsed is Dictionary and bool((parsed as Dictionary).get("done", true)):
+			var tok := str((parsed as Dictionary).get("token", ""))
+			if tok == "":
+				return false
+			var res: Dictionary = await xsolla_login(tok)
+			return bool(res.get("ok", false))
+	return false
+
+
+## 读 Web 页面 URL 上的查询参数（Xsolla 授权后会 redirect 回 /?token=...）。
+## 非 Web 平台或取不到时返回空串，不抛错。
+func web_query_param(name: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	if not Engine.has_singleton("JavaScriptBridge"):
+		return ""
+	var js := Engine.get_singleton("JavaScriptBridge")
+	if js == null:
+		return ""
+	var raw: Variant = js.call("eval",
+			"new URLSearchParams(window.location.search).get('%s') || ''" % name)
+	return str(raw) if raw != null else ""
+
+
+## 当前页面的 origin（Web），用作 Xsolla 授权后的 redirect 目标
+func web_origin() -> String:
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+		return ""
+	var js := Engine.get_singleton("JavaScriptBridge")
+	var raw: Variant = js.call("eval", "window.location.origin")
+	return str(raw) if raw != null else ""
+
+
+## 当前页面地址（去掉 query/hash）：Xsolla 授权完要回到「同一目录」，否则挂在
+## /godot/ 子目录时会被送回站根的 Flutter 版，token 就丢了。
+func web_page_url() -> String:
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+		return ""
+	var js := Engine.get_singleton("JavaScriptBridge")
+	var raw: Variant = js.call("eval", "window.location.origin + window.location.pathname")
+	return str(raw) if raw != null else ""
+
+
+## Web 平台上整页跳转（Xsolla Login widget 授权完要 redirect 回来）
+func web_redirect(url: String) -> void:
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+		OS.shell_open(url)
+		return
+	var js := Engine.get_singleton("JavaScriptBridge")
+	js.call("eval", "window.location.href='%s'" % url)
+
+
+func logout() -> void:
+	token = ""
+	player_id = ""
+	player_name = ""
+	email = ""
+	_save_account()
+	account_changed.emit("", "")
+
+
+func delete_account() -> bool:
+	if not has_account():
+		return false
+	var res := await request("POST", "/api/auth/delete", {}, true)
+	if _ok(res) and bool(res["data"].get("success", false)):
+		logout()
+		return true
+	return false
+
+
+func _accept_session(res: Dictionary) -> Dictionary:
+	if not _ok(res) or not res["data"] is Dictionary:
+		return {"ok": false, "error": last_error if last_error != "" else "network"}
+	var data: Dictionary = res["data"]
+	if data.has("error"):
+		return {"ok": false, "error": str(data["error"])}
+	var tok := str(data.get("token", ""))
+	if tok == "":
+		return {"ok": false, "error": "no_token"}
+	token = tok
+	var player: Dictionary = data.get("player", {})
+	player_id = str(player.get("id", player_id))
+	if str(player.get("name", "")) != "":
+		player_name = str(player["name"])
+	if str(player.get("email", "")) != "":
+		email = str(player["email"])
+	_save_account()
+	account_changed.emit(player_id, player_name)
+	return {"ok": true, "data": data}
+
+
+## 玩家档案（服务端权威 elo / wins / losses / rank）
+func profile(id: String = "") -> Dictionary:
+	var target := id if id != "" else player_id
+	if target == "":
+		return {}
+	var res := await fetch("/api/player/%s" % target.uri_encode())
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+
+# ── 排行榜 ─────────────────────────────────────────────────
+
+func leaderboard(limit: int = 100) -> Array:
+	var res := await fetch("/api/leaderboard?limit=%d" % limit)
+	var rows: Array = res["data"] if _ok(res) and res["data"] is Array else []
+	if not rows.is_empty():
+		leaderboard_loaded.emit(rows)
+	return rows
+
+
+## 自己当前的名次（服务端算「比我 elo 高的人数 + 1」）
+func my_rank() -> int:
+	if player_id == "":
+		return 0
+	var res := await fetch("/api/rank/%s" % player_id.uri_encode())
+	if not _ok(res) or not res["data"] is Dictionary:
+		return 0
+	return int(res["data"].get("rank", 0))
+
+
+## 上报一局结果；服务端负责算 ELO 与段位，返回更新后的档案
+func report_match(won: bool, opponent_rating: int = 0) -> Dictionary:
+	if player_id == "":
+		return {}
+	var body := {"odID": player_id, "won": won}
+	if opponent_rating > 0:
+		body["opponentRating"] = opponent_rating
+	var res := await post("/api/player/update-stats", body)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+
+# ── 匹配与对局中继 ─────────────────────────────────────────
+
+func match_join(hero_id: String, rating: int) -> bool:
+	if player_id == "":
+		return false
+	var res := await post("/api/match/join", {
+		"odID": player_id, "odName": player_name,
+		"odHeroId": hero_id, "rating": rating,
+	})
+	return _ok(res) and (str(res["data"].get("status", "")) == "queued" or bool(res["data"].get("success", false)))
+
+
+func match_check(hero_id: String, rating: int) -> Dictionary:
+	if player_id == "":
+		return {"matched": false}
+	var res := await post("/api/match/check", {
+		"odID": player_id, "odHeroId": hero_id, "rating": rating,
+	})
+	if not _ok(res) or not res["data"] is Dictionary:
+		return {"matched": false}
+	return res["data"]
+
+
+func match_leave() -> void:
+	if player_id == "":
+		return
+	await post("/api/match/leave", {"odID": player_id})
+
+
+func submit_action(match_id: String, seq: int, action: Dictionary) -> bool:
+	if match_id == "":
+		return false
+	var res := await post("/api/game/submit-action", {
+		"matchId": match_id, "odID": player_id, "seq": seq, "action": action,
+	})
+	return _ok(res) and not res["data"].has("error")
+
+
+func poll_actions(match_id: String, after: int) -> Array:
+	if match_id == "":
+		return []
+	var res := await post("/api/game/poll-actions", {"matchId": match_id, "after": after})
+	if not _ok(res) or not res["data"] is Dictionary:
+		return []
+	var actions = res["data"].get("actions", [])
+	return actions if actions is Array else []
+
+
+# ── 云存档 / 余额 / 流水 ───────────────────────────────────
+
+func save_upload(save: Dictionary) -> bool:
+	if not has_account():
+		return false
+	var res := await request("PUT", "/api/save", {"odID": player_id, "save": save}, true)
+	return _ok(res)
+
+
+func save_download() -> Dictionary:
+	if not has_account():
+		return {}
+	var res := await fetch("/api/save", true)
+	if not _ok(res):
+		return {}
+	var data = res["data"]
+	if data is Dictionary:
+		var inner = data.get("save", null)
+		return inner if inner is Dictionary else data
+	return {}
+
+
+func save_version() -> int:
+	if not has_account():
+		return -1
+	var res := await fetch("/api/save/version", true)
+	if not _ok(res) or not res["data"] is Dictionary:
+		return -1
+	return int(res["data"].get("version", -1))
+
+
+func balance() -> Dictionary:
+	if player_id == "":
+		return {}
+	var res := await fetch("/api/balance/get/%s" % player_id.uri_encode())
+	if not _ok(res) or not res["data"] is Dictionary:
+		return {}
+	var data: Dictionary = res["data"]
+	balance_changed.emit(int(data.get("gold", 0)), int(data.get("gems", 0)))
+	return data
+
+
+func transactions(days: int = 0) -> Array:
+	if player_id == "":
+		return []
+	var res := await fetch("/api/balance/transactions/%s?days=%d" % [player_id.uri_encode(), days])
+	var rows = res["data"] if _ok(res) else []
+	if rows is Dictionary:
+		rows = rows.get("transactions", [])
+	return rows if rows is Array else []
+
+
+func exchange(gems_cost: int, gold_reward: int) -> Dictionary:
+	var res := await post("/api/balance/exchange", {"gemsCost": gems_cost, "goldReward": gold_reward}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+
+## 上传 Apple 收据做服务端校验并发钻石（源端 BalanceService.verifyIAPReceipt）。
+## POST /api/balance/verify-iap  body {odID, receipt, productId, transactionId}
+## 返回 {success, alreadyProcessed, gems, gained, error?}；服务端按 transactionId 幂等，
+## 所以崩溃后重新投递的老交易不会重复到账。
+func verify_iap(receipt: String, product_id: String, transaction_id: String = "") -> Dictionary:
+	if not has_account():
+		return {"success": false, "error": "need_account"}
+	var body := {
+		"odID": player_id,
+		"receipt": receipt,
+		"productId": product_id,
+	}
+	if transaction_id != "":
+		body["transactionId"] = transaction_id
+	var res := await post("/api/balance/verify-iap", body, true)
+	if not _ok(res) or not res["data"] is Dictionary:
+		return {"success": false, "error": "http_%d" % int(res.get("code", 0))}
+	var data: Dictionary = res["data"]
+	if not bool(data.get("success", false)):
+		return {"success": false, "error": str(data.get("error", "verify_failed"))}
+	return {
+		"success": true,
+		"alreadyProcessed": bool(data.get("alreadyProcessed", false)),
+		"gems": int(data.get("gems", 0)),
+		"gained": int(data.get("gained", 0)),
+	}
+
+
+func buy_asset(kind: String, asset_id: String, cost: int, currency: String = "gold") -> Dictionary:
+	var path := "/api/shop/buy-hero" if kind == "hero" else "/api/shop/buy-card"
+	var res := await post(path, {"assetId": asset_id, "cost": cost, "currency": currency}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+
+## 创建 Xsolla 支付令牌，返回 {"url": "https://..."}。
+## 与源端 POST /api/payment/create-token 一致：body {odID, sku}
+func create_payment_token(sku: String) -> Dictionary:
+	if not has_account():
+		return {}
+	# sandbox：Web 版默认要沙盒（不真扣钱），服务端按这个字段决定 paystation 域名，
+	# 不传则回落到服务端的 XSOLLA_SANDBOX 环境变量（线上 Flutter 版不受影响）
+	var res := await post("/api/payment/create-token",
+			{"odID": player_id, "sku": sku, "sandbox": AppConfig.xsolla_sandbox}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+
+# ── 活动 ───────────────────────────────────────────────────
+
+func checkin() -> Dictionary:
+	if not has_account():
+		return {"success": false}
+	var res := await post("/api/checkin", {}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {"success": false}
+
+
+## 联系客服：与源端 SupportService.submit 同一接口，
+## body {message, contact, category, platform}，成功返回工单 id
+## category 用于服务端分流：'payment' 走支付退款队列，'game' 走玩法队列
+func support_ticket(message: String, contact: String = "",
+		category: String = "") -> Dictionary:
+	if not has_account():
+		return {"ok": false, "reason": "login"}
+	var body := {"message": message, "platform": _platform_name()}
+	if contact != "":
+		body["contact"] = contact
+	if category != "":
+		body["category"] = category
+	var res := await post("/api/support/tickets", body, true)
+	if not _ok(res):
+		return {"ok": false, "reason": "network"}
+	var data: Dictionary = res["data"] if res["data"] is Dictionary else {}
+	return {"ok": true, "id": str(data.get("id", ""))}
+
+
+func _platform_name() -> String:
+	if OS.has_feature("web"):
+		return "web"
+	if OS.get_name() == "iOS":
+		return "ios"
+	if OS.get_name() == "Android":
+		return "android"
+	return "other"
+
+
+func announcements(lang: String = "zh") -> Array:
+	var res := await fetch("/api/announcements?lang=%s" % lang.uri_encode())
+	var items = res["data"] if _ok(res) else []
+	if items is Array:
+		announcements_loaded.emit(items)
+		return items
+	return []
+
+
+func health() -> bool:
+	var t0 := Time.get_ticks_msec()
+	var res := await fetch("/api/health")
+	if _ok(res):
+		ping_ms = Time.get_ticks_msec() - t0
+	var was := online
+	online = _ok(res)
+	if was != online:
+		online_changed.emit(online)
+	return online
+
+
+# ── 传输层 ─────────────────────────────────────────────────
+
+func fetch(path: String, auth: bool = false) -> Dictionary:
+	return await request("GET", path, null, auth)
+
+
+func post(path: String, body: Dictionary = {}, auth: bool = false) -> Dictionary:
+	return await request("POST", path, body, auth)
+
+
+## 统一入口：串行排队，返回 {ok, code, data}
+func request(method: String, path: String, body = null, auth: bool = false, timeout: float = DEFAULT_TIMEOUT) -> Dictionary:
+	while _busy:
+		await get_tree().create_timer(0.02).timeout
+	_busy = true
+	var url := base_url + path
+	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	if auth and token != "":
+		headers.append("Authorization: Bearer %s" % token)
+	var payload := ""
+	if body != null:
+		payload = JSON.stringify(body)
+	var result := await _perform(method, url, headers, payload, timeout)
+	_busy = false
+	if not _ok(result):
+		last_error = str(result.get("error", "http_%d" % int(result.get("code", 0))))
+	online = _ok(result)
+	return result
+
+
+func _perform(method: String, url: String, headers: PackedStringArray, payload: String, timeout: float) -> Dictionary:
+	var req := HTTPRequest.new()
+	req.timeout = timeout
+	# Web 导出默认是单线程构建，Thread 不可用：开着 use_threads 请求会直接失败，
+	# 表现就是「页面上一切数据都是空的」（排行榜/商店/公告全拉不到）。桌面端仍走线程以免卡帧。
+	req.use_threads = not OS.has_feature("web")
+	add_child(req)
+	var verbs := {
+		"GET": HTTPClient.METHOD_GET, "POST": HTTPClient.METHOD_POST,
+		"PUT": HTTPClient.METHOD_PUT, "DELETE": HTTPClient.METHOD_DELETE,
+	}
+	var verb: int = verbs.get(method, HTTPClient.METHOD_GET)
+	var err := req.request(url, headers, verb, payload)
+	if err != OK:
+		req.queue_free()
+		return {"ok": false, "code": 0, "error": "request_failed_%d" % err, "data": {}}
+	# 自己盯超时：只靠 req.timeout 时，一旦底层连接卡住不回调，_busy 会永远为 true，
+	# 后面所有请求（排行榜/商店/公告）就都排在队里不动，看起来像「数据全空」。
+	# 注意：GDScript 的 lambda 按值捕获局部变量，回调里不能用「给外层变量赋值」的办法回传，
+	# 必须把结果写进数组/字典的槽位。
+	var slot: Array = [null]
+	req.request_completed.connect(func(outcome: int, code: int, hdrs: PackedStringArray, body: PackedByteArray) -> void:
+		slot[0] = [outcome, code, hdrs, body])
+	var started := Time.get_ticks_msec()
+	while slot[0] == null and Time.get_ticks_msec() - started < int(timeout * 1000.0) + 1500:
+		await get_tree().process_frame
+	if slot[0] == null:
+		req.cancel_request()
+		req.queue_free()
+		return {"ok": false, "code": 0, "error": "timeout", "data": {}}
+	req.queue_free()
+	var res: Array = slot[0]
+	var outcome := int(res[0])
+	var code := int(res[1])
+	var raw: PackedByteArray = res[3]
+	var text := raw.get_string_from_utf8()
+	var data = {}
+	if text.strip_edges() != "":
+		var parsed = JSON.parse_string(text)
+		data = parsed if parsed != null else {}
+	var ok := outcome == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300
+	if ok and data is Dictionary and data.has("error"):
+		ok = false
+	return {"ok": ok, "code": code, "data": data, "error": "" if ok else str(data.get("error", "http_%d" % code))}
+
+
+func _ok(res: Dictionary) -> bool:
+	return bool(res.get("ok", false))
+
+
+# ── 本地账号文件 ───────────────────────────────────────────
+
+func _load_or_make_device_id() -> String:
+	if FileAccess.file_exists(ACCOUNT_PATH):
+		var raw := FileAccess.get_file_as_string(ACCOUNT_PATH)
+		var parsed = JSON.parse_string(raw)
+		if parsed is Dictionary and str(parsed.get("device_id", "")) != "":
+			return str(parsed["device_id"])
+	var uid := ""
+	if OS.has_method("get_unique_id"):
+		uid = OS.get_unique_id()
+	if uid.length() < 8:
+		uid = "%08x%08x" % [randi(), Time.get_unix_time_from_system()]
+	return "zgd_" + uid.replace("-", "")
+
+
+func _load_account() -> void:
+	if not FileAccess.file_exists(ACCOUNT_PATH):
+		return
+	var raw := FileAccess.get_file_as_string(ACCOUNT_PATH)
+	var parsed = JSON.parse_string(raw)
+	if not parsed is Dictionary:
+		return
+	token = str(parsed.get("token", ""))
+	player_id = str(parsed.get("player_id", ""))
+	player_name = str(parsed.get("player_name", ""))
+	email = str(parsed.get("email", ""))
+	device_id = str(parsed.get("device_id", device_id))
+
+
+func _save_account() -> void:
+	var f := FileAccess.open(ACCOUNT_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({
+		"device_id": device_id, "token": token,
+		"player_id": player_id, "player_name": player_name,
+		"email": email,
+	}, "  "))
+	f.close()
