@@ -105,6 +105,11 @@ func _path_for(screen: String) -> String:
 
 
 func _fade(alpha: float, seconds: float) -> void:
+	# 设置里关掉「界面动效」：直接切，不闪一下黑幕（部分玩家会晕）
+	if not bool(SaveData.get_setting("motion", true)):
+		_veil.color.a = alpha
+		_veil.visible = alpha > 0.001
+		return
 	_veil.visible = true
 	var tween := create_tween()
 	tween.tween_property(_veil, "color:a", alpha, seconds)

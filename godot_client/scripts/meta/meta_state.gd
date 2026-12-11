@@ -524,6 +524,9 @@ func bp_claim(level: int, free: bool) -> Dictionary:
 			break
 	if reward.is_empty():
 		return {}
+	# 皮肤系统还没有：不能把「领到空气」记成已领，否则玩家花了 300 宝石拿到空奖
+	if str(reward["type"]) == "skin":
+		return {}
 	list.append(level)
 	_grant(reward)
 	battle_pass_changed.emit()

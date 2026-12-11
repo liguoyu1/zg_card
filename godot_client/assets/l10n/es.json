@@ -1594,11 +1594,11 @@
   "training.spell_mastery.reward_0": "Medalla de erudito en hechizos",
   "training.start": "Empezar entrenamiento",
   "training.title": "Modo entrenamiento",
-    "update.title": "Versión {version} disponible",
+  "update.title": "Versión {version} disponible",
   "update.body": "Tienes la v{current}. Actualiza para recibir contenido y correcciones.",
   "update.now": "Actualizar",
   "update.later": "Más tarde",
-"tutorial.attack": "Atacar",
+  "tutorial.attack": "Atacar",
   "tutorial.attack_desc": "Arrastra un esbirro hacia el enemigo para atacar.",
   "tutorial.battle": "Campo de batalla",
   "tutorial.battle_desc": "Los esbirros luchan aquí.",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "En uso",
   "shop.card_back_use": "Usar",
   "txn.cardback_purchase": "Reverso",
-  "nav.home": "Inicio"
+  "nav.home": "Inicio",
+  "general.feedback": "Respuesta",
+  "general.vibrate": "Vibración",
+  "general.vibrate_hint": "Respuesta breve en combate (solo móvil)",
+  "general.motion": "Transiciones",
+  "general.motion_hint": "Desactivado omite fundidos y temblor",
+  "general.music_hint": "La música llegará en una actualización"
 }

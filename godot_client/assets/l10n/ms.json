@@ -1594,11 +1594,11 @@
   "training.spell_mastery.reward_0": "Pingat Sarjana Sihir",
   "training.start": "Mulakan Latihan",
   "training.title": "Mod Latihan",
-    "update.title": "Versi {version} tersedia",
+  "update.title": "Versi {version} tersedia",
   "update.body": "Anda menggunakan v{current}. Kemas kini untuk kandungan dan pembaikan terkini.",
   "update.now": "Kemas kini",
   "update.later": "Kemudian",
-"tutorial.attack": "Serang",
+  "tutorial.attack": "Serang",
   "tutorial.attack_desc": "Seret minion ke musuh untuk menyerang.",
   "tutorial.battle": "Medan Pertempuran",
   "tutorial.battle_desc": "Minion bertarung di sini.",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "Sedang digunakan",
   "shop.card_back_use": "Guna",
   "txn.cardback_purchase": "Belakang kad",
-  "nav.home": "Utama"
+  "nav.home": "Utama",
+  "general.feedback": "Maklum balas",
+  "general.vibrate": "Getaran",
+  "general.vibrate_hint": "Getaran pendek dalam pertempuran (mudah alih)",
+  "general.motion": "Peralihan skrin",
+  "general.motion_hint": "Mati melangkau pudar dan gegaran",
+  "general.music_hint": "Muzik latar akan datang kemudian"
 }

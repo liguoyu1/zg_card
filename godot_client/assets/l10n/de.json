@@ -1594,11 +1594,11 @@
   "training.spell_mastery.reward_0": "Zauber-Gelehrten-Medaille",
   "training.start": "Training starten",
   "training.title": "Trainingsmodus",
-    "update.title": "Version {version} verfügbar",
+  "update.title": "Version {version} verfügbar",
   "update.body": "Du bist auf v{current}. Aktualisiere für neue Inhalte und Fixes.",
   "update.now": "Jetzt aktualisieren",
   "update.later": "Später",
-"tutorial.attack": "Angriff",
+  "tutorial.attack": "Angriff",
   "tutorial.attack_desc": "Ziehe einen Diener auf den Feind, um anzugreifen.",
   "tutorial.battle": "Schlachtfeld",
   "tutorial.battle_desc": "Hier kämpfen Diener.",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "In Benutzung",
   "shop.card_back_use": "Verwenden",
   "txn.cardback_purchase": "Kartenrücken",
-  "nav.home": "Start"
+  "nav.home": "Start",
+  "general.feedback": "Feedback",
+  "general.vibrate": "Vibration",
+  "general.vibrate_hint": "Kurzes Feedback im Kampf (nur Mobil)",
+  "general.motion": "Übergänge",
+  "general.motion_hint": "Aus überspringt Blenden und Wackeln",
+  "general.music_hint": "Musik folgt in einem späteren Update"
 }

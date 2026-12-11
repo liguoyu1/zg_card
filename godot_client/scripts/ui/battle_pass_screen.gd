@@ -186,6 +186,13 @@ func _state_cell(level: int, pair: Dictionary) -> Control:
 				{"level": str(level)}, "Lv %d" % level), UI.FS_TINY, UI.TEXT_DIM))
 		return box
 
+	# 高级轨里的皮肤奖励还没对应系统：给「暂未开放」，不给可点的「领取」
+	var prem_is_skin := not prem_r.is_empty() and str(prem_r.get("type", "")) == "skin"
+	if prem_is_skin and free_done:
+		box.add_child(UI.label(Locale.t("bp.coming_soon", {}, "Not available yet"),
+				UI.FS_TINY, UI.TEXT_DIM))
+		return box
+
 	# 先领免费轨，再领高级轨
 	var want_free := not free_done
 	if want_free or (prem_ready and (Meta.bp_premium or not prem_ready)):

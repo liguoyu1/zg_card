@@ -727,7 +727,7 @@ func _apply_diff(before: Dictionary, after: Dictionary, anchors: Dictionary) -> 
 ## 攻击抖动：给攻守双方的视图一个短促的横向位移（源 _triggerAttackAnimation 500ms）
 ## 英雄挨打时整屏震一下（源端 game_screen._shake：伤害越大越明显）
 func _shake_screen(damage: int) -> void:
-	if damage <= 0:
+	if damage <= 0 or not bool(SaveData.get_setting("motion", true)):
 		return
 	var amp := clampf(2.0 + float(damage) * 0.8, 2.0, 10.0)
 	var base := position
@@ -1647,6 +1647,8 @@ func _handle_event(ev: Dictionary) -> void:
 			var hd_pid := str(ev.get("player", ""))
 			Audio.play_sfx("damage_heavy", 0.05)
 			_shake_screen(int(ev.get("amount", 0)))
+			if hd_pid == _my_pid:
+				Haptics.heavy()
 			_fx_later(0.02, func() -> void:
 				_impact(_fx_pos("my_hero" if hd_pid == _my_pid else "hero"), UI.BLOOD, 24.0))
 			_float_hero(hd_pid, "-%d" % int(ev.get("amount", 0)), UI.BLOOD)

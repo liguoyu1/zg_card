@@ -1594,11 +1594,11 @@
   "training.spell_mastery.reward_0": "Médaille du savant en sorts",
   "training.start": "Commencer l'entraînement",
   "training.title": "Mode Entraînement",
-    "update.title": "Version {version} disponible",
+  "update.title": "Version {version} disponible",
   "update.body": "Vous êtes en v{current}. Mettez à jour pour les nouveautés et correctifs.",
   "update.now": "Mettre à jour",
   "update.later": "Plus tard",
-"tutorial.attack": "Attaque et victoire",
+  "tutorial.attack": "Attaque et victoire",
   "tutorial.attack_desc": "Cliquez sur votre serviteur puis sur le héros ennemi pour attaquer. Battez l'adversaire pour gagner !",
   "tutorial.battle": "Choisir le mode",
   "tutorial.battle_desc": "Cliquez sur « Aventure » pour entrer en mode histoire.",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "Utilisé",
   "shop.card_back_use": "Utiliser",
   "txn.cardback_purchase": "Dos de carte",
-  "nav.home": "Accueil"
+  "nav.home": "Accueil",
+  "general.feedback": "Retour",
+  "general.vibrate": "Vibration",
+  "general.vibrate_hint": "Retour bref en combat (mobile uniquement)",
+  "general.motion": "Transitions",
+  "general.motion_hint": "Désactivé : sans fondu ni secousse",
+  "general.music_hint": "La musique arrive dans une mise à jour"
 }

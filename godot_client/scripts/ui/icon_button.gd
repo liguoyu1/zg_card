@@ -28,6 +28,7 @@ func _init(kind: String = "", label_text: String = "", font_size: int = 19) -> v
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
+	UI.wire_click(self)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -125,6 +125,7 @@ func _tab_button(index: int) -> Button:
 	b.add_theme_stylebox_override("hover", _tab_style(active, true))
 	b.add_theme_stylebox_override("pressed", _tab_style(true, true))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	UI.wire_click(b)
 
 	var inner := VBoxContainer.new()
 	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

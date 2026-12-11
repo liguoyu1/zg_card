@@ -184,6 +184,7 @@ func _hero_card(h: HeroData) -> Control:
 	var border_w := 2
 
 	var card := Button.new()
+	UI.wire_click(card)
 	card.custom_minimum_size = Vector2(CARD_W, CARD_H)
 	card.focus_mode = Control.FOCUS_NONE
 	card.clip_contents = true

@@ -48,6 +48,7 @@ func _init(kind: String = "", label_text: String = "", font_size: int = 15) -> v
 	add_theme_stylebox_override("disabled", normal)
 	add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
+	UI.wire_click(self)
 	_glyph = _Glyph.new()
 	_glyph.kind = kind
 	_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE

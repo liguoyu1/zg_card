@@ -368,6 +368,21 @@ static func title(text: String, size: int = FS_H2, color: Color = GOLD) -> Label
 	return l
 
 
+## 给 Button 挂统一的点击音。
+##
+## 之前只有卡牌（card_view）有 click.wav，所有菜单/弹窗按钮都是哑的 ——
+## 玩家点了没声音，会觉得「我没点中」。键盘焦点/禁用态不响。
+static func wire_click(node: BaseButton) -> void:
+	if node.has_meta("click_wired"):
+		return
+	node.set_meta("click_wired", true)
+	var cb := func() -> void:
+		if not node.disabled:
+			Audio.play_sfx("click", 0.06)
+	# 用 pressed 之外再挂 button_down：只连 pressed 的话，玩家按住不放时没有反馈
+	node.pressed.connect(cb)
+
+
 static func button(text: String, size: int = FS_BODY, accent: Color = GOLD) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -378,6 +393,7 @@ static func button(text: String, size: int = FS_BODY, accent: Color = GOLD) -> B
 	b.add_theme_font_override("font", ui_font())
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	wire_click(b)
 	return b
 
 
@@ -461,6 +477,7 @@ static func menu_row(icon: String, text: String, size: int = FS_SMALL) -> Button
 	b.add_theme_stylebox_override("disabled", row_style(Color(0, 0, 0, 0)))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.custom_minimum_size = Vector2(0, 44)
+	wire_click(b)
 
 	var kind := IconPainter.kind_of(icon)
 	var row := HBoxContainer.new()

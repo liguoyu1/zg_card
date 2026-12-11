@@ -27,6 +27,7 @@ func _build() -> void:
 	var right := UI.vbox(14)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_child(_audio_panel())
+	right.add_child(_feedback_panel())
 	right.add_child(_about_panel())
 	right.add_child(_spacer())
 	body.add_child(right)
@@ -190,7 +191,47 @@ func _audio_panel() -> Control:
 	box.add_child(UI.section(Locale.t("general.audio", {}, "Audio")))
 	box.add_child(_slider_row("sfx", Locale.t("general.sfx", {}, "SFX")))
 	box.add_child(_slider_row("music", Locale.t("general.music", {}, "Music")))
+	box.add_child(UI.label(Locale.t("general.music_hint", {},
+			"Background music is coming in a later update."), UI.FS_TINY, UI.TEXT_DIM))
 	return panel
+
+
+# ── 反馈：震动 / 动效 ──────────────────────────────────────
+
+## 移动端玩家最需要、桌面端最不需要的两个开关。都默认开，
+## 关掉后立刻生效（震动是逐次判断，动效是 Router 每次转场判断）。
+func _feedback_panel() -> Control:
+	var panel := UI.panel(UI.PANEL)
+	var box := UI.vbox(12)
+	panel.add_child(box)
+	box.add_child(UI.section(Locale.t("general.feedback", {}, "Feedback")))
+	box.add_child(_switch_row("vibrate", Locale.t("general.vibrate", {}, "Vibration"),
+			Locale.t("general.vibrate_hint", {}, "Light haptics in battle")))
+	box.add_child(_switch_row("motion", Locale.t("general.motion", {}, "Screen transitions"),
+			Locale.t("general.motion_hint", {}, "Turn off to skip the fade")))
+	return panel
+
+
+func _switch_row(key: String, text: String, hint: String) -> Control:
+	var row := UI.hbox(12)
+	var col := UI.vbox(1)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(UI.label(text, UI.FS_SMALL, UI.TEXT))
+	col.add_child(UI.label(hint, UI.FS_TINY, UI.TEXT_DIM))
+	row.add_child(col)
+
+	var toggle := CheckButton.new()
+	toggle.button_pressed = bool(SaveData.get_setting(key, true))
+	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	toggle.toggled.connect(func(on: bool) -> void:
+		SaveData.set_setting(key, on)
+		if key == "vibrate" and on:
+			Haptics.light())
+	UI.wire_click(toggle)
+	row.add_child(toggle)
+	return row
 
 
 func _slider_row(key: String, text: String) -> Control:

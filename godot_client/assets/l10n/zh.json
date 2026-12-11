@@ -1604,11 +1604,11 @@
   "training.spell_mastery.reward_0": "法术学者勋章",
   "training.start": "开始训练",
   "training.title": "训练模式",
-    "update.title": "发现新版本 v{version}",
+  "update.title": "发现新版本 v{version}",
   "update.body": "当前 v{current}。更新后可获得最新内容与修复。",
   "update.now": "立即更新",
   "update.later": "稍后",
-"tutorial.attack": "攻击与胜利",
+  "tutorial.attack": "攻击与胜利",
   "tutorial.attack_desc": "点击你的随从，再点击敌方英雄即可攻击。击败对手获得胜利！",
   "tutorial.battle": "选择模式",
   "tutorial.battle_desc": "点击「冒险」按钮进入剧情模式，挑战各路诸侯。",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "使用中",
   "shop.card_back_use": "使用",
   "txn.cardback_purchase": "卡背",
-  "nav.home": "主页"
+  "nav.home": "主页",
+  "general.feedback": "反馈",
+  "general.vibrate": "震动",
+  "general.vibrate_hint": "战斗中短促反馈（仅手机）",
+  "general.motion": "界面动效",
+  "general.motion_hint": "关闭后跳过转场与震屏",
+  "general.music_hint": "背景音乐将在后续版本加入"
 }

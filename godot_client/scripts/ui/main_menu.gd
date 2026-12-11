@@ -787,7 +787,6 @@ func _show_more_menu() -> void:
 	var items: Array = [
 		["i_online", "home.invite_friends", "Invite friends", _show_invite],
 		["i_quests", "home.contact_support", "Contact support", _show_support],
-		["i_collection", "home.skin", "Skins", _show_skin],
 		["i_transactions", "home.legal", "Legal", func() -> void: Router.go("legal")],
 		["i_online", "home.download_title", "Get the app", _show_download],
 	]
@@ -817,7 +816,8 @@ func _show_invite() -> void:
 	if not Api.has_account():
 		toast(Locale.t("home.invite_login_first", {}, "Sign in to share"))
 		return
-	var link := "https://yidian.games/?ref=%s" % Api.player_id
+	# 站点域名是 wscard.games；之前这里写成了 yidian.games，分享出去是别人的站
+	var link := "https://wscard.games/?ref=%s" % Api.player_id
 	DisplayServer.clipboard_set(link)
 	_confirm_dialog(Locale.t("home.invite_title", {}, "Invite friends"),
 			"%s\n\n%s" % [Locale.t("home.invite_desc", {}, ""), link],
@@ -864,14 +864,6 @@ func _submit_support(message: String, contact: String, layer: CanvasLayer, btn: 
 		btn.disabled = false
 		toast(Locale.t("support.fail", {}, "Submit failed"))
 
-
-func _show_skin() -> void:
-	if not Api.has_account():
-		toast(Locale.t("home.login_first_skin", {}, "Sign in to use skins"))
-		return
-	_confirm_dialog(Locale.t("home.skin", {}, "Skins"),
-			Locale.t("home.skin_coming_soon", {}, "Coming soon"),
-			Locale.t("common.close", {}, "Close"), func() -> void: pass)
 
 
 ## 删号：源端两次确认，第一次讲清后果，第二次要求永久删除

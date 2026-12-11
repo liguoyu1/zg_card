@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://c5buttonaudit"]
+
+[ext_resource type="Script" path="res://tests/button_audit.gd" id="1_ba"]
+
+[node name="ButtonAudit" type="Node"]
+script = ExtResource("1_ba")

@@ -1594,11 +1594,11 @@
   "training.spell_mastery.reward_0": "呪文学者メダル",
   "training.start": "トレーニング開始",
   "training.title": "トレーニングモード",
-    "update.title": "新バージョン v{version} があります",
+  "update.title": "新バージョン v{version} があります",
   "update.body": "現在 v{current}。最新の内容と修正を反映するには更新してください。",
   "update.now": "今すぐ更新",
   "update.later": "あとで",
-"tutorial.attack": "攻撃",
+  "tutorial.attack": "攻撃",
   "tutorial.attack_desc": "ミニオンを敵へドラッグして攻撃します。",
   "tutorial.battle": "戦場",
   "tutorial.battle_desc": "ここでミニオンが戦います。",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "使用中",
   "shop.card_back_use": "使う",
   "txn.cardback_purchase": "カードバック",
-  "nav.home": "ホーム"
+  "nav.home": "ホーム",
+  "general.feedback": "フィードバック",
+  "general.vibrate": "振動",
+  "general.vibrate_hint": "バトル中の短い振動（モバイルのみ）",
+  "general.motion": "画面エフェクト",
+  "general.motion_hint": "オフで転場と画面揺れを省略",
+  "general.music_hint": "BGMは今後のアップデートで追加予定"
 }

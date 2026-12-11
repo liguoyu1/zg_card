@@ -1600,11 +1600,11 @@
   "training.spell_mastery.reward_0": "Spell Scholar Medal",
   "training.start": "Start Training",
   "training.title": "Training Mode",
-    "update.title": "Version {version} available",
+  "update.title": "Version {version} available",
   "update.body": "You are on v{current}. Update to get the latest content and fixes.",
   "update.now": "Update now",
   "update.later": "Later",
-"tutorial.attack": "Attack",
+  "tutorial.attack": "Attack",
   "tutorial.attack_desc": "Drag a minion to the enemy to attack.",
   "tutorial.battle": "Battlefield",
   "tutorial.battle_desc": "Minions fight here.",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "In use",
   "shop.card_back_use": "Use",
   "txn.cardback_purchase": "Card back",
-  "nav.home": "Home"
+  "nav.home": "Home",
+  "general.feedback": "Feedback",
+  "general.vibrate": "Vibration",
+  "general.vibrate_hint": "Short haptics in battle (mobile only)",
+  "general.motion": "Screen transitions",
+  "general.motion_hint": "Off skips fades and screen shake",
+  "general.music_hint": "Background music arrives in a later update"
 }

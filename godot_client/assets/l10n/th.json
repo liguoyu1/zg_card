@@ -1594,11 +1594,11 @@
   "training.spell_mastery.reward_0": "เหรียญบัณฑิตเวทมนตร์",
   "training.start": "เริ่มฝึกฝน",
   "training.title": "โหมดฝึกฝน",
-    "update.title": "มีเวอร์ชัน {version}",
+  "update.title": "มีเวอร์ชัน {version}",
   "update.body": "คุณใช้ v{current} อัปเดตเพื่อรับเนื้อหาและการแก้ไขล่าสุด",
   "update.now": "อัปเดตเลย",
   "update.later": "ไว้ทีหลัง",
-"tutorial.attack": "โจมตี",
+  "tutorial.attack": "โจมตี",
   "tutorial.attack_desc": "ลากมินเนียนไปหาศัตรูเพื่อโจมตี",
   "tutorial.battle": "สนามรบ",
   "tutorial.battle_desc": "มินเนียนต่อสู้กันที่นี่",
@@ -1883,5 +1883,11 @@
   "shop.card_back_equipped": "ใช้งานอยู่",
   "shop.card_back_use": "ใช้",
   "txn.cardback_purchase": "หลังการ์ด",
-  "nav.home": "หน้าแรก"
+  "nav.home": "หน้าแรก",
+  "general.feedback": "การตอบสนอง",
+  "general.vibrate": "การสั่น",
+  "general.vibrate_hint": "สั่นสั้น ๆ ในสนามรบ (มือถือเท่านั้น)",
+  "general.motion": "เอฟเฟกต์หน้าจอ",
+  "general.motion_hint": "ปิดเพื่อข้ามการเปลี่ยนฉากและสั่นจอ",
+  "general.music_hint": "เพลงพื้นหลังจะมาในอัปเดตถัดไป"
 }
