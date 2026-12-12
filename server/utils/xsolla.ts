@@ -264,6 +264,30 @@ export async function handleUserValidation(
   return { status: 200, body: { user: { id: String(uid) } } };
 }
 
+/**
+ * SKU 归一化查找。
+ *
+ * Xsolla 后台配置的虚拟货币商品，实际下发时 SKU 可能带命名空间前缀，
+ * 例如配置成 gem_60 但通知里是 `gem_60.gem_60`（形如 `<sku>.<sku>`）。
+ * 精确匹配会漏掉这种写法，然后掉到「按数量发钻」的兜底分支——
+ * 那会把数量（1、321 之类）当成钻石数发出去，正是历史上
+ * 「充 600 到账 11321」这类异常的成因之一。
+ *
+ * 这里按「逐段剥离前缀」的方式匹配：gem_60.gem_60 → gem_60 → 命中。
+ */
+export function lookupGemSku(raw: string): number | undefined {
+  const s = raw.trim();
+  if (!s) return undefined;
+  if (GEM_SKU_MAP[s]) return GEM_SKU_MAP[s];
+  // 去掉可能的命名空间前缀，从最长的候选开始试
+  const parts = s.split('.');
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const tail = parts.slice(i).join('.');
+    if (GEM_SKU_MAP[tail]) return GEM_SKU_MAP[tail];
+  }
+  return undefined;
+}
+
 /** 从 order_paid/payment webhook 解析应发放的钻石数
  * 仅按 SKU 映射发钻 = 套餐钻石 + 活动赠送（与 iOS IAP_GEM_MAP 同表，如 gem_300 → 350）；
  * 无 SKU 返回 0，不发钻 */
@@ -271,7 +295,8 @@ export function resolveXsollaAmount(data: any): number {
   const vc = data?.purchase?.virtual_currency ?? {};
   const item = data?.items?.[0] ?? {};
   const sku = vc.sku ?? item.sku;
-  if (sku && GEM_SKU_MAP[sku]) return GEM_SKU_MAP[sku];
+  const mapped = sku ? lookupGemSku(String(sku)) : undefined;
+  if (mapped) return mapped;
 
   // 旧模型 payment 事件没有 SKU，只有实付金额。
   // 例如 {"purchase":{"total":{"currency":"USD","amount":0.99}}} → gem_60。
