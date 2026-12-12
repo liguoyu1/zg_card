@@ -104,9 +104,20 @@ export function sanitizeReturnUrl(raw: unknown): string {
 export const GEM_SKU_MAP: Record<string, number> = {
   gem_60: 72,
   gem_300: 420,
-  gem_600: 900,
+  gem_600: 750,
   gem_1500: 2400,
   gem_3000: 5400,
+};
+
+/** 套餐美元价 → SKU。仅用于旧模型 payment 事件：那种通知里没有 SKU，
+ *  只带 purchase.total.amount 这个实付金额，只能靠金额反查套餐。
+ *  价格必须与客户端 shop_defs.gd 的 GEM_TIERS 完全一致，改价要两处同步。 */
+export const GEM_PRICE_MAP: Record<string, string> = {
+  '0.99': 'gem_60',
+  '4.99': 'gem_300',
+  '9.99': 'gem_600',
+  '19.99': 'gem_1500',
+  '29.99': 'gem_3000',
 };
 
 /** 创建 Xsolla 支付令牌 → 返回 PayStation URL */
@@ -239,6 +250,17 @@ export function resolveXsollaAmount(data: any): number {
   const item = data?.items?.[0] ?? {};
   const sku = vc.sku ?? item.sku;
   if (sku && GEM_SKU_MAP[sku]) return GEM_SKU_MAP[sku];
+
+  // 旧模型 payment 事件没有 SKU，只有实付金额。
+  // 例如 {"purchase":{"total":{"currency":"USD","amount":0.99}}} → gem_60。
+  // 这是本项目唯一能认商品的地方：拿不到金额就发不了钻石，
+  // 所以宁可返回 0 让调用方报错重试，也不要凭数量瞎猜。
+  const paid = Number(data?.purchase?.total?.amount ?? data?.purchase?.checkout?.amount ?? 0);
+  if (paid > 0) {
+    const byPrice = GEM_PRICE_MAP[paid.toFixed(2)];
+    if (byPrice) return GEM_SKU_MAP[byPrice];
+  }
+
   // 套餐订单 items 可能用通用货币 SKU（如 gem）+ 数量：按数量发钻
   return Number(vc.quantity ?? item.quantity ?? item.amount) > 0
     ? Number(vc.quantity ?? item.quantity ?? item.amount)
