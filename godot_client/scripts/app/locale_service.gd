@@ -45,19 +45,26 @@ func _apply_saved_locale() -> void:
 		locale_changed.emit(code)
 
 
+## 语言文件按需加载，不要一次全读。
+##
+## 11 种语言的 json 加起来 1.3MB，全读进内存对 Web 首屏是实打实的负担，
+## 而运行时真正用到的永远只有「当前语言 + 英语兜底」两份。
+## 切语言时再补读那一份即可，代价是一次很小的读取。
 func _load_all() -> void:
-	var dir := DirAccess.open(DIR)
-	if dir == null:
-		push_error("找不到语言资源目录 %s" % DIR)
+	_ensure_loaded(code)
+	_ensure_loaded(FALLBACK)
+
+## 读一种语言（已读过就跳过）。文件不存在时静默，由 _lookup 走兜底。
+func _ensure_loaded(locale_code: String) -> void:
+	if _dicts.has(locale_code):
 		return
-	for file in dir.get_files():
-		var locale_code := file.get_basename()
-		if file.get_extension() != "json":
-			continue
-		var text := FileAccess.get_file_as_string(DIR.path_join(file))
-		var parsed: Variant = JSON.parse_string(text)
-		if parsed is Dictionary:
-			_dicts[locale_code] = parsed
+	var path := DIR.path_join("%s.json" % locale_code)
+	if not FileAccess.file_exists(path):
+		return
+	var text := FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		_dicts[locale_code] = parsed
 
 
 ## 系统语言 → 已有文案文件。繁体中文单独一份（台/港/澳）。
@@ -83,6 +90,7 @@ func set_locale(new_code: String) -> void:
 	if target == code:
 		return
 	code = target
+	_ensure_loaded(code)          # 切到的语言可能还没读过
 	locale_changed.emit(code)
 
 
