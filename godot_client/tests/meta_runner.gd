@@ -1293,3 +1293,38 @@ func _test_pending_payment() -> void:
 
 	Meta.gems = gems_snap
 	Meta.txns.resize(txn_snap)
+
+	# ── 表现层：字号阶梯 / 圆角阶梯 / 按压反馈 ─────────────────────
+	# 这几条守的是「设计系统不许再散回去」：
+	# 字号低于 12 在 720p 上已经不可读，圆角值必须是阶梯里的某一档，
+	# 按压动效必须能复原（拖出按钮那条路最容易漏）。
+	check(UI.FS_TINY >= 12, "设计系统：最小字号不小于 12，实际 %d" % UI.FS_TINY)
+	check(UI.FS_BODY >= 16, "设计系统：正文字号不小于 16，实际 %d" % UI.FS_BODY)
+	var ladder := [UI.R_NONE, UI.R_SM, UI.R_MD, UI.R_LG, UI.R_PILL]
+	check(ladder == [0, 4, 8, 14, 999], "设计系统：圆角阶梯为 0/4/8/14/pill，实际 %s" % str(ladder))
+	check(UI.MOTION_TAP < UI.MOTION_ENTER and UI.MOTION_ENTER < UI.MOTION_PAGE
+			and UI.MOTION_PAGE < UI.MOTION_REWARD,
+			"设计系统：四档动效时长必须递增")
+
+	var press_btn := UI.button("press-probe")
+	add_child(press_btn)
+	await get_tree().process_frame
+	# 补间要跑完 MOTION_TAP(0.08) 才落定；等 0.3 留出余量，
+	# 否则机器忙的时候会读到中间值，测试本身变成不稳定源。
+	var settle := UI.MOTION_TAP * 3.5
+	press_btn.button_down.emit()
+	await get_tree().create_timer(settle).timeout
+	var pressed_scale := press_btn.scale.x
+	press_btn.button_up.emit()
+	await get_tree().create_timer(settle).timeout
+	var released_scale := press_btn.scale.x
+	press_btn.button_down.emit()
+	await get_tree().create_timer(settle).timeout
+	press_btn.mouse_exited.emit()
+	await get_tree().create_timer(settle).timeout
+	var dragged_scale := press_btn.scale.x
+	check(pressed_scale < 1.0, "按压反馈：按下应缩小，实际 %.3f" % pressed_scale)
+	check(absf(released_scale - 1.0) < 0.001, "按压反馈：松手应复原，实际 %.3f" % released_scale)
+	check(absf(dragged_scale - 1.0) < 0.001,
+			"按压反馈：按住拖出按钮也必须复原（否则永久缩着），实际 %.3f" % dragged_scale)
+	press_btn.queue_free()

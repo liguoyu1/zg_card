@@ -46,13 +46,89 @@ const CLASS_COLORS := {
 	"neutral": Color("#5a6270"),
 }
 
+# ── 圆角阶梯 ───────────────────────────────────────────────
+# 之前圆角是「用到哪写到哪」，全站统计出 12 种不同值（0/1/2/4/5/6/8/10/12/16/46），
+# 同一个层级的东西圆角各不一样，截图里一眼能看出「不是一个系统」。
+# 现在收成 5 档，只允许用这几个常量：
+#   R_NONE  0   贴边、分割线、整幅背景
+#   R_SM   4    徽章、小标签、内嵌小格子
+#   R_MD   8    按钮、输入框、列表行
+#   R_LG   14   面板、卡片容器、弹窗
+#   R_PILL 999  胶囊形（药丸按钮、圆形头像底）—— 实际按高度取半
+const R_NONE := 0
+const R_SM := 4
+const R_MD := 8
+const R_LG := 14
+const R_PILL := 999
+
+# ── 间距阶梯（8pt 网格）─────────────────────────────────────
+# 原来各处 6/10/12/14/18 混用，导致同一屏里区块间距毫无规律。
+const SP_XS := 4
+const SP_SM := 8
+const SP_MD := 12
+const SP_LG := 16
+const SP_XL := 24
+const SP_2XL := 32
+
+# ── 动效规范（四档）───────────────────────────────────────
+# 改之前全站散落 20 种时长（0.05 ~ 0.9）和多种缓动，同样的动作用时各不相同，
+# 整体观感「时快时慢、像不同人写的」。这里收成四档，每档只有一个用途：
+#
+#   MOTION_TAP     0.08  点击反馈：按下缩放、按钮变亮。必须短到「像瞬间」，
+#                        超过 0.1 玩家会觉得操作有延迟。
+#   MOTION_ENTER   0.22  元素入场：卡牌/面板出现、列表项浮现。EASE_OUT，
+#                        起手快收尾慢，是「东西落定」的手感。
+#   MOTION_PAGE    0.32  页面过渡：整屏切换、抽屉推开。EASE_IN_OUT 两端都缓。
+#   MOTION_REWARD  0.55  奖励强调：开包、结算高亮。允许慢，因为玩家此时
+#                        就是来看这个的，慢才显得「值钱」。
+#
+# 缓动统一：入场/奖励用 TRANS_CUBIC + EASE_OUT（先快后慢，自然的减速）；
+# 页面过渡用 EASE_IN_OUT（两端对称）。不要再用 LINEAR —— 机械感最强。
+const MOTION_TAP := 0.08
+const MOTION_ENTER := 0.22
+const MOTION_PAGE := 0.32
+const MOTION_REWARD := 0.55
+
+const EASE_ENTER := Tween.TRANS_CUBIC
+const EASE_ENTER_TYPE := Tween.EASE_OUT
+const EASE_PAGE := Tween.TRANS_CUBIC
+const EASE_PAGE_TYPE := Tween.EASE_IN_OUT
+
+## 按规范建一个缓动 Tween：所有界面动效都应走这里，而不是各自 create_tween()
+static func tween_in(node: Node, kind: int = 0) -> Tween:
+	var tw := node.create_tween()
+	match kind:
+		1:
+			tw.set_trans(EASE_PAGE).set_ease(EASE_PAGE_TYPE)
+		_:
+			tw.set_trans(EASE_ENTER).set_ease(EASE_ENTER_TYPE)
+	return tw
+
 # ── 字号阶梯 ───────────────────────────────────────────────
+# 设计基准 1280×720，四档正文以下全部不够读：
+#   原来 FS_TINY=11 在 720p 上只有 11 像素高，手机 360dp 宽时再缩一半，
+#   等于 5.5dp —— 远低于「任何文字不低于 14px」的可读下限，玩家只能凑近看。
+#   欧美/日韩主流手游的正文都在 16dp 以上，辅助信息不低于 12dp。
+#
+# 现在改成 8 的倍数为主的阶梯，并保证最小档不低于 12：
+#   H1 40 / H2 28 / H3 20 / BODY 16 / SMALL 14 / TINY 12
+# 只调数值不动名字，所有调用点自动跟上，不需要改 33 个界面文件。
 const FS_H1 := 40
-const FS_H2 := 26
-const FS_H3 := 19
-const FS_BODY := 15
-const FS_SMALL := 13
-const FS_TINY := 11
+const FS_H2 := 28
+const FS_H3 := 20
+const FS_BODY := 16
+const FS_SMALL := 14
+const FS_TINY := 12
+
+# 行距倍数：中日韩文字比拉丁字母更「方」，行距过紧会糊成一片。
+# 拉丁 1.35 可读，CJK 需要 1.5 才不压抑。
+const LINE_HEIGHT_LATIN := 1.35
+const LINE_HEIGHT_CJK := 1.5
+
+# 当前语言是否需要更大的行距（CJK 语言）
+static func needs_cjk_line_height() -> bool:
+	var code := TranslationServer.get_locale().substr(0, 2).to_lower()
+	return code in ["zh", "ja", "ko"]
 
 static var _tex_cache: Dictionary = {}   # res:// 路径 -> Texture2D
 
@@ -140,7 +216,7 @@ static func texture_stylebox(path: String, margins: int = 48, padding: int = 16,
 		tint: Color = Color(1, 1, 1)) -> StyleBox:
 	var t := tex(path)
 	if t == null:
-		return stylebox(PANEL, 10, LINE, 1, padding)
+		return stylebox(PANEL, UI.R_MD, LINE, 1, padding)
 	var sb := StyleBoxTexture.new()
 	sb.texture = t
 	sb.texture_margin_left = margins
@@ -200,7 +276,7 @@ static func row_style(bg: Color) -> StyleBoxFlat:
 ## 框比内容抢眼、46px 的九宫格边距还吃掉可用宽度，小按钮上只剩一条被压扁的
 ## 花边。现在默认走「静」的板面，把花边留给真正需要的少数地方（弹窗）。
 static func panel_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
-	var sb := stylebox(tint, 16, BORDER_SOFT, 1, padding)
+	var sb := stylebox(tint, UI.R_LG, BORDER_SOFT, 1, padding)
 	# 阴影加大：面板要「浮」在战场图上，纯 1px 描边会显得像表格
 	sb.shadow_color = Color(0, 0, 0, 0.52)
 	sb.shadow_size = 18
@@ -329,7 +405,7 @@ static func theme() -> Theme:
 	th.set_font_size("font_size", "LineEdit", FS_BODY)
 
 	th.set_stylebox("background", "ProgressBar", stylebox(Color("#0d121b"), 6))
-	th.set_stylebox("fill", "ProgressBar", stylebox(CRIMSON, 6))
+	th.set_stylebox("fill", "ProgressBar", stylebox(CRIMSON, UI.R_MD))
 	th.set_color("font_color", "ProgressBar", TEXT)
 	_theme = th
 	return th
@@ -394,6 +470,9 @@ static func wire_click(node: BaseButton) -> void:
 			Audio.play_sfx("click", 0.06)
 	# 用 pressed 之外再挂 button_down：只连 pressed 的话，玩家按住不放时没有反馈
 	node.pressed.connect(cb)
+	# 按压尺寸反馈：所有走 UI.button()/primary_button() 的按钮自动获得
+	if node is Control:
+		attach_press_scale(node as Control)
 
 
 static func button(text: String, size: int = FS_BODY, accent: Color = GOLD) -> Button:
@@ -409,6 +488,35 @@ static func button(text: String, size: int = FS_BODY, accent: Color = GOLD) -> B
 	wire_click(b)
 	return b
 
+
+## 按压微缩：按下缩到 97%、松手弹回原大小。
+##
+## 为什么值得加：配色变化（normal→pressed）在深色底上差异很小，尤其在手机上
+## 拇指按住时几乎看不出「我按下去了」。加一点尺寸反馈，操作确认感立刻清晰，
+## 而且这是不改变任何功能的纯表现层改动。
+##
+## 缩放在 pivot 上做，否则会从左上角缩过去，看着像按钮跳位。
+static func attach_press_scale(node: Control, amount: float = 0.97) -> void:
+	if node.has_meta("press_scale"):
+		return
+	node.set_meta("press_scale", true)
+	var anim := func(down: bool) -> void:
+		if not is_instance_valid(node):
+			return
+		node.pivot_offset = node.size * 0.5
+		var target := amount if down else 1.0
+		# 关闭动效设置时直接跳到终值，不做补间
+		if not bool(SaveData.get_setting("motion", true)):
+			node.scale = Vector2(target, target)
+			return
+		var tw := tween_in(node)
+		tw.tween_property(node, "scale", Vector2(target, target), MOTION_TAP)
+	node.button_down.connect(func() -> void: anim.call(true))
+	node.button_up.connect(func() -> void: anim.call(false))
+	node.mouse_exited.connect(func() -> void:
+		# 按下后把指针拖出按钮：button_up 不会触发，必须在这里复位，否则永远缩着
+		if not node.button_pressed:
+			anim.call(false))
 
 static func primary_button(text: String) -> Button:
 	var b := button(text, FS_H3, GOLD)
@@ -439,7 +547,7 @@ static func panel(color: Color = PANEL, radius: int = 16, border: Color = BORDER
 ## 面板内部的浅一层块：放技能描述、统计小格这类次级信息
 static func card(padding: int = 14) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", stylebox(PANEL_DEEP, 12, Color("#263043"), 1, padding))
+	p.add_theme_stylebox_override("panel", stylebox(PANEL_DEEP, UI.R_LG, Color("#263043"), 1, padding))
 	return p
 
 

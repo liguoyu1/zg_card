@@ -44,16 +44,16 @@ func go(screen: String, data: Dictionary = {}) -> void:
 	current = screen
 	_busy = true
 	_busy_at = Time.get_ticks_msec()
-	await _fade(1.0, 0.12)
+	await _fade(1.0, UI.MOTION_PAGE * 0.5)
 	var err := get_tree().change_scene_to_file(path)
 	if err != OK:
 		push_error("切换场景失败 %s (%d)" % [path, err])
 		_busy = false
-		await _fade(0.0, 0.08)
+		await _fade(0.0, UI.MOTION_ENTER * 0.5)
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _fade(0.0, 0.18)
+	await _fade(0.0, UI.MOTION_ENTER)
 	_busy = false
 	scene_changed.emit(screen)
 
@@ -111,7 +111,7 @@ func _fade(alpha: float, seconds: float) -> void:
 		_veil.visible = alpha > 0.001
 		return
 	_veil.visible = true
-	var tween := create_tween()
+	var tween := UI.tween_in(self, 1)
 	tween.tween_property(_veil, "color:a", alpha, seconds)
 	await tween.finished
 	if alpha <= 0.001:

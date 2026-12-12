@@ -115,15 +115,56 @@ func _gui_input(event: InputEvent) -> void:
 # 这样 contain 绘制时既不会裁掉画面，也不会在上下留出大片底色。
 const ART_ASPECT := 341.0 / 512.0
 
+## 把卡名压进可用宽度。
+##
+## 原来是直接把名字丢给 draw_string 并限宽 —— Godot 会**从中间硬切**，
+## 于是 "Yan Death Warrior" 变成 "Yan Death War"，玩家看不出这是哪张卡，
+## 也看不出它被截断了。
+##
+## 这里的顺序是：
+##   1. 放得下 → 原样返回（多数短卡名走这条，零成本）
+##   2. 放不下 → 逐步缩小字号（最多缩到 9px，再小就不可读了）
+##   3. 缩到下限还放不下 → 按可用宽度截断并补省略号，
+##      让「这里还有字」这件事对玩家是明确的
+static func _fit_card_name(font: Font, text: String, max_w: float, size: int) -> String:
+	if max_w <= 0.0 or text.is_empty():
+		return text
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= max_w:
+		return text
+	# 先缩字号，最多缩到 9（再小中文笔画会糊）
+	var s := size
+	while s > 9:
+		s -= 1
+		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x <= max_w:
+			return text
+	# 仍放不下：逐字回退找到能放下的长度，补省略号
+	var ell := "…"
+	var avail := max_w - font.get_string_size(ell, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
+	if avail <= 0.0:
+		return ell
+	for n in range(text.length() - 1, 0, -1):
+		var head := text.substr(0, n)
+		if font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x <= avail:
+			# 英文尽量不把单词切两半：回退到最后一个空格
+			var sp := head.rfind(" ")
+			if sp > 0 and n - sp <= 12 and head.length() - sp < 12:
+				head = head.substr(0, sp)
+			return head.strip_edges() + ell
+	return ell
+
 ## 卡名那一段实际要占多高：基线 18*s 起算，再加字高与下方那道金线。
 ## 以前 art_rect 里写死 25*s，而卡名按 13*s 的字号画到 18*s+name+1.5*s，
 ## 小卡（宽 132 时 s≈1.05）算下来 32.6 > 25，插画直接盖住卡名——
 ## 卡牌库预览那种「字压在立绘上」就是这么来的。两处必须共用同一个算法。
 static func _name_band(mode: String, sz: Vector2) -> Dictionary:
 	var s := sz.x / 126.0
-	var name_size := clampi(int(13 * s), 10, 18)
+	# 卡名是玩家分辨卡牌的第一依据，不能为了塞进去就压到看不清：
+	# 原来最小 8px（板上卡）在 720p 上只有 8 个像素高，中文笔画会糊成一团，
+	# 英文则被硬切成 "Yan Death War" 这种半截词 —— 玩家根本认不出是哪张卡。
+	# 现在下限抬到 11（缩略）/12（手牌），并配合下面按宽度自动缩字 + 省略号。
+	var name_size := clampi(int(13 * s), 12, 18)
 	if mode == "board" or mode == "small":
-		name_size = clampi(int(11 * s), 8, 14)
+		name_size = clampi(int(11 * s), 11, 14)
 	var baseline := 18 * s + name_size * 0.35
 	var rule_y := 18 * s + name_size + 1.5 * s
 	return {"s": s, "name_size": name_size, "baseline": baseline,
@@ -321,10 +362,21 @@ func _draw() -> void:
 	var name_y := float(band["baseline"])
 	if full_art:
 		name_y = h - 9 * s
-		name_size = maxi(9, name_size)
-	draw_string(font, Vector2(gem_r * 2 + 4 * s, name_y),
-			Locale.card_name(card), HORIZONTAL_ALIGNMENT_CENTER,
-			w - gem_r * 2 - 8 * s, name_size, UI.TEXT)
+		name_size = maxi(11, name_size)
+	# 卡名可用宽度 = 卡宽 − 左上费用圆 − 右侧攻防圈。
+	#
+	# 之前只扣了费用圆和内边距，算出来卡名区右端在 122，而攻防圈左缘在 101，
+	# 两者重叠 21px：长一点的卡名（Armored Warrior）末端正好被攻防圆盖住，
+	# 看起来像「名字被砍了一刀」。现在把攻防圈占位一并扣掉。
+	var stat_reserve := 0.0
+	if card.is_minion() or card.type == Enums.WEAPON:
+		stat_reserve = 2.0 * clampf(11.0 * s, 9.0, 15.0) + 3.0 * s
+	# 两侧各留 3*s 呼吸位，否则卡名会紧贴费用圆/攻防圆，看着像挤在一起
+	var name_w := w - gem_r * 2 - 8 * s - stat_reserve - 6.0 * s
+	var name_text := _fit_card_name(font, Locale.card_name(card), name_w, name_size)
+	draw_string(font, Vector2(gem_r * 2 + 6 * s, name_y),
+			name_text, HORIZONTAL_ALIGNMENT_CENTER,
+			name_w, name_size, UI.TEXT)
 
 	# 名字与插画之间一道极细金线：原来是硬切，看着像两张图拼起来的
 	if not full_art and view_mode != "board":

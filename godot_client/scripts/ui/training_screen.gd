@@ -101,7 +101,7 @@ func _fill_list() -> void:
 		else:
 			# 整行调到 0.55 会把文字和战场底图糊在一起（看不清写着什么）。
 			# 改为只压暗底色与状态色，标题仍保持可读。
-			row.add_theme_stylebox_override("panel", UI.stylebox(UI.SUNKEN, 10, UI.HAIRLINE, 1, 10))
+			row.add_theme_stylebox_override("panel", UI.stylebox(UI.SUNKEN, UI.R_MD, UI.HAIRLINE, 1, 10))
 			name_label.add_theme_color_override("font_color", UI.TEXT_DIM)
 		_list_box.add_child(row)
 

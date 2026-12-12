@@ -26,6 +26,7 @@ var _opp_board: HBoxContainer
 var _my_board: HBoxContainer
 var _my_panel: VBoxContainer
 var _hand_row: HBoxContainer
+var _hand_scroll: ScrollContainer
 var _opp_hand_row: HBoxContainer
 var _log_box: VBoxContainer
 var _hint: Label
@@ -326,7 +327,9 @@ func _build_ui() -> void:
 	root.add_child(_my_zone)
 
 	var hand_scroll := ScrollContainer.new()
-	hand_scroll.custom_minimum_size = Vector2(0, 186)
+	_hand_scroll = hand_scroll
+	# 高度不写死：原来固定 186，而手牌实高 203，纵向滚动又禁止，
+	# 牌就被压扁、卡名和描述糊在一起。改成每次刷新手牌时按实际牌高同步（见 _sync_hand_height）。
 	hand_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	hand_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hand_scroll.follow_focus = true
@@ -348,7 +351,7 @@ func _build_ui() -> void:
 ## 双方同一套结构，只是对手的手牌用「牌背 + 数字」，避免一边有图一边只有字。
 func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	var panel := UI.panel(UI.SIDE, 10, UI.BORDER_SOFT)
-	panel.add_theme_stylebox_override("panel", UI.stylebox(UI.SIDE, 10,
+	panel.add_theme_stylebox_override("panel", UI.stylebox(UI.SIDE, UI.R_MD,
 			UI.BORDER_SOFT, 1, 8))
 	panel.custom_minimum_size = Vector2(0, 54)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1066,7 +1069,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 				col = Color("#4a9dd6") if mine else Color("#3a6f96")
 			elif i < p.max_mana:
 				col = Color("#1c3a52")
-			pip.add_theme_stylebox_override("panel", UI.stylebox(col, 2))
+			pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM))
 			pip.custom_minimum_size = Vector2(6, 5)
 			pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1160,6 +1163,7 @@ func _refresh_hand() -> void:
 		_hand_row.add_child(empty)
 		return
 	var hand_size := _hand_size_for(me.hand.size())
+	_sync_hand_height(hand_size.y)
 	for c in me.hand:
 		var view := CardView.new()
 		view.setup(c, "hand")
@@ -1170,6 +1174,26 @@ func _refresh_hand() -> void:
 		view.clicked.connect(_on_hand_clicked)
 		_hand_row.add_child(view)
 
+
+## 手牌区高度 = 当前手牌实高 + 2（描边/阴影余量）。
+##
+## 为什么要动态算：牌高随「手牌张数」变化（张数少→牌宽→牌高），
+## 固定值要么裁掉牌底，要么在 720 高屏幕上把底部操作栏挤出画面。
+## 同时给一个上限：不能被手牌吃掉整屏，底部 End Turn 永远可见。
+func _sync_hand_height(card_h: float) -> void:
+	if _hand_scroll == null or not is_instance_valid(_hand_scroll):
+		return
+	# 用视口高度而不是 self.size.y：_refresh_hand 在首帧就会调用，
+	# 那时本节点可能还没被父容器量过（size.y 偏小/为 0），
+	# 上限算大 → 手牌把底部 End Turn 挤出画面（720 高时必然复现）。
+	var vh := get_viewport_rect().size.y
+	# 预算：顶部对手面板 + 状态条 + 底部英雄面板 + 操作栏 + 手牌与面板间呼吸位
+	var bar_reserve := 236.0
+	var max_h := maxf(vh - bar_reserve, 120.0)
+	# +10 给「牌底到英雄面板」留出呼吸位，否则牌像直接贴在面板上
+	var want := minf(card_h + 10.0, max_h)
+	if absf(_hand_scroll.custom_minimum_size.y - want) > 0.5:
+		_hand_scroll.custom_minimum_size = Vector2(0, want)
 
 ## 手牌尺寸：竖屏 700 逻辑宽塞 10 张 126 宽的牌会溢出，按「可用宽度 / 张数」反算，
 ## 下限 66 宽（再小就认不出立绘），上限保持设计稿 126。

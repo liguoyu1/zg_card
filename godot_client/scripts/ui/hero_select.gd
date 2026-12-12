@@ -189,11 +189,11 @@ func _hero_card(h: HeroData) -> Control:
 	card.focus_mode = Control.FOCUS_NONE
 	card.clip_contents = true
 	card.add_theme_stylebox_override("normal",
-			UI.stylebox(UI.SUNKEN, 12, border, border_w, 0))
+			UI.stylebox(UI.SUNKEN, UI.R_LG, border, border_w, 0))
 	card.add_theme_stylebox_override("hover",
-			UI.stylebox(UI.CARD_BG, 12, Color(tint, 0.95), 2, 0))
+			UI.stylebox(UI.CARD_BG, UI.R_LG, Color(tint, 0.95), 2, 0))
 	card.add_theme_stylebox_override("pressed",
-			UI.stylebox(UI.SELECTED, 12, UI.GOLD, 2, 0))
+			UI.stylebox(UI.SELECTED, UI.R_LG, UI.GOLD, 2, 0))
 
 	var art := _hero_art(h.id)
 	if art != null:
