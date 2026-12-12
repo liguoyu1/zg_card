@@ -1,6 +1,6 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
-import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma } from '../../utils/database';
+import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 import { buildReport } from '../../utils/analytics_report';
@@ -440,6 +440,19 @@ export default defineEventHandler(async (event) => {
       }
       const body = await readBody(event);
       return await createAnnouncement(body);
+    }
+
+    // ── 后台管理：设置账号的支付环境（x-admin-key 头 / ?key= 鉴权） ──────
+    // 测试账号打开沙盒后，付真钱不会扣，钻石照常到账，方便反复验证购买链路。
+    if (path === '/api/admin/sandbox-payment' && method === 'POST') {
+      if (!isSupportAdmin(event)) {
+        throw createError({ statusCode: 403, message: 'Forbidden' });
+      }
+      const { email, enabled } = await readBody(event);
+      if (!email) throw createError({ statusCode: 400, message: 'email required' });
+      const result = await setPlayerSandboxPayment(email, enabled !== false);
+      if (!result) throw createError({ statusCode: 404, message: 'player not found' });
+      return { ok: true, ...result };
     }
 
     if (path === '/api/health' && method === 'GET') {

@@ -401,6 +401,20 @@ export async function getPlayerProfile(playerId: string) {
   return profile;
 }
 
+/** 设置账号的支付环境（沙盒/生产）。测试账号打开沙盒后付款不扣真钱，
+ *  但 webhook 照常回调、钻石照常到账，方便反复验证购买链路。
+ *  必须清掉 getPlayerProfile 的缓存，否则改完要等 5 分钟才生效。 */
+export async function setPlayerSandboxPayment(email: string, enabled: boolean) {
+  const target = await prisma.player.findUnique({ where: { email } });
+  if (!target) return null;
+  const updated = await prisma.player.update({
+    where: { id: target.id },
+    data: { sandboxPayment: enabled },
+  });
+  await cacheDel(`player:${target.id}`);
+  return { id: updated.id, email: updated.email, sandboxPayment: updated.sandboxPayment };
+}
+
 export async function updatePlayerStats(playerId: string, won: boolean, opponentRating?: number) {
   const player = await prisma.player.findUnique({ where: { id: playerId } });
   if (!player) return null;
