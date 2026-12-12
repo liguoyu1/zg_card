@@ -3,6 +3,22 @@ import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, po
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, isTestSecretSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
+import { txnContextFrom, toCents } from '../../utils/txn_context';
+
+/** 从请求提取可追溯上下文（设备/IP/UA/版本）。取不到不影响业务。 */
+function reqCtx(event: any) {
+  const h = (k: string) => (getRequestHeader(event, k) || '') as string;
+  return txnContextFrom({
+    'x-forwarded-for': h('x-forwarded-for'),
+    'cf-connecting-ip': h('cf-connecting-ip'),
+    'x-real-ip': h('x-real-ip'),
+    'true-client-ip': h('true-client-ip'),
+    'user-agent': h('user-agent'),
+    'x-device-id': h('x-device-id'),
+    'x-client-version': h('x-client-version'),
+    'x-client-platform': h('x-client-platform'),
+  });
+}
 import { buildReport } from '../../utils/analytics_report';
 
 /** 埋点事件白名单：与 lib/data/analytics/analytics_event.dart 的 Ev 保持一致 */
@@ -257,7 +273,7 @@ export default defineEventHandler(async (event) => {
 
     if (method === 'POST' && path.endsWith('/balance/spend-gems')) {
       const { odID, amount, detail } = await readBody(event);
-      return await spendGems(odID, amount, detail);
+      return await spendGems(odID, amount, detail, reqCtx(event));
     }
 
     if (method === 'POST' && path.endsWith('/balance/add-gold')) {
@@ -267,7 +283,7 @@ export default defineEventHandler(async (event) => {
 
     if (method === 'POST' && path.endsWith('/balance/spend-gold')) {
       const { odID, amount, detail } = await readBody(event);
-      return await spendGold(odID, amount, detail);
+      return await spendGold(odID, amount, detail, reqCtx(event));
     }
 
     if (method === 'GET' && path.includes('/balance/get/')) {
@@ -420,11 +436,32 @@ export default defineEventHandler(async (event) => {
     }
 
     if (path === '/api/payment/webhook' && method === 'POST') {
+      // 进门先无条件记一笔，包含来源 IP 和签名头长度。
+      // 之前签名失败是静默 return 的，如果 Xsolla 换了把没配到我们这儿的密钥
+      // 来签，请求会被无声拒掉，服务端日志里一片空白——排查时等于瞎了。
+      const peer =
+        getRequestHeader(event, 'x-forwarded-for') ||
+        getRequestHeader(event, 'cf-connecting-ip') ||
+        'unknown';
+      const ua = getRequestHeader(event, 'user-agent') || '';
+      console.log('[Xsolla][webhook][hit] from=', peer, 'ua=', ua.slice(0, 60));
+
       const rawBody = await readRawBody(event);
       if (!rawBody) {
         setResponseStatus(event, 400);
         return { error: 'Empty body' };
       }
+      // 落库一份原始请求，控制台日志会被 Railway 轮转掉，数据库才是事后能查的
+      prisma.xsollaWebhookLog
+        .create({
+          data: {
+            notificationType: 'raw_hit',
+            orderId: '',
+            userId: '',
+            raw: rawBody.slice(0, 4096),
+          },
+        })
+        .catch(() => {});
 
       const sig = getRequestHeader(event, 'authorization') || '';
       const sigOk = verifyWebhookSignature(rawBody, sig);
@@ -496,9 +533,25 @@ export default defineEventHandler(async (event) => {
           setResponseStatus(event, 500);
           return { error: 'cannot resolve odID or amount' };
         }
+        // 记账上下文：金额 / SKU / 订单号 / 是否沙盒 / 真实 IP。
+        // 之前这里只传钻数，事后想核对「付了多少钱、买的哪档」无据可查。
+        const payCtx = reqCtx(event);
+        const vc: any = (data?.purchase?.virtual_currency) || {};
+        const purchaseTotal: any = data?.purchase?.total || data?.purchase?.checkout || {};
+        payCtx.sku = vc?.sku ? String(vc.sku).slice(0, 64) : undefined;
+        payCtx.orderId = String(txnId).slice(0, 64);
+        // 法币金额取 purchase.total（实付），没有再退到 checkout
+        const paidAmt = Number(purchaseTotal?.amount ?? vc?.amount ?? 0);
+        if (Number.isFinite(paidAmt) && paidAmt > 0) {
+          payCtx.amountCents = toCents(paidAmt);
+          payCtx.currencyCode = String(purchaseTotal?.currency || 'USD').slice(0, 8);
+        }
+        payCtx.isSandbox = viaTestKey;
+        payCtx.platform = 'xsolla';
+
         // 同步处理：失败返回 500，Xsolla 会重试；成功返回 204
         try {
-          const result = await addGemsFromXsolla(odID, amount, txnId);
+          const result = await addGemsFromXsolla(odID, amount, txnId, payCtx);
           console.log('[Xsolla][order_paid]', 'odID=', odID, 'amount=', amount, 'txn=', txnId, 'result=', JSON.stringify(result));
           if ('error' in result && result.error) {
             console.error('[Xsolla] addGems error:', result.error);

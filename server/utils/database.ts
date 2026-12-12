@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import type { TxnContext } from './txn_context';
 import jwt from 'jsonwebtoken';
 import { verifyAppleReceipt, IAP_GEM_MAP } from './apple_iap.ts';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
@@ -681,13 +682,29 @@ export async function getBalance(odID: string) {
   };
 }
 
-async function _addBalance(odID: string, currency: string, amount: number, detail: string, externalId?: string) {
+/**
+ * 记账公共实现。
+ *
+ * ctx 把「这笔钱从哪来」记全（金额/SKU/订单号/设备/IP/UA/是否沙盒）。
+ * 之前这里只写 amount 和 balanceAfter，排查充值异常时根本对不上账。
+ */
+async function _addBalance(
+  odID: string,
+  currency: string,
+  amount: number,
+  detail: string,
+  externalId?: string,
+  ctx: TxnContext = {},
+) {
   const player = await prisma.player.findUnique({ where: { id: odID } });
   if (!player) throw new Error('player not found');
   const field = currency === 'gem' ? 'gems' : 'gold';
   const current = player[field] as number;
   const newBalance = current + amount;
   const txType = amount > 0 ? `earn_${currency}s` : `spend_${currency}s`;
+  // 两种货币都拍快照：出问题时能一眼看出另一边的余额有没有被误改
+  const gemsAfter = currency === 'gem' ? newBalance : player.gems;
+  const goldAfter = currency === 'gold' ? newBalance : player.gold;
 
   await prisma.$transaction([
     prisma.player.update({
@@ -695,13 +712,40 @@ async function _addBalance(odID: string, currency: string, amount: number, detai
       data: { [field]: newBalance, balanceVersion: { increment: 1 } },
     }),
     prisma.transaction.create({
-      data: { playerId: odID, type: txType, currency, amount, balanceAfter: newBalance, detail, externalId, platform: 'web' },
+      data: {
+        playerId: odID,
+        type: txType,
+        currency,
+        amount,
+        balanceBefore: current,
+        balanceAfter: newBalance,
+        gemsAfter,
+        goldAfter,
+        detail,
+        externalId,
+        platform: ctx.platform || 'web',
+        amountCents: ctx.amountCents ?? null,
+        currencyCode: ctx.currencyCode ?? null,
+        sku: ctx.sku ?? null,
+        orderId: ctx.orderId ?? null,
+        isSandbox: ctx.isSandbox ?? false,
+        deviceId: ctx.deviceId ?? null,
+        ipAddress: ctx.ipAddress ?? null,
+        userAgent: ctx.userAgent ?? null,
+        clientVersion: ctx.clientVersion ?? null,
+        anomaly: ctx.anomaly ?? null,
+      },
     }),
   ]);
 }
 
 /** Xsolla webhook 专用：加钻 + 幂等检查 */
-export async function addGemsFromXsolla(odID: string, amount: number, externalId: string) {
+export async function addGemsFromXsolla(
+  odID: string,
+  amount: number,
+  externalId: string,
+  ctx: TxnContext = {},
+) {
   try {
     // Redis 锁防 webhook 并发重试双发；余额乐观锁兜底
     const redis = await getRedisClient();
@@ -730,10 +774,32 @@ export async function addGemsFromXsolla(odID: string, amount: number, externalId
         data: { gems: newBalance, balanceVersion: { increment: 1 } },
       }),
       prisma.transaction.create({
-        data: { playerId: odID, type: 'earn_gems', currency: 'gem', amount, balanceAfter: newBalance, detail: 'Xsolla购买', externalId, platform: 'xsolla' },
+        data: {
+          playerId: odID,
+          type: 'earn_gems',
+          currency: 'gem',
+          amount,
+          balanceBefore: player.gems,
+          balanceAfter: newBalance,
+          gemsAfter: newBalance,
+          goldAfter: player.gold,
+          detail: 'Xsolla购买',
+          externalId,
+          platform: 'xsolla',
+          amountCents: ctx.amountCents ?? null,
+          currencyCode: ctx.currencyCode ?? null,
+          sku: ctx.sku ?? null,
+          orderId: ctx.orderId ?? externalId,
+          isSandbox: ctx.isSandbox ?? false,
+          deviceId: ctx.deviceId ?? null,
+          ipAddress: ctx.ipAddress ?? null,
+          userAgent: ctx.userAgent ?? null,
+          clientVersion: ctx.clientVersion ?? null,
+          anomaly: ctx.anomaly ?? null,
+        },
       }),
     ]);
-    return { success: true, gems: newBalance };
+    return { success: true, gems: newBalance, before: player.gems };
   } catch (e: any) {
     return { error: e.message || 'add gems from xsolla failed' };
   }
@@ -981,7 +1047,12 @@ export async function getPlayerArchive(odID: string) {
   }
 }
 
-export async function spendGems(odID: string, amount: number, detail: string = '') {
+export async function spendGems(
+  odID: string,
+  amount: number,
+  detail: string = '',
+  ctx: TxnContext = {},
+) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
@@ -993,7 +1064,14 @@ export async function spendGems(odID: string, amount: number, detail: string = '
         data: { gems: newBalance, balanceVersion: { increment: 1 } },
       }),
       prisma.transaction.create({
-        data: { playerId: odID, type: 'spend_gems', currency: 'gem', amount: -amount, balanceAfter: newBalance, detail, platform: 'web' },
+        data: {
+          playerId: odID, type: 'spend_gems', currency: 'gem', amount: -amount,
+          balanceBefore: player.gems, balanceAfter: newBalance,
+          gemsAfter: newBalance, goldAfter: player.gold,
+          detail, platform: ctx.platform || 'web',
+          deviceId: ctx.deviceId ?? null, ipAddress: ctx.ipAddress ?? null,
+          userAgent: ctx.userAgent ?? null, clientVersion: ctx.clientVersion ?? null,
+        },
       }),
     ]);
     return { success: true, gems: newBalance, balanceVersion: player.balanceVersion + 1 };
@@ -1129,7 +1207,12 @@ export async function createAnnouncement(input: {
   });
 }
 
-export async function spendGold(odID: string, amount: number, detail: string = '') {
+export async function spendGold(
+  odID: string,
+  amount: number,
+  detail: string = '',
+  ctx: TxnContext = {},
+) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
@@ -1141,7 +1224,14 @@ export async function spendGold(odID: string, amount: number, detail: string = '
         data: { gold: newBalance, balanceVersion: { increment: 1 } },
       }),
       prisma.transaction.create({
-        data: { playerId: odID, type: 'spend_gold', currency: 'gold', amount: -amount, balanceAfter: newBalance, detail, platform: 'web' },
+        data: {
+          playerId: odID, type: 'spend_gold', currency: 'gold', amount: -amount,
+          balanceBefore: player.gold, balanceAfter: newBalance,
+          gemsAfter: player.gems, goldAfter: newBalance,
+          detail, platform: ctx.platform || 'web',
+          deviceId: ctx.deviceId ?? null, ipAddress: ctx.ipAddress ?? null,
+          userAgent: ctx.userAgent ?? null, clientVersion: ctx.clientVersion ?? null,
+        },
       }),
     ]);
     return { success: true, gold: newBalance, balanceVersion: player.balanceVersion + 1 };

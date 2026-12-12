@@ -653,6 +653,12 @@ func request(method: String, path: String, body = null, auth: bool = false, time
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
 	if auth and token != "":
 		headers.append("Authorization: Bearer %s" % token)
+	# 每个请求都带设备号/版本/平台：服务端据此把流水记全，
+	# 出问题时能直接定位「哪台设备、哪个版本」而不是靠猜。
+	if device_id != "":
+		headers.append("X-Device-Id: %s" % device_id)
+	headers.append("X-Client-Version: %s" % str(ProjectSettings.get_setting("application/config/version", "")))
+	headers.append("X-Client-Platform: %s" % _platform_tag())
 	var payload := ""
 	if body != null:
 		payload = JSON.stringify(body)
@@ -715,6 +721,17 @@ func _ok(res: Dictionary) -> bool:
 
 
 # ── 本地账号文件 ───────────────────────────────────────────
+
+## 客户端平台标识，和服务端流水里的 platform 字段对应
+func _platform_tag() -> String:
+	if OS.has_feature("web"):
+		return "godot_web"
+	if OS.has_feature("android"):
+		return "godot_android"
+	if OS.has_feature("ios"):
+		return "godot_ios"
+	return "godot_desktop"
+
 
 func _load_or_make_device_id() -> String:
 	if FileAccess.file_exists(ACCOUNT_PATH):

@@ -83,16 +83,50 @@ model Transaction {
   type        String   // earn_gems / spend_gems / earn_gold / spend_gold / exchange
   currency    String   // gem / gold
   amount      Int
+  /// 变动后的余额（快照，对账用）
   balanceAfter Int
+  /// 变动前的余额。只看 After 无法判断这次到底动了多少，
+  /// 也无法识别「余额被并行覆盖」这类竞态。
+  balanceBefore Int?   @map("balance_before")
+  /// 与 amount 同符号的另外两种货币快照，方便一次看清整笔账
+  goldAfter    Int?    @map("gold_after")
+  gemsAfter    Int?    @map("gems_after")
   detail      String?  // 购买钻石/兑换金币/购买卡牌
-  externalId  String?  // 苹果/谷歌收据ID
-  platform    String?
+  externalId  String?  // 苹果/谷歌收据ID，或 Xsolla 交易号（幂等键）
+  platform    String?  // godot_web / godot_android / godot_ios / xsolla / iap
+
+  // ── 真实货币支付相关 ──────────────────────────────────
+  // 排查「充了 600 到账 11321」这类问题时，光有钻数没有金额根本无法对账：
+  // 得知道这笔到底付了多少钱、买的哪个 SKU、Xsolla 那边的单号是多少。
+  /// 法币金额（分）。整数存，避免浮点误差。赠送/消费类留空。
+  amountCents  Int?    @map("amount_cents")
+  currencyCode String? @map("currency_code")  // USD / CNY ...
+  sku          String?                        // gem_600 ...
+  orderId      String? @map("order_id")       // 我们自己或 Xsolla 的订单号
+  /// 是否沙盒支付（测试卡）。统计数据时必须能和真实收入分开。
+  isSandbox    Boolean @default(false) @map("is_sandbox")
+
+  // ── 来源环境 ──────────────────────────────────────────
+  // 出问题时第一个要问的就是「哪台设备、哪个 IP、什么客户端」。
+  deviceId    String?  @map("device_id")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  /// 客户端版本，便于定位「某版本之后才开始出错」
+  clientVersion String? @map("client_version")
+
+  /// 该笔是否被判定为异常（如余额对不上、重复入账被拦）
+  anomaly     String?  // null = 正常
+
   createdAt   DateTime @default(now()) @map("created_at")
 
   player      Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
   @@map("transactions")
   @@index([playerId, createdAt])
+  @@index([type, createdAt])
+  @@index([externalId])
+  @@index([orderId])
+  @@index([anomaly, createdAt])
 }
 
 // 卡组
