@@ -1175,6 +1175,11 @@ func _refresh_hand() -> void:
 		_hand_row.add_child(view)
 
 
+## 手牌区最多能用多高（同一份预算，供尺寸计算和高度同步共用）。
+## 预算 = 顶部对手面板 + 状态条 + 底部英雄面板 + 操作栏 + 牌底呼吸位。
+func _hand_max_height() -> float:
+	return maxf(get_viewport_rect().size.y - 236.0, 120.0)
+
 ## 手牌区高度 = 当前手牌实高 + 2（描边/阴影余量）。
 ##
 ## 为什么要动态算：牌高随「手牌张数」变化（张数少→牌宽→牌高），
@@ -1186,10 +1191,7 @@ func _sync_hand_height(card_h: float) -> void:
 	# 用视口高度而不是 self.size.y：_refresh_hand 在首帧就会调用，
 	# 那时本节点可能还没被父容器量过（size.y 偏小/为 0），
 	# 上限算大 → 手牌把底部 End Turn 挤出画面（720 高时必然复现）。
-	var vh := get_viewport_rect().size.y
-	# 预算：顶部对手面板 + 状态条 + 底部英雄面板 + 操作栏 + 手牌与面板间呼吸位
-	var bar_reserve := 236.0
-	var max_h := maxf(vh - bar_reserve, 120.0)
+	var max_h: float = _hand_max_height()
 	# +10 给「牌底到英雄面板」留出呼吸位，否则牌像直接贴在面板上
 	var want := minf(card_h + 10.0, max_h)
 	if absf(_hand_scroll.custom_minimum_size.y - want) > 0.5:
@@ -1203,7 +1205,15 @@ func _hand_size_for(n: int) -> Vector2:
 	var w := clampf((vw - 6.0 * float(visible - 1)) / float(visible), 92.0, 126.0)
 	# 1.412 是旧比例（比原图 0.67 宽），插画只能占一半宽度。
 	# 改成 1.613（= 1/0.62）贴合卡面原图比例，立绘能占满卡宽。
-	return Vector2(w, round(w * 1.613))
+	var h: float = round(w * 1.613)
+	# 高度也必须参与约束 —— 原来只按宽度算，720 高屏幕上算出 203 高的牌，
+	# 而实际能给手牌区的高度只有约 190，牌就被压扁（卡名/描述糊在一起）。
+	# 这里用「手牌区可用高度」反推最大牌宽，宽高同时满足才算放得下。
+	var avail_h: float = _hand_max_height() - 10.0
+	if h > avail_h:
+		w = clampf(float(int(avail_h / 1.613)), 72.0, 126.0)
+		h = round(w * 1.613)
+	return Vector2(w, h)
 
 
 ## 随从尺寸：同样按可用宽度反算，最多 7 张

@@ -220,15 +220,15 @@ func _fill_detail() -> void:
 		return
 	var c := _selected
 	_detail.add_child(UI.title(Locale.card_name(c), UI.FS_H3, UI.TEXT))
-	var meta_line := "%s · %s · %s" % [
+	# 类型/稀有度 + 身材压成一行：原来占两行约 60px，
+	# 而首屏总共只有 430px，卡面和描述因此被挤出可视区。
+	var meta_parts: Array[String] = [
 			Locale.class_name_of(c.owner), Locale.rarity_name(c.rarity),
 			_type_name(c.type)]
-	_detail.add_child(UI.label(meta_line, UI.FS_TINY, UI.TEXT_DIM))
-	# 身材/费用一行（源端 card_library.card_stats，只有随从有攻防）
 	if c.is_minion():
-		_detail.add_child(UI.label(Locale.t("card_library.card_stats", {
-				"cost": str(c.cost), "attack": str(c.attack), "health": str(c.health)},
-				"%d⚔%d ✚%d" % [c.cost, c.attack, c.health]), UI.FS_SMALL, UI.GOLD))
+		meta_parts.append("%d⚔%d ✚%d" % [c.cost, c.attack, c.health])
+	var meta_line := " · ".join(meta_parts)
+	_detail.add_child(UI.label(meta_line, UI.FS_TINY, UI.TEXT_DIM))
 
 	# 拥有状态（同一行里带上重复张数，省一行高度留给卡面）
 	var owned := Decks.owned_ids()
@@ -259,14 +259,20 @@ func _fill_detail() -> void:
 		avail_w = _side.size.x - 36.0
 	var cw := clampf(avail_w - 4.0, 150.0, 300.0)
 	_preview = CardView.new()
-	_preview.setup(c, "preview")
+	# 卡面内不再重复画规则描述：详情面板上方已用文字完整给出，
+	# 卡面再画一遍既重复又放不下（170 宽只有 2 行，末尾被切）。
+	# 关掉后卡面只需容纳插画与攻防，才能整张放进首屏而不裁底。
+	_preview.setup(c, "preview", false)
 	_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_detail.add_child(_preview)
 	_fit_preview()
 	_fit_preview_soon()
 
-	# 卡面自己已经画了描述，这里不再重复一遍——以前上下两块同样的字，
-	# 看着像排版出错。只补卡面装不下的风味文本。
+	# 规则描述：卡面已不画，这里是唯一的完整文本来源，必须可换行、不截断
+	var desc_text := UI.label(Locale.card_desc(c), UI.FS_SMALL, UI.TEXT)
+	desc_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail.add_child(desc_text)
+
 	var flavor := UI.label(Locale.card_flavor(c), UI.FS_TINY, UI.TEXT_DIM)
 	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.add_child(flavor)
@@ -335,13 +341,17 @@ func _fit_preview() -> void:
 				others += (ch as Control).size.y
 				rows += 1
 		if others > 20.0:
-			others += 10.0 * float(rows) + 48.0
-			# 下限 168：再小卡名和描述就挤成一团了（132 宽时描述会压到攻防圈）。
-			# 侧栏本身可滚动，真的放不下就让它滚，不再一味压缩卡面。
-			# 额外再扣 56：卡面下方还有风味两行和按钮，不留余量的话
-			# 卡底攻防圈会被侧栏滚动区裁掉一截（看着像显示不全）。
-			var by_h := (_side.size.y - others - 56.0) / CardView.ASPECT
-			cw = clampf(minf(cw, by_h), 168.0, 300.0)
+			# 只补真实的分隔间距（每行 10），不再额外加 48 这种拍出来的余量：
+			# 原来 others 被放大 98px，可用高度算成 124，而下面的下限又把它
+			# 抬到 271 —— 卡面必然溢出面板，卡底攻防圈被裁掉（显示不全）。
+			others += 10.0 * float(rows)
+			# 卡面下方还要放「规则描述 + 风味 + 按钮」，按实际行数预留，
+			# 不能再拍一个固定值（之前固定 56，实际需求 120+，卡面被裁底）。
+			var below := 150.0
+			var by_h := (_side.size.y - others - below) / CardView.ASPECT
+			# 下限 132 → 110：110 宽时卡名仍可读（缩字号后），插画和攻防完整。
+			# 原则：首屏必须是「整张卡」，宁可小也不能缺一块。
+			cw = clampf(minf(cw, by_h), 110.0, 300.0)
 	_preview.resize_to(Vector2(cw, round(cw * CardView.ASPECT)))
 
 

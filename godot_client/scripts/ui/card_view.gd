@@ -373,10 +373,15 @@ func _draw() -> void:
 		stat_reserve = 2.0 * clampf(11.0 * s, 9.0, 15.0) + 3.0 * s
 	# 两侧各留 3*s 呼吸位，否则卡名会紧贴费用圆/攻防圆，看着像挤在一起
 	var name_w := w - gem_r * 2 - 8 * s - stat_reserve - 6.0 * s
-	var name_text := _fit_card_name(font, Locale.card_name(card), name_w, name_size)
-	draw_string(font, Vector2(gem_r * 2 + 6 * s, name_y),
-			name_text, HORIZONTAL_ALIGNMENT_CENTER,
-			name_w, name_size, UI.TEXT)
+	# preview 模式（卡牌详情侧栏）不在卡面上画卡名：
+	# 面板顶部已有完整标题，卡面再画一遍只会重复，
+	# 而且 110~170 宽的卡面必然把「Yan Death Warrior」截成「Yan Death」，
+	# 看起来像渲染错误。这里让卡面只负责插画与数值。
+	if view_mode != "preview":
+		var name_text := _fit_card_name(font, Locale.card_name(card), name_w, name_size)
+		draw_string(font, Vector2(gem_r * 2 + 6 * s, name_y),
+				name_text, HORIZONTAL_ALIGNMENT_CENTER,
+				name_w, name_size, UI.TEXT)
 
 	# 名字与插画之间一道极细金线：原来是硬切，看着像两张图拼起来的
 	if not full_art and view_mode != "board":
