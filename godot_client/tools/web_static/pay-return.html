@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>支付完成</title>
+<link rel="icon" href="data:,">
+<style>
+  html,body{margin:0;height:100%;background:#0f1014;color:#e8e6e3;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex;align-items:center;justify-content:center;text-align:center}
+  .wrap{max-width:420px;padding:32px}
+  .ico{font-size:56px;line-height:1;margin-bottom:16px}
+  h1{font-size:20px;font-weight:600;margin:0 0 10px}
+  p{font-size:14px;line-height:1.7;color:#a8a49e;margin:0}
+  .hint{margin-top:22px;font-size:13px;color:#6f6b66}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ico" id="ico">✓</div>
+  <h1 id="title">支付已完成</h1>
+  <p id="desc">钻石将在几秒内到账，本窗口即将自动关闭。</p>
+  <p class="hint" id="hint">如果没有自动关闭，可以手动关掉这个窗口，回到游戏继续。</p>
+</div>
+<script>
+(function () {
+  // 这个页面唯一的作用：告诉主窗口「付完了」，然后把自己关掉。
+  //
+  // 为什么不让 Xsolla 直接回跳到游戏页：那是**支付窗口**在做跳转，
+  // 回跳游戏页等于让这个窗口再启动一份游戏——玩家看到的就是「付完款又加载了一遍」。
+  // 所以回跳到这里，只发信号、不加载游戏。
+  var q = new URLSearchParams(location.search);
+  var status = (q.get('status') || '').toLowerCase();
+  var invoice = q.get('invoice_id') || q.get('invoice') || '';
+  var canceled = status.indexOf('cancel') >= 0 || status === 'fail' || status === 'error';
+
+  if (canceled) {
+    document.getElementById('ico').textContent = '×';
+    document.getElementById('title').textContent = '支付已取消';
+    document.getElementById('desc').textContent = '本次没有扣款，你可以随时回游戏重新购买。';
+  }
+
+  // 1) 主窗口若还开着，用 postMessage 通知它（最可靠，不依赖窗口引用还活着）
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({
+        source: 'zgcard-pay', type: 'payment-return',
+        status: status, invoice: invoice
+      }, location.origin);
+    }
+  } catch (e) {}
+
+  // 2) 同源情况下直接调用主窗口挂的回调（opener 被 COOP 隔离时 postMessage 会失效）
+  try {
+    if (window.opener && !window.opener.closed && typeof window.opener.mfPayReturn === 'function') {
+      window.opener.mfPayReturn(invoice, status);
+    }
+  } catch (e) {}
+
+  // 3) 关掉自己。留一点时间让上面两个信号发出去。
+  setTimeout(function () {
+    try { window.close(); } catch (e) {}
+    // 有些浏览器不允许脚本关掉非脚本打开的窗口，那就退化成提示
+    document.getElementById('hint').style.display = '';
+  }, 900);
+})();
+</script>
+</body>
+</html>

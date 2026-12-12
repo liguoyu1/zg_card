@@ -27,6 +27,14 @@ func _ready() -> void:
 	var bg := Backdrop.new()
 	add_child(bg)
 
+	# 经济数值变化就刷新当前页。
+	#
+	# 之前只有商店页和主菜单自己接了 currency_changed，别的页面（对战、通行证、
+	# 交易记录）显示的余额会停在进页面那一刻——付完款回到这些页面，
+	# 数据库明明已经加了，界面上还是旧数字。统一在基类接，
+	# 子类只要实现 _on_currency_changed 就能跟上，漏掉也不会静默不同步。
+	Meta.currency_changed.connect(_on_currency_changed)
+
 	# 主 Tab 屏要给常驻导航让位，边距在容器建好时就算准（运行中改 override 不会立刻重排）
 	_nav_index = MainNav.tab_index_for(Router.current)
 	_nav_rail = MainNav.wants_rail()
@@ -86,6 +94,11 @@ func _exit_tree() -> void:
 func _apply_base_size() -> void:
 	UI.apply_base_size(get_window(), portrait_base())
 
+
+## 货币变动回调。默认什么都不做，需要显示余额的子类覆盖它。
+## 由基类统一接线，所以子类不用再自己 connect，也不会漏。
+func _on_currency_changed(_gold: int, _gems: int, _dust: int) -> void:
+	pass
 
 ## 子类实现界面主体
 func _build() -> void:

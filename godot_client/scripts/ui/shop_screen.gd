@@ -70,35 +70,61 @@ func _build() -> void:
 ## 支付窗口关闭 → 立刻去问服务端这笔单子成没成。
 ## 只问一次不够：Xsolla 的到账可能晚几秒，所以按间隔多试几次，
 ## 期间给「正在确认」的提示，避免玩家以为没反应。
-func _on_pay_window_closed() -> void:
+func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
 	if not is_inside_tree():
 		return
+	if status.contains("cancel") or status == "fail":
+		SaveData.clear_pending_payment()
+		toast(Locale.t("shop.pay_canceled", {}, "Payment canceled"))
+		_rebuild_body()
+		return
+
 	toast(Locale.t("shop.settling", {}, "Checking your payment..."))
+	var pend := SaveData.pending_payment()
+	var order := str(pend.get("order", ""))
+	var inv := invoice if not invoice.is_empty() else str(pend.get("invoice", ""))
+	if not inv.is_empty():
+		SaveData.set_pending_invoice(inv)
+
+	# 余额是真相：只要服务端已经加钻，界面就必须立刻跟上。
+	# 所以不管订单状态查不查得到，每一轮都先把余额拉一次——
+	# 查单可能因为订单记录没落库而查不到，但钱到了就是到了。
 	var gained := 0
-	for i in 8:
-		await get_tree().create_timer(1.5).timeout
+	var settled := false
+	for i in 10:
+		var server := await Api.balance()
 		if not is_inside_tree():
 			return
-		var pend := SaveData.pending_payment()
-		var invoice := str(pend.get("invoice", ""))
-		var r: Dictionary = {}
-		if not invoice.is_empty():
-			r = await Api.payment_order_status(invoice)
-		if str(r.get("status", "")) == "paid":
-			var server := await Api.balance()
-			if server.has("gems"):
-				var diff := int(server.get("gems", 0)) - Meta.gems
-				if diff > 0:
+		if server.has("gems"):
+			var srv := int(server.get("gems", 0))
+			if srv > Meta.gems:
+				gained = srv - Meta.gems
+				Meta.grant_gems(gained, Iap.channel())
+				settled = true
+				break
+		# 余额没动就再问订单状态，拿到 paid 也算成
+		if not inv.is_empty() or not order.is_empty():
+			var r := await Api.payment_order_status(inv, order)
+			if str(r.get("status", "")) == "paid":
+				settled = true
+				var g2 := int(r.get("gems", 0))
+				if g2 > 0 and g2 > gained:
+					# 服务端已入账，这里只补本地显示差额
+					var diff := g2 - gained
 					Meta.grant_gems(diff, Iap.channel())
-					gained = diff
-			break
-		# 还在 pending 就继续等；failed 立刻收手
-		if str(r.get("status", "")) == "failed":
-			break
+					gained = g2
+				break
+			if str(r.get("status", "")) == "failed":
+				break
+		# 第一轮立即查，之后间隔等 webhook 落库
+		await get_tree().create_timer(2.0).timeout
+		if not is_inside_tree():
+			return
+
 	SaveData.clear_pending_payment()
 	_refresh_currency()
 	_rebuild_body()
-	_show_payment_result(gained)
+	_show_payment_result(gained if settled else 0)
 
 ## 从 Xsolla 支付页跳回来时，整个页面是重新加载的，进的是启动屏 → 主菜单。
 ## 存档里留着发起支付时的时间戳，这里把它换成结果：

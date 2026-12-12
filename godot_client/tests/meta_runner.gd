@@ -1123,7 +1123,7 @@ func _test_pending_payment() -> void:
 	# 这个事件触发对账。这里验三件事：该触发时触发、不该触发时不打请求、
 	# 触发一次后不会重复触发（否则每次切前后台都查一次订单）。
 	var fired := [0]
-	Iap.pay_window_closed.connect(func() -> void: fired[0] += 1)
+	Iap.pay_window_closed.connect(func(_i: String, _s: String) -> void: fired[0] += 1)
 	Iap._paying_now = false
 	SaveData.clear_pending_payment()
 	Iap.on_app_resumed()
@@ -1139,3 +1139,32 @@ func _test_pending_payment() -> void:
 	var ret := Api.payment_return_url()
 	check(ret.begins_with("http") or ret.begins_with("zgcard://"),
 			"支付回跳地址应是 http(s) 或 zgcard://，实际 %s" % ret)
+
+	# ── 经济数值自动同步 ───────────────────────────────────────
+	# 教训：服务端已经加钻 2056，前端还是旧数字，原因是结算时
+	# pending_payment 里没有单号、且要干等 1.5s + 页面重载丢了内存标志。
+	# 这里锁三条：单号要落盘、货币一变基类就得有回调、重载后仍能定位订单。
+	SaveData.clear_pending_payment()
+	SaveData.set_pending_payment(1700000000000, "gem_300", "order-abc-123")
+	var pp := SaveData.pending_payment()
+	check(str(pp.get("order", "")) == "order-abc-123",
+			"支付：单号必须落盘，回来才能定位是哪一单")
+	SaveData.set_pending_invoice("invoice-xyz-789")
+	check(str(SaveData.pending_payment().get("invoice", "")) == "invoice-xyz-789",
+			"支付：回跳带的 invoice 要写进待结算记录")
+	# 模拟页面重载：内存清空、从磁盘重读，单号仍在（否则查不到订单）
+	SaveData.data = {}
+	SaveData.load_game()
+	var pp2 := SaveData.pending_payment()
+	check(str(pp2.get("order", "")) == "order-abc-123",
+			"支付：重载后单号仍可读，不会因内存丢失而查不到订单")
+	check(str(pp2.get("invoice", "")) == "invoice-xyz-789",
+			"支付：重载后 invoice 仍可读")
+	SaveData.clear_pending_payment()
+
+	# 基类必须统一接货币变更，否则子类漏接就静默不同步
+	var base_src := FileAccess.get_file_as_string("res://scripts/ui/screen_base.gd")
+	check(base_src.contains("_on_currency_changed"),
+			"经济同步：界面基类必须有货币变更回调，子类才不用各自接线")
+	check(base_src.contains("currency_changed.connect"),
+			"经济同步：基类必须真的连上 currency_changed，否则回调形同虚设")

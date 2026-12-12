@@ -99,8 +99,23 @@ func set_setting(key: String, value: Variant) -> void:
 ## 单独占一个键而不是塞进 settings：它不是一个设置项，
 ## 也不该触发 settings_changed 让无关的界面跟着刷新。
 
-func set_pending_payment(at_msec: int, sku: String) -> void:
-	data["pending_payment"] = {"at": at_msec, "sku": sku, "gems": int(Meta.gems)}
+## 记下「有一笔支付在等结果」。
+##
+## order_id 必须一起存：付款回来时要靠它/它的 invoice 去问服务端这笔单子成没成。
+## 早先只存了时间和 sku，回来时根本没法定位是哪一单，只能干等——这就是
+## 「数据库已经加钻、前端还是旧数字」的根因之一。
+func set_pending_payment(at_msec: int, sku: String, order_id: String = "") -> void:
+	data["pending_payment"] = {
+		"at": at_msec, "sku": sku, "gems": int(Meta.gems), "order": order_id}
+	save_game()
+
+## 支付窗口/浏览器带回来的单号写进待结算记录，供 _settle 直接定位订单。
+func set_pending_invoice(invoice: String) -> void:
+	var p := pending_payment()
+	if p.is_empty():
+		return
+	p["invoice"] = invoice
+	data["pending_payment"] = p
 	save_game()
 
 func pending_payment() -> Dictionary:

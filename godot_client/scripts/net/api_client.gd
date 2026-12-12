@@ -498,10 +498,16 @@ func payment_order_status(invoice_id: String, order_id: String = "") -> Dictiona
 ## 服务端只接受 wscard.games 白名单，非法值回落默认站点。
 func payment_return_url() -> String:
 	if OS.has_feature("web"):
+		# 回跳地址不能是游戏页本身。
+		#
+		# Xsolla 付完款是把**支付窗口**跳到这个地址。如果它指向游戏页，
+		# 那个窗口里就会再启动一份游戏——玩家看到的就是「付款完又load了一遍游戏」，
+		# 比原版还差。所以回跳到站点的 /pay-return 轻页：
+		# 它只做一件事——告诉主窗口「付完了」然后自己关掉。
 		var origin := str(JavaScriptBridge.eval(
 				"window.location.origin + window.location.pathname.replace(/[^/]*$/, '')", true))
 		if origin.begins_with("http"):
-			return origin
+			return origin.trim_suffix("/") + "/pay-return"
 	if OS.has_feature("android"):
 		# Android 必须回到 App，不能回网页版：游客付费后浏览器跳去 wscard.games，
 		# 人就被困在网页里了——App 里那个账号是设备会话，网页版根本没有他的登录态。

@@ -16,8 +16,8 @@ const Bridge := preload("res://scripts/net/storekit_bridge.gd")
 
 signal gems_granted(count: int, channel: String)
 signal failed(reason: String)
-## Web 支付窗口被关掉：商店页据此立刻去问服务端这笔单子的结果
-signal pay_window_closed
+## Web 支付窗口给了结果：商店页据此立刻去问服务端这笔单子的结果
+signal pay_window_closed(invoice: String, status: String)
 
 ## 是否正有一笔 Xsolla 支付在新窗口里进行（关窗回调据此判断该不该对账）
 var _paying_now := false
@@ -71,7 +71,8 @@ func buy_gems(sku: String) -> Dictionary:
 	var url := str(res["url"])
 	# 落盘「这次支付从什么时候开始」，作为对账兜底：
 	# 万一支付窗口被拦、玩家又在别的窗口付了款，回来还能凭它查一次结果。
-	SaveData.set_pending_payment(int(Time.get_unix_time_from_system() * 1000), sku)
+	SaveData.set_pending_payment(
+			int(Time.get_unix_time_from_system() * 1000), sku, str(res.get("orderId", "")))
 	if AppConfig.is_web:
 		# Web 开独立窗口，游戏原地不动。同页跳转会把整个游戏重启一遍，
 		# 牌局、当前页面、未提交的操作全丢——那是设计缺陷，不是可接受的交互。
@@ -187,7 +188,7 @@ func on_app_resumed() -> void:
 	if not _paying_now and SaveData.pending_payment().is_empty():
 		return
 	_paying_now = false
-	pay_window_closed.emit()
+	pay_window_closed.emit("", "")
 
 ## 新窗口支付：注册 window.mfPayReturn，让浏览器在支付页关掉时回调进来。
 ##
@@ -202,24 +203,52 @@ func _install_pay_return_hook() -> void:
 	if not Engine.has_singleton("JavaScriptBridge"):
 		return
 	var js := Engine.get_singleton("JavaScriptBridge")
-	_pay_return_hook = js.call("create_callback", func(_args: Array) -> void:
-		_on_pay_window_closed())
-	js.call("eval", "window.mfPayReturn = function(){ return true; }", false)
-	# create_callback 返回的是 JS 侧的函数引用，挂到 window 上供轮询脚本调用
+	# 回调带参：pay-return 页会把 invoice 和 status 传进来，用来直接定位订单。
+	# 之前这里丢掉了参数，只能靠存档里的时间戳盲查。
+	_pay_return_hook = js.call("create_callback", func(args: Array) -> void:
+		var inv := str(args[0]) if args.size() > 0 else ""
+		var st := str(args[1]) if args.size() > 1 else ""
+		_on_pay_window_closed(inv, st))
+	# 先放一个占位，真正的函数引用随后覆盖它。占位的作用是让支付窗口
+	# 在极早期（Godot 还没初始化完）调过来时不会抛异常。
+	js.call("eval", "window.mfPayReturn = window.mfPayReturn || function(){ return true; };", false)
 	js.get_interface("window").set("mfPayReturn", _pay_return_hook)
+	# 支付窗口里的 pay-return 页用 postMessage 通知（COOP 隔离下 opener 直接调用会失效），
+	# 这里挂个监听把消息转进来。两条路都留着，哪条通都能收到。
+	js.call("eval", """
+		if (!window.__zgPayMsgBound) {
+			window.__zgPayMsgBound = true;
+			window.addEventListener('message', function(ev){
+				var d = ev.data;
+				if (!d || d.source !== 'zgcard-pay') return;
+				try {
+					if (window.mfPayReturn) window.mfPayReturn(d.invoice || '', d.status || '');
+				} catch (e) {}
+			});
+		}
+	""", false)
 
-func _on_pay_window_closed() -> void:
-	if not _paying_now:
+## 支付窗口给了结果（或只是关掉了）。
+##
+## 不能再用 _paying_now 当闸门：页面一旦重载，这个内存标志就是 false，
+## 信号永远发不出去，于是「数据库有钻、界面不动」。
+## 改成看存档里有没有待结算单——那是落盘的，重载后依然在。
+func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
+	var pending := not SaveData.pending_payment().is_empty()
+	if not _paying_now and not pending:
 		return
 	_paying_now = false
-	pay_window_closed.emit()
+	pay_window_closed.emit(invoice, status)
 
 func poll_balance() -> int:
 	if not Api.has_account():
 		return 0
 	var before := Meta.gems
 	for i in POLL_TIMES:
-		await get_tree().create_timer(POLL_WAIT).timeout
+		# 第一轮立刻查：多数情况下服务端早就入账了，没必要先干等 2.5 秒。
+		# 之后才按间隔重试，给还没落库的那部分留时间。
+		if i > 0:
+			await get_tree().create_timer(POLL_WAIT).timeout
 		var b := await Api.balance()
 		if b.is_empty():
 			continue

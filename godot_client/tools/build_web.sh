@@ -62,6 +62,11 @@ p.write_text(html)
 PYEOF
 fi
 
+# 支付回跳轻页：/pay-return/ ——  支付窗口付完款跳到它，它只通知主窗口然后关闭，
+# 绝不启动第二份游戏。漏了这页，回跳会 404，玩家付完款看到的是一个错误页。
+mkdir -p "$TMP/pay-return"
+cp tools/web_static/pay-return.html "$TMP/pay-return/index.html"
+
 # Brotli 预压缩：Railway / nginx 打开 gzip_static / brotli_static 后可直接吃到
 if command -v brotli >/dev/null 2>&1; then
   find "$TMP" -type f \( -name "*.wasm" -o -name "*.pck" -o -name "*.js" \) -print0 |
