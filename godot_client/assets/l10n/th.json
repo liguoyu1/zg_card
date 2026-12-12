@@ -1619,6 +1619,7 @@
   "txn.empty": "ยังไม่มีธุรกรรม",
   "txn.exchange": "การแลกเปลี่ยน",
   "txn.gem_purchase": "เติมเพชร",
+  "txn.balance_sync": "ซิงค์ยอดคงเหลือ",
   "txn.hero_purchase": "ซื้อฮีโร่",
   "txn.pending": "รอดำเนินการ",
   "txn.period_3": "3 วันที่ผ่านมา",

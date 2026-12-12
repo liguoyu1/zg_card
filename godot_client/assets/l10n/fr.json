@@ -1619,6 +1619,7 @@
   "txn.empty": "Aucune transaction",
   "txn.exchange": "Échange",
   "txn.gem_purchase": "Achat de diamants",
+  "txn.balance_sync": "Solde synchronisé",
   "txn.hero_purchase": "Achat de héros",
   "txn.pending": "En attente",
   "txn.period_3": "3 derniers jours",

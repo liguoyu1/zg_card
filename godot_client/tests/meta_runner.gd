@@ -1291,6 +1291,28 @@ func _test_pending_payment() -> void:
 	check(Meta.txns.size() == txn_snap + 2,
 			"对齐：两次真实变化各记一条流水、无变化不记，实际新增 %d 条" % (Meta.txns.size() - txn_snap))
 
+	# 流水分类：默认对齐只能记「余额校准」，只有服务端确认真实到账才可记「充值」。
+	# 这是「充 600 没到账，界面却显示 +320 钻石充值」的直接防线：
+	# 本地落后于服务端时的追赶差额，绝不能被当成玩家付的钱。
+	check(str(Meta.txns[0].get("kind", "")) == "gem_correction",
+			"分类：余额下降应记为 gem_correction，实际 %s" % str(Meta.txns[0].get("kind", "")))
+
+	var base := Meta.gems
+	Meta.sync_balance_from_server(base + 900, "test")
+	check(str(Meta.txns[0].get("kind", "")) == "balance_sync",
+			"分类：未经服务端确认的余额上涨必须记为 balance_sync，实际 %s" % str(Meta.txns[0].get("kind", "")))
+	check(int(Meta.txns[0].get("amount", 0)) == 900,
+			"分类：余额校准的金额应为差额 900，实际 %d" % int(Meta.txns[0].get("amount", 0)))
+
+	# 回到原余额，再走「服务端确认到账」这条路，这次才允许记成充值
+	Meta.gems = base
+	Meta.sync_balance_from_server(base + 900, "test", "payment")
+	check(str(Meta.txns[0].get("kind", "")) == "gem_purchase",
+			"分类：服务端确认的到账才可记为 gem_purchase，实际 %s" % str(Meta.txns[0].get("kind", "")))
+
+	# 归位，避免影响后续检查
+	Meta.gems = gems_snap
+
 	Meta.gems = gems_snap
 	Meta.txns.resize(txn_snap)
 

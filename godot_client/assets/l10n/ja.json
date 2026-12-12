@@ -1619,6 +1619,7 @@
   "txn.empty": "取引履歴はまだありません",
   "txn.exchange": "交換",
   "txn.gem_purchase": "ダイヤチャージ",
+  "txn.balance_sync": "残高調整",
   "txn.hero_purchase": "ヒーロー購入",
   "txn.pending": "処理中",
   "txn.period_3": "直近3日",

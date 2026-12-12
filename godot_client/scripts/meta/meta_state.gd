@@ -1081,13 +1081,26 @@ func _log_txn(kind: String, amount: int, currency: String, item: String = "") ->
 ## 一补就把整份历史余额算成这次充值（玩家看到「充 600 到账 11321」）。
 ##
 ## 返回实际变化量（可为负），调用方据此决定提示文案。
-func sync_balance_from_server(server_gems: int, channel: String = "xsolla") -> int:
+## reason="payment" 只在**服务端确认这笔充值已入账**（payment_recent.credited 为真）
+## 时传：那样 delta 才是真的到账数量，记成「钻石充值」名正言顺。
+##
+## 其余情况（换设备、清缓存、测试补贴导致本地余额落后）必须记成「余额校准」。
+## 曾经一律记 gem_purchase，结果是玩家点 600 钻石没到账，界面却跳出
+## 「钻石充值 +320」——320 只是本地余额与服务端的陈年差额，被误显示成充值金额，
+## 既误导玩家也让对账查不出真相。
+func sync_balance_from_server(
+	server_gems: int, channel: String = "xsolla", reason: String = "sync"
+) -> int:
 	var delta := server_gems - gems
 	if delta == 0:
 		return 0
 	gems = server_gems
-	# 充值到账记 gem_purchase，反向修正单独记一种，便于日后对账时区分
-	_log_txn("gem_purchase" if delta > 0 else "gem_correction", delta, "gem", channel)
+	if delta < 0:
+		_log_txn("gem_correction", delta, "gem", channel)
+	elif reason == "payment":
+		_log_txn("gem_purchase", delta, "gem", channel)
+	else:
+		_log_txn("balance_sync", delta, "gem", channel)
 	changed.emit()
 	save_game()
 	return delta

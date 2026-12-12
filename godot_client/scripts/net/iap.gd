@@ -257,7 +257,7 @@ func poll_balance() -> int:
 			# 一律对齐服务端，不做「服务端 - 本地」的差额加法。
 			# 本地余额可能长期落后（换设备/清缓存），差额加过去会把整份
 			# 历史余额算成本次到账。
-			var gain := Meta.sync_balance_from_server(server, channel())
+			var gain := Meta.sync_balance_from_server(server, channel(), "sync")
 			if gain > 0:
 				gems_granted.emit(gain, channel())
 			return gain
@@ -354,7 +354,7 @@ func settle_pending_payment() -> Dictionary:
 			# 余额的真相只有一个，就是服务端那个数。
 			var server := await Api.balance()
 			if server.has("gems"):
-				gained = Meta.sync_balance_from_server(int(server["gems"]), "xsolla")
+				gained = Meta.sync_balance_from_server(int(server["gems"]), "xsolla", "payment")
 			break
 		await get_tree().create_timer(SETTLE_WAIT).timeout
 	SaveData.clear_pending_payment()

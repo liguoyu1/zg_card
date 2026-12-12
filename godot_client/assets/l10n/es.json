@@ -1619,6 +1619,7 @@
   "txn.empty": "Aún no hay transacciones",
   "txn.exchange": "Intercambio",
   "txn.gem_purchase": "Recarga de gemas",
+  "txn.balance_sync": "Saldo sincronizado",
   "txn.hero_purchase": "Compra de héroe",
   "txn.pending": "Pendiente",
   "txn.period_3": "Últimos 3 días",

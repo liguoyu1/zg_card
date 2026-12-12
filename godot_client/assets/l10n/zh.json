@@ -1629,6 +1629,7 @@
   "txn.empty": "暂无交易记录",
   "txn.exchange": "兑换",
   "txn.gem_purchase": "钻石充值",
+  "txn.balance_sync": "余额校准",
   "txn.hero_purchase": "购买武将",
   "txn.pending": "待入账",
   "txn.period_3": "近 3 天",

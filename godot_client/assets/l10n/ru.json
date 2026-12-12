@@ -1619,6 +1619,7 @@
   "txn.empty": "Пока нет операций",
   "txn.exchange": "Обмен",
   "txn.gem_purchase": "Пополнение алмазов",
+  "txn.balance_sync": "Баланс синхронизирован",
   "txn.hero_purchase": "Покупка героя",
   "txn.pending": "В ожидании",
   "txn.period_3": "Последние 3 дня",

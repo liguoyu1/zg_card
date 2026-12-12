@@ -1625,6 +1625,7 @@
   "txn.empty": "No transactions yet",
   "txn.exchange": "Exchange",
   "txn.gem_purchase": "Gem top-up",
+  "txn.balance_sync": "Balance synced",
   "txn.hero_purchase": "Hero purchase",
   "txn.pending": "Pending",
   "txn.period_3": "Last 3 days",

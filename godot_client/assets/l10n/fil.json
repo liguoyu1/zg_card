@@ -1619,6 +1619,7 @@
   "txn.empty": "Wala pang transaksyon",
   "txn.exchange": "Palitan",
   "txn.gem_purchase": "Pag-load ng diamante",
+  "txn.balance_sync": "Na-sync ang balanse",
   "txn.hero_purchase": "Pagbili ng hero",
   "txn.pending": "Nakabinbin",
   "txn.period_3": "Huling 3 araw",

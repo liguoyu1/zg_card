@@ -1619,6 +1619,7 @@
   "txn.empty": "Noch keine Transaktionen",
   "txn.exchange": "Umtausch",
   "txn.gem_purchase": "Edelstein-Aufladung",
+  "txn.balance_sync": "Guthaben abgeglichen",
   "txn.hero_purchase": "Heldenkauf",
   "txn.pending": "Ausstehend",
   "txn.period_3": "Letzte 3 Tage",

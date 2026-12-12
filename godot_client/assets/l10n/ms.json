@@ -1619,6 +1619,7 @@
   "txn.empty": "Tiada transaksi lagi",
   "txn.exchange": "Pertukaran",
   "txn.gem_purchase": "Tambahan berlian",
+  "txn.balance_sync": "Baki diselaraskan",
   "txn.hero_purchase": "Pembelian hero",
   "txn.pending": "Tertunggak",
   "txn.period_3": "3 hari lalu",

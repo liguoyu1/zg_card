@@ -107,7 +107,20 @@ func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
 		if srv >= 0 and srv != before:
 			# 服务端余额变了：本地直接对齐，到账数 = 服务端新值 - 本地旧值
 			# 直接对齐服务端，不调 grant_gems（那是「加」，会造成双计）
-			Meta.sync_balance_from_server(srv, Iap.channel())
+			#
+			# 记成「充值」还是「校准」取决于服务端有没有这笔充值流水：
+			# 余额变了不等于这笔充值到账了（也可能只是本地之前落后）。
+			# 不确认就直接记充值，就是「充 600 却显示 +320 钻石充值」的成因。
+			var credited := false
+			if not inv.is_empty() or not order.is_empty():
+				var st: Dictionary = await Api.payment_order_status(inv, order)
+				credited = bool(st.get("credited", false))
+			if not credited:
+				var after := int(pend.get("at", 0))
+				if after > 0:
+					var rec: Dictionary = await Api.payment_recent(after)
+					credited = bool(rec.get("credited", false))
+			Meta.sync_balance_from_server(srv, Iap.channel(), "payment" if credited else "sync")
 			settled = true
 			break
 		# 余额还没动，再问订单状态确认是否已付款
