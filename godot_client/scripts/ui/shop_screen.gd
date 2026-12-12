@@ -60,8 +60,45 @@ func _build() -> void:
 	Meta.currency_changed.connect(func(_g: int, _m: int, _d: int) -> void: _refresh_currency())
 	# 原生内购异步回调失败时（收据缺失 / 校验没过）也走同一套提示，不必等买家返回商店页
 	Iap.failed.connect(_on_purchase_failed)
+	# 支付窗口关掉时自动对账：玩家在独立窗口里付完款、关掉窗口，
+	# 主窗口这边要立刻发现并给出结论，而不是等他自己再点一次商店。
+	Iap.pay_window_closed.connect(_on_pay_window_closed)
 	_rebuild_body()
 	_settle_pending_payment()
+
+
+## 支付窗口关闭 → 立刻去问服务端这笔单子成没成。
+## 只问一次不够：Xsolla 的到账可能晚几秒，所以按间隔多试几次，
+## 期间给「正在确认」的提示，避免玩家以为没反应。
+func _on_pay_window_closed() -> void:
+	if not is_inside_tree():
+		return
+	toast(Locale.t("shop.settling", {}, "Checking your payment..."))
+	var gained := 0
+	for i in 8:
+		await get_tree().create_timer(1.5).timeout
+		if not is_inside_tree():
+			return
+		var pend := SaveData.pending_payment()
+		var invoice := str(pend.get("invoice", ""))
+		var r: Dictionary = {}
+		if not invoice.is_empty():
+			r = await Api.payment_order_status(invoice)
+		if str(r.get("status", "")) == "paid":
+			var server := await Api.balance()
+			if server.has("gems"):
+				var diff := int(server.get("gems", 0)) - Meta.gems
+				if diff > 0:
+					Meta.grant_gems(diff, Iap.channel())
+					gained = diff
+			break
+		# 还在 pending 就继续等；failed 立刻收手
+		if str(r.get("status", "")) == "failed":
+			break
+	SaveData.clear_pending_payment()
+	_refresh_currency()
+	_rebuild_body()
+	_show_payment_result(gained)
 
 ## 从 Xsolla 支付页跳回来时，整个页面是重新加载的，进的是启动屏 → 主菜单。
 ## 存档里留着发起支付时的时间戳，这里把它换成结果：

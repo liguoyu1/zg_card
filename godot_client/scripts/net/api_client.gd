@@ -189,12 +189,37 @@ func web_page_url() -> String:
 
 
 ## Web 平台上整页跳转（Xsolla Login widget 授权完要 redirect 回来）
+## 打开 Xsolla 支付页。
+##
+## Web 上必须开新窗口，不能再整页跳走：跳走等于把游戏进程重启一遍，
+## 牌桌状态、当前页面、未提交的操作全没了。玩家付完钱回到的是一个刚启动的
+## 游戏首页，看着就像「支付把我游戏刷没了」。之前那套「重载后靠存档兜底
+## 跳回商店」只是把症状盖住，根子还是不该离开当前页。
+##
+## 做法：点击的同一个调用栈里立刻 window.open 出一个空白窗口占住位置
+## （浏览器只在用户手势的同步栈里允许弹窗，晚一步就会被拦），
+## 拿到句柄后把 Xsolla 地址写进去。这样支付页是独立窗口，游戏原地不动。
+##
+## 弹窗被拦时退回同页跳转——功能不能因为拦截就断掉，
+## 那种情况下仍靠启动时的 status 参数恢复。
 func web_redirect(url: String) -> void:
 	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
 		OS.shell_open(url)
 		return
 	var js := Engine.get_singleton("JavaScriptBridge")
-	js.call("eval", "window.location.href='%s'" % url)
+	var safe := url.replace("'", "%27")
+	var script := """
+		(function(){
+			var w = window.open('about:blank', 'xsolla_pay');
+			if (!w) { window.location.href = '%s'; return; }
+			try { w.location.href = '%s'; } catch (e) { window.location.href = '%s'; }
+			try { w.focus(); } catch (e) {}
+			var timer = setInterval(function(){
+				if (w.closed) { clearInterval(timer); window.mfPayReturn && window.mfPayReturn(); }
+			}, 800);
+		})();
+	""" % [safe, safe, safe]
+	js.call("eval", script)
 
 
 func logout() -> void:

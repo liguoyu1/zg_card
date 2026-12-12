@@ -16,6 +16,11 @@ const Bridge := preload("res://scripts/net/storekit_bridge.gd")
 
 signal gems_granted(count: int, channel: String)
 signal failed(reason: String)
+## Web 支付窗口被关掉：商店页据此立刻去问服务端这笔单子的结果
+signal pay_window_closed
+
+## 是否正有一笔 Xsolla 支付在新窗口里进行（关窗回调据此判断该不该对账）
+var _paying_now := false
 
 ## 轮询服务端余额的次数与间隔（源端 6 次 × 2.5s）
 const POLL_TIMES := 6
@@ -64,13 +69,14 @@ func buy_gems(sku: String) -> Dictionary:
 	if res.is_empty() or str(res.get("url", "")) == "":
 		return {"ok": false, "reason": "gateway"}
 	var url := str(res["url"])
-	# 跳转前先把「这次支付从什么时候开始」落盘：Web 是同页跳转，
-	# 付完回来整页重载，内存里的余额和订单都丢了，只能靠存档里的时间戳
-	# 回来问服务端要结果（见 shop_screen 的 _settle_pending_payment）。
+	# 落盘「这次支付从什么时候开始」，作为对账兜底：
+	# 万一支付窗口被拦、玩家又在别的窗口付了款，回来还能凭它查一次结果。
 	SaveData.set_pending_payment(int(Time.get_unix_time_from_system() * 1000), sku)
 	if AppConfig.is_web:
-		# Web 端必须同页跳转：window.open 会被浏览器当弹窗拦掉，
-		# 而且支付完回跳时新标签页拿不到站点会话（源端也是同页 location 跳）
+		# Web 开独立窗口，游戏原地不动。同页跳转会把整个游戏重启一遍，
+		# 牌局、当前页面、未提交的操作全丢——那是设计缺陷，不是可接受的交互。
+		_paying_now = true
+		_install_pay_return_hook()
 		Api.web_redirect(url)
 	else:
 		OS.shell_open(url)
@@ -152,6 +158,31 @@ func _grant_local(sku: String) -> Dictionary:
 
 
 ## 支付回来后由商店页调用：等 webhook 把钻石记到服务端，再把差额补进本地
+## 新窗口支付：注册 window.mfPayReturn，让浏览器在支付页关掉时回调进来。
+##
+## 支付页现在开在独立窗口，游戏原地不动——但这也意味着「页面重载后靠 URL 参数
+## 恢复」那套彻底用不上了，必须由主窗口自己发现「窗口关了，该对账了」。
+## 只在 Web 上装，且只装一次；非 Web 平台打开的是系统浏览器，本来就走轮询。
+var _pay_return_hook: Variant = null
+
+func _install_pay_return_hook() -> void:
+	if not OS.has_feature("web") or _pay_return_hook != null:
+		return
+	if not Engine.has_singleton("JavaScriptBridge"):
+		return
+	var js := Engine.get_singleton("JavaScriptBridge")
+	_pay_return_hook = js.call("create_callback", func(_args: Array) -> void:
+		_on_pay_window_closed())
+	js.call("eval", "window.mfPayReturn = function(){ return true; }", false)
+	# create_callback 返回的是 JS 侧的函数引用，挂到 window 上供轮询脚本调用
+	js.get_interface("window").set("mfPayReturn", _pay_return_hook)
+
+func _on_pay_window_closed() -> void:
+	if not _paying_now:
+		return
+	_paying_now = false
+	pay_window_closed.emit()
+
 func poll_balance() -> int:
 	if not Api.has_account():
 		return 0
