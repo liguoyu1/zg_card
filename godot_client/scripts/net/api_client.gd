@@ -504,10 +504,17 @@ func payment_return_url() -> String:
 		# 那个窗口里就会再启动一份游戏——玩家看到的就是「付款完又load了一遍游戏」，
 		# 比原版还差。所以回跳到站点的 /pay-return 轻页：
 		# 它只做一件事——告诉主窗口「付完了」然后自己关掉。
-		var origin := str(JavaScriptBridge.eval(
+		# 回跳页要落在本版本自己的目录下，且必须带真实文件名 index.html。
+		#
+		# 两个坑都踩过了：
+		#   · 拼到当前路径 → /g/pay-return（无斜杠）在静态服务上是 404
+		#   · 拼到站点根 → 根目录是 Flutter 老版本的 SPA，未知路径一律兜底成
+		#     它的 index.html，拿到的根本不是我们的页面，而且不该去动老版本目录
+		# 所以用 window.location.href 推导出本版本目录，再拼 pay-return/index.html。
+		var base := str(JavaScriptBridge.eval(
 				"window.location.origin + window.location.pathname.replace(/[^/]*$/, '')", true))
-		if origin.begins_with("http"):
-			return origin.trim_suffix("/") + "/pay-return"
+		if base.begins_with("http"):
+			return base.trim_suffix("/") + "/pay-return/index.html"
 	if OS.has_feature("android"):
 		# Android 必须回到 App，不能回网页版：游客付费后浏览器跳去 wscard.games，
 		# 人就被困在网页里了——App 里那个账号是设备会话，网页版根本没有他的登录态。
