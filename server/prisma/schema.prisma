@@ -275,3 +275,18 @@ model AnalyticsEvent {
   @@index([accountId, createdAt])
   @@index([createdAt])
 }
+
+// Xsolla webhook 原始记录。只用于排查付款问题：
+// webhook 是异步的，改不了、重放不了，出事时唯一能看的证据就是它到底发了什么。
+model XsollaWebhookLog {
+  id               String   @id @default(cuid())
+  notificationType String   @map("notification_type")
+  orderId          String   @default("") @map("order_id")
+  userId           String   @default("") @map("user_id")
+  raw              String   // 原始 request body 前 4KB
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@map("xsolla_webhook_logs")
+  @@index([notificationType, createdAt])
+  @@index([createdAt])
+}

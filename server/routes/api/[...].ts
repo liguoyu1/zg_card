@@ -372,6 +372,22 @@ export default defineEventHandler(async (event) => {
       const nt = data.notification_type;
       console.log('[Xsolla][webhook] type=', nt, 'user=', data.user?.id?.value ?? data.user?.id ?? data.user?.external_id, 'payload=', JSON.stringify(data).slice(0, 1200));
 
+      // 落一条原始记录：Railway 日志滚动很快，付款出问题时光看日志根本追不到
+      // 「Xsolla 到底发没发、发的是什么」。这里只存类型和前 4KB 原文，够排查又不撑库。
+      try {
+        await prisma.xsollaWebhookLog.create({
+          data: {
+            notificationType: String(nt ?? 'unknown'),
+            orderId: String(data.order?.id ?? data.transaction?.id ?? ''),
+            userId: String(data.user?.id?.value ?? data.user?.id ?? ''),
+            raw: rawBody.slice(0, 4096),
+          },
+        });
+      } catch (e: any) {
+        // 记不下来不能挡着入账：这只是排查用的旁路
+        console.error('[Xsolla][webhook] log failed:', e?.message);
+      }
+
       if (nt === 'user_validation') {
         const result = await handleUserValidation(data, (id) => getPlayerProfile(id));
         setResponseStatus(event, result.status);
@@ -409,6 +425,13 @@ export default defineEventHandler(async (event) => {
           setResponseStatus(event, 500);
           return { error: 'internal error' };
         }
+      }
+
+      // 走到这里说明这个通知类型我们没有专门处理。
+      // 以前是静默 204，结果「付了钱没到账」时完全看不出 Xsolla 发了什么类型——
+      // 显式记一笔，下次排查直接从 /api/admin/xsolla-webhooks 里看。
+      if (nt !== 'order_paid' && nt !== 'payment' && nt !== 'user_validation') {
+        console.warn('[Xsolla][webhook] UNHANDLED type=', nt);
       }
 
       // Xsolla 推荐立即返回 204
@@ -453,6 +476,26 @@ export default defineEventHandler(async (event) => {
       const result = await setPlayerSandboxPayment(email, enabled !== false);
       if (!result) throw createError({ statusCode: 404, message: 'player not found' });
       return { ok: true, ...result };
+    }
+
+    // ── 后台管理：查看 Xsolla webhook 原始记录（排查付款不到账） ──
+    if (path === '/api/admin/xsolla-webhooks' && method === 'GET') {
+      if (!isSupportAdmin(event)) {
+        throw createError({ statusCode: 403, message: 'Forbidden' });
+      }
+      const limit = Math.min(Number(getQuery(event).limit) || 20, 100);
+      const rows = await prisma.xsollaWebhookLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      });
+      const summary = await prisma.xsollaWebhookLog.groupBy({
+        by: ['notificationType'],
+        _count: { _all: true },
+      });
+      return {
+        counts: summary.map((r) => ({ type: r.notificationType, count: r._count._all })),
+        rows,
+      };
     }
 
     if (path === '/api/health' && method === 'GET') {
