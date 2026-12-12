@@ -112,6 +112,11 @@ export async function createPaymentToken(
   }
 
   try {
+    // 沙盒/生产必须在**第一步取 token** 时就定下来：
+    // Xsolla 只认 settings.mode='sandbox' 签发的 token 能开 sandbox-secure 的支付页，
+    // 只在后面创建订单时传 sandbox:true 是不够的——token 仍是生产 token，
+    // 送到沙盒主机就报 0004-0008「Host should be secure.xsolla.com」。
+    const sandbox = sandboxOverride ?? (process.env.XSOLLA_SANDBOX !== 'false');
     const auth = Buffer.from(`${MERCHANT_ID}:${API_KEY}`).toString('base64');
     const resp = await fetch(`${XSOLLA_API}/merchant/v2/merchants/${MERCHANT_ID}/token`, {
       method: 'POST',
@@ -124,6 +129,7 @@ export async function createPaymentToken(
           project_id: Number(PROJECT_ID),
           currency: 'USD',
           language: 'zh',
+          ...(sandbox ? { mode: 'sandbox' } : {}),
           // 官方设置：关闭"自定义数量"输入框，PayStation 展示虚拟货币套餐
           ui: {
             components: {
@@ -147,7 +153,6 @@ export async function createPaymentToken(
     }
 
     // 官方流程：先取用户 token，再创建带商品的订单，拿到支付 token
-    const sandbox = sandboxOverride ?? (process.env.XSOLLA_SANDBOX !== 'false');
     const orderResp = await fetch(
       `${XSOLLA_STORE}/v2/project/${PROJECT_ID}/payment/item/${sku}`,
       {
