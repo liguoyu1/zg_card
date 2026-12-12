@@ -43,11 +43,58 @@ RUN BUILD_ID="${BUILD_ID:-$(date +%Y%m%d%H%M%S)}"; \
         --dart-define=XSOLLA_PROJECT_ID=$XSOLLA_PROJECT_ID; \
     fi
 
+# -------------------------------------------------------------------
+# 阶段 2：Godot 新客户端（重构版），产物挂到 /g/ 子路径
+#
+# 为什么同一镜像里塞两个版本：
+#   Railway 一个 service 只能绑一个域名，没有按权重分流的原生能力。
+#   灰度的可行做法是「同一域名下的子路径」，于是老 Flutter 留在根路径，
+#   Godot 版放 /g/，两套产物共用一台服务、一份构建流水线。
+# -------------------------------------------------------------------
+FROM debian:bookworm-slim AS godot-build
+
+# Godot 版本必须与 godot_client/project.godot 的 config/version 一致，
+# 否则导出模板对不上、打出来的 pck 会在浏览器里报版本不符。
+ARG GODOT_VERSION=4.7.2
+ARG GODOT_REL=${GODOT_VERSION}-stable
+
+ENV GODOT=/usr/local/bin/godot
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl unzip python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# 引擎本体 + 导出模板（web 打包必须要 release 模板）
+RUN set -eux; \
+    base="https://github.com/godotengine/godot/releases/download/${GODOT_REL}"; \
+    curl -fsSL -o /tmp/godot.zip "${base}/Godot_v${GODOT_REL}_linux.x86_64.zip"; \
+    unzip -q -o /tmp/godot.zip -d /usr/local/bin; \
+    mv "/usr/local/bin/Godot_v${GODOT_REL}_linux.x86_64" "$GODOT"; \
+    chmod +x "$GODOT"; \
+    curl -fsSL -o /tmp/templates.tpz "${base}/Godot_v${GODOT_REL}_export_templates.tpz"; \
+    mkdir -p /root/.local/share/godot/export_templates; \
+    unzip -q -o /tmp/templates.tpz -d /tmp/tpl; \
+    mv /tmp/tpl/templates/* "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"; \
+    rm -rf /tmp/godot.zip /tmp/templates.tpz /tmp/tpl; \
+    "$GODOT" --version
+
+WORKDIR /src
+COPY godot_client/ ./
+# 产物写进 build/web；.gitignore 里 build/ 不入库，所以必须在这里现构建。
+# --headless：容器里没有 X11；导入一次资源再导出，首次导出才不会缺 .godot 缓存。
+RUN set -eux; \
+    "$GODOT" --headless --path . --import || true; \
+    mkdir -p build/web; \
+    "$GODOT" --headless --path . --export-release "Web" build/web/index.html; \
+    test -s build/web/index.pck; \
+    test -s build/web/index.wasm
+
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 COPY --from=build /app/build/web /usr/share/nginx/html
+# Godot 新版挂到 /g/，与根路径的 Flutter 版并存
+COPY --from=godot-build /src/build/web /usr/share/nginx/html/g
 # 修正静态文件权限
 RUN chmod -R a+r /usr/share/nginx/html
 EXPOSE 80

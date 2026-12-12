@@ -25,3 +25,10 @@ assets/style_samples
 *.log
 *.tmp
 build
+
+# Godot 客户端的重产物不进 Flutter 构建上下文（build/android 各 1.1G）。
+# 但 godot_client/ 本身要保留——Dockerfile 的 godot-build 阶段要编译它。
+godot_client/build
+godot_client/android
+godot_client/.godot
+godot_client/ios_native
