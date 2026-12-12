@@ -275,7 +275,12 @@ export async function handleUserValidation(
       body: { error: { code: 'INVALID_USER', message: 'Invalid user' } },
     };
   }
-  return { status: 200, body: { user: { id: String(uid) } } };
+  // 成功一律回 204 空响应体。
+  // 官方 user-validation 接口的 responses 只声明了 204（成功）/400/500，
+  // 没有 200。通用说明虽然写「200、201、204 都算成功」，但按接口 schema 返回
+  // 200+JSON 实测会让 Xsolla 认为该通知未被规范处理，
+  // 进而中断后续 order_paid 的推送。这里统一收敛到 204。
+  return { status: 204, body: {} };
 }
 
 /**
