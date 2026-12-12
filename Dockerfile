@@ -60,7 +60,7 @@ ARG GODOT_REL=${GODOT_VERSION}-stable
 
 ENV GODOT=/usr/local/bin/godot
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl unzip python3 \
+        ca-certificates curl unzip python3 python3-pil \
     && rm -rf /var/lib/apt/lists/*
 
 # 引擎本体 + 导出模板（web 打包必须要 release 模板）。
@@ -82,14 +82,20 @@ RUN set -eux; \
 
 WORKDIR /src
 COPY godot_client/ ./
+
 # 产物写进 build/web；.gitignore 里 build/ 不入库，所以必须在这里现构建。
-# --headless：容器里没有 X11；导入一次资源再导出，首次导出才不会缺 .godot 缓存。
+# --headless：容器里没有 X11；先 --import 再导出，否则首次导出缺 .godot 缓存。
+# 末尾补的 icon.png 不是 Godot 导出的产物（导出预设里 html/export_icon=false），
+# 而是启动页 HTML 里 <img class="mf-icon" src="icon.png"> 直接引用的文件，
+# 不补这一步线上启动页就是个裂图。
 RUN set -eux; \
     "$GODOT" --headless --path . --import || true; \
     mkdir -p build/web; \
     "$GODOT" --headless --path . --export-release "Web" build/web/index.html; \
     test -s build/web/index.pck; \
-    test -s build/web/index.wasm
+    test -s build/web/index.wasm; \
+    python3 -c "from PIL import Image; Image.open('icon.png').convert('RGB').resize((256, 256), Image.LANCZOS).save('build/web/icon.png', optimize=True)"; \
+    test -s build/web/icon.png
 
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
