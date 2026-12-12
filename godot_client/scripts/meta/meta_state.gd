@@ -310,9 +310,32 @@ func toggle_favorite(base_id: String) -> bool:
 ##
 ## 未登录（游客/离线）时不拦：那本来就还没建服务端账号，拦了等于玩不了。
 ## 登录状态下才真正校验，这也是唯一有意义的场景。
+
 ## 消费同步开关。无头测试里关掉：那里没有网络，await 会把整条测试链卡住，
 ## 测试跑的是纯本地经济规则，本来也不需要服务端。运行时保持开启。
 var spend_sync_enabled := true
+
+## 测试注入点：把「真正发请求」这一步抽出来，好让正常扣费/余额不足/网络异常
+## 三种情形都能在无网环境里被验证。生产环境保持 null，走真实的 Api。
+## 返回 {ok:true, gems/gold} 或 {ok:false, reason:"insufficient"|其他}。
+var spend_transport: Callable = Callable()
+
+func _spend_remote(currency: String, amount: int, detail: String) -> Dictionary:
+	if spend_transport.is_valid():
+		return await spend_transport.call(currency, amount, detail)
+	# 别写成 await A if cond else await B —— 三元里嵌 await 求值顺序不可靠，
+	# 实测会拿不到结果。显式分支最稳。
+	if currency == "gold":
+		return await Api.spend_gold(amount, detail)
+	return await Api.spend_gems(amount, detail)
+
+## 对账取余额（余额不足时用来拉回真实值）。同样可被测试注入。
+var balance_transport: Callable = Callable()
+
+func _fetch_balance() -> Dictionary:
+	if balance_transport.is_valid():
+		return await balance_transport.call()
+	return await Api.balance()
 
 func _sync_spend(currency: String, amount: int, detail: String) -> bool:
 	if amount <= 0:
@@ -321,18 +344,12 @@ func _sync_spend(currency: String, amount: int, detail: String) -> bool:
 		return true
 	if not Api.has_account():
 		return true
-	# 别写成 await A if cond else await B —— 三元里嵌 await 求值顺序不可靠，
-	# 实测会拿不到结果。显式分支最稳。
-	var r: Dictionary
-	if currency == "gold":
-		r = await Api.spend_gold(amount, detail)
-	else:
-		r = await Api.spend_gems(amount, detail)
+	var r := await _spend_remote(currency, amount, detail)
 	if bool(r.get("ok", false)):
 		return true
 	if str(r.get("reason", "")) == "insufficient":
 		# 服务端才是权威：把本地虚高的余额拉回真实值，并让这次购买失败
-		var b := await Api.balance()
+		var b := await _fetch_balance()
 		if b.has("gems"):
 			gems = int(b.get("gems", gems))
 		if b.has("gold"):

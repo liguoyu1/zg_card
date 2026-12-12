@@ -1209,3 +1209,56 @@ func _test_pending_payment() -> void:
 	var an_src := FileAccess.get_file_as_string("res://scripts/net/analytics.gd")
 	check(an_src.contains("godot_web"),
 			"接口对齐：埋点 platform 必须能区分 Godot 版与 Flutter 版")
+
+	# ── 消费同步：三种情形都要行为正确 ────────────────────────
+	# 之前只有源码字符串检查，那不是行为测试。这里用注入的假传输真跑一遍：
+	# 正常扣费要放行、余额不足要拦下并拉回真实余额、网络异常不能误拦。
+	# 关键：余额不足时本地数字必须被服务端纠正，否则本地虚高就是「能刷」的来源。
+	Meta.spend_sync_enabled = true
+	var gems_before := Meta.gems
+	var gold_before := Meta.gold
+
+	# 情形一：服务端扣费成功 → 放行
+	Meta.spend_transport = func(_c: String, _a: int, _d: String) -> Dictionary:
+		return {"ok": true, "gems": 999}
+	check(await Meta._sync_spend("gem", 10, "t:ok"),
+			"消费同步：服务端扣成功必须放行")
+
+	# 情形二：余额不足 → 拦下，并把本地余额拉回服务端的真实值
+	Meta.spend_transport = func(_c: String, _a: int, _d: String) -> Dictionary:
+		return {"ok": false, "reason": "insufficient"}
+	Meta.balance_transport = func() -> Dictionary:
+		return {"gems": 5, "gold": 7}
+	var passed := await Meta._sync_spend("gem", 999999, "t:poor")
+	check(not passed, "消费同步：余额不足必须拦下，不能扣成负数")
+	check(Meta.gems == 5, "消费同步：余额不足要把本地钻石拉回服务端真实值")
+	check(Meta.gold == 7, "消费同步：余额不足要把本地金币拉回服务端真实值")
+
+	# 情形三：网络异常 → 不拦（本地已校验过余额，不该因抖动买不了东西）
+	Meta.gems = gems_before
+	Meta.gold = gold_before
+	Meta.spend_transport = func(_c: String, _a: int, _d: String) -> Dictionary:
+		return {"ok": false, "reason": "network"}
+	check(await Meta._sync_spend("gem", 10, "t:net"),
+			"消费同步：网络异常不能误拦购买")
+
+	# 情形四：金额非正 → 直接放行，不发请求
+	var called := [false]
+	Meta.spend_transport = func(_c: String, _a: int, _d: String) -> Dictionary:
+		called[0] = true
+		return {"ok": true}
+	check(await Meta._sync_spend("gem", 0, "t:zero"), "消费同步：金额为 0 应放行")
+	check(not called[0], "消费同步：金额为 0 不应发请求")
+
+	# 情形五：开关关闭 → 不阻塞、不发请求（离线/测试环境的保证）
+	Meta.spend_sync_enabled = false
+	called[0] = false
+	check(await Meta._sync_spend("gem", 100, "t:off"), "消费同步：开关关闭应放行")
+	check(not called[0], "消费同步：开关关闭不得发起真实请求")
+
+	# 收尾：清掉注入，恢复真实环境
+	Meta.spend_sync_enabled = false
+	Meta.spend_transport = Callable()
+	Meta.balance_transport = Callable()
+	Meta.gems = gems_before
+	Meta.gold = gold_before
