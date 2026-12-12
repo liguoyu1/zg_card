@@ -18,6 +18,9 @@ var _had_decks := false
 func _ready() -> void:
 	print("=== Warring States Card · meta tests ===")
 	_isolate_save()
+	# 无头测试没有网络：关掉消费同步，否则 await 请求会卡住整条链
+	# （实测会让 667 项只剩 428 项跑完）。测试验的是本地经济规则本身。
+	Meta.spend_sync_enabled = false
 
 	_test_defs()
 	_test_quests()
@@ -249,19 +252,19 @@ func _test_cardbacks() -> void:
 	var gems_bak := Meta.gems
 	Meta.gold = 99999
 	var g0 := Meta.gold
-	var res := Meta.buy_cardback("cb_ink", "gold")
+	var res: Dictionary = await Meta.buy_cardback("cb_ink", "gold")
 	check(bool(res.get("ok", false)), "金币购买卡背失败")
 	check(Meta.gold == g0 - int(CardBackDefs.spec("cb_ink")["gold"]), "卡背金币扣费不对")
 	check(Meta.has_cardback("cb_ink"), "购买后应拥有卡背")
-	check(not bool(Meta.buy_cardback("cb_ink", "gold").get("ok", true)), "重复购买应被拒绝")
+	check(not bool((await Meta.buy_cardback("cb_ink", "gold")).get("ok", true)), "重复购买应被拒绝")
 
 	check(Meta.equip_cardback("cb_ink"), "已拥有的卡背应能装备")
 	check(Meta.cardback == "cb_ink", "装备后当前卡背应切换")
 
 	Meta.gems = 0
-	check(not bool(Meta.buy_cardback("cb_jade", "gem").get("ok", true)), "钻石不足应买不了卡背")
+	check(not bool((await Meta.buy_cardback("cb_jade", "gem")).get("ok", true)), "钻石不足应买不了卡背")
 	Meta.gems = 99999
-	check(bool(Meta.buy_cardback("cb_jade", "gem").get("ok", false)), "钻石购买卡背失败")
+	check(bool((await Meta.buy_cardback("cb_jade", "gem")).get("ok", false)), "钻石购买卡背失败")
 	check(Meta.has_cardback("cb_jade"), "钻石购买后应拥有")
 
 	# 每款卡背都要有可用的 spec 与本地化名字（商店要逐条渲染）
@@ -287,7 +290,7 @@ func _test_cardbacks() -> void:
 func _test_shop() -> void:
 	print("[shop]")
 	var gold_before := Meta.gold
-	check(Meta.buy_pack().size() > 0, "买卡包失败")
+	check((await Meta.buy_pack()).size() > 0, "买卡包失败")
 	check(Meta.gold == gold_before - Meta.PACK_PRICE, "卡包扣费不对")
 	var pack := Meta.open_pack(false)
 	check(pack.size() == 5, "卡包应出 5 张，实际 %d" % pack.size())
@@ -314,7 +317,7 @@ func _test_shop() -> void:
 	check(target != null, "找不到可买的普通卡")
 	if target != null:
 		var g0 := Meta.gold
-		var r := Meta.buy_card(target.base_id, "gold")
+		var r: Dictionary = await Meta.buy_card(target.base_id, "gold")
 		check(bool(r.get("ok", false)), "金币买卡失败：%s" % str(r))
 		check(Meta.gold == g0 - MetaDefs.card_price(target), "买卡扣费与标价不一致")
 
@@ -687,7 +690,7 @@ func _test_ledger() -> void:
 	var before := Meta.transactions(0).size()
 	var card := Database.all_cards()[0]
 	Meta.gold = 5000
-	var res := Meta.buy_card(card.base_id, "gold")
+	var res: Dictionary = await Meta.buy_card(card.base_id, "gold")
 	check(bool(res.get("ok", false)), "购买卡牌应成功")
 	check(Meta.transactions(0).size() == before + 1, "购买后应记一条流水")
 	var latest: Dictionary = Meta.transactions(0)[0]
@@ -1168,3 +1171,21 @@ func _test_pending_payment() -> void:
 			"经济同步：界面基类必须有货币变更回调，子类才不用各自接线")
 	check(base_src.contains("currency_changed.connect"),
 			"经济同步：基类必须真的连上 currency_changed，否则回调形同虚设")
+
+	# ── 消费必须同步到服务端 ───────────────────────────────────
+	# 之前所有购买只在本地 add_gold(-n)，服务端毫不知情：
+	# 数据库余额永不减少，重装或换设备又是满的，等于免费。
+	# 这里锁住「四个消费入口都接了同步」，以及服务端说不够时要回滚。
+	var ms_src := FileAccess.get_file_as_string("res://scripts/meta/meta_state.gd")
+	for entry in ["cardback:", "hero:", "card:", "pack"]:
+		check(ms_src.contains(entry),
+				"消费同步：入口 %s 必须接 _sync_spend，否则后台扣不到" % entry)
+	check(ms_src.contains("insufficient"),
+			"消费同步：必须处理服务端返回的余额不足（本地要回滚）")
+	check(ms_src.contains("spend_sync_enabled"),
+			"消费同步：要有开关，否则无头测试会被网络卡死")
+
+	# 客户端得有这两个接口，否则同步无从发起
+	var api_src := FileAccess.get_file_as_string("res://scripts/net/api_client.gd")
+	check(api_src.contains("spend-gems") and api_src.contains("spend-gold"),
+			"消费同步：客户端必须调用服务端 spend-gems / spend-gold")

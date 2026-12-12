@@ -271,7 +271,7 @@ func _cardback_item(id: String) -> Control:
 
 
 func _buy_cardback(id: String, currency: String) -> void:
-	var res := Meta.buy_cardback(id, currency)
+	var res: Dictionary = await Meta.buy_cardback(id, currency)
 	if bool(res.get("ok", false)):
 		Meta.equip_cardback(id)
 		toast(Locale.t("shop.purchase_success_name",
@@ -585,7 +585,7 @@ func _build_heroes() -> void:
 
 
 func _do_buy_hero(hero_id: String, currency: String) -> void:
-	var res := Meta.buy_hero(hero_id, currency)
+	var res: Dictionary = await Meta.buy_hero(hero_id, currency)
 	if bool(res.get("ok", false)):
 		var h := Database.hero(hero_id)
 		toast(Locale.t("shop.purchase_success_name",
@@ -664,7 +664,7 @@ func _confirm_buy(card: CardData) -> void:
 
 
 func _do_buy_card(card: CardData, currency: String) -> void:
-	var res := Meta.buy_card(card.base_id, currency)
+	var res: Dictionary = await Meta.buy_card(card.base_id, currency)
 	if bool(res.get("ok", false)):
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": Locale.card_name(card)}, "Purchased"))

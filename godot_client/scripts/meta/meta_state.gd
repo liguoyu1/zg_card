@@ -219,6 +219,9 @@ func buy_cardback(id: String, currency: String) -> Dictionary:
 		return {"ok": false, "reason": "price"}
 	if not can_afford(currency, cost):
 		return {"ok": false, "reason": "poor", "cost": cost}
+	# 先让服务端扣，扣成功（或离线放行）才动本地，避免本地扣了服务端不认
+	if not await _sync_spend("gem" if currency == "gem" else "gold", cost, "cardback:" + id):
+		return {"ok": false, "reason": "poor", "cost": cost}
 	if currency == "gem":
 		add_gems(-cost)
 	else:
@@ -296,6 +299,50 @@ func toggle_favorite(base_id: String) -> bool:
 	changed.emit()
 	return favorites.has(base_id)
 
+
+## 消费必须同步到服务端。
+##
+## 之前买东西只在本地 add_gold(-n)，服务端毫不知情：数据库余额永远不减，
+## 重装或换设备又是满的 —— 等于免费。这里把「本地扣了多少」如实报给服务端，
+## 并接受服务端的判决：它说不够就不够，本地要回滚。
+##
+## 返回 true 表示可以继续（已扣或无需扣）；false 表示余额不足，调用方直接返回失败。
+##
+## 未登录（游客/离线）时不拦：那本来就还没建服务端账号，拦了等于玩不了。
+## 登录状态下才真正校验，这也是唯一有意义的场景。
+## 消费同步开关。无头测试里关掉：那里没有网络，await 会把整条测试链卡住，
+## 测试跑的是纯本地经济规则，本来也不需要服务端。运行时保持开启。
+var spend_sync_enabled := true
+
+func _sync_spend(currency: String, amount: int, detail: String) -> bool:
+	if amount <= 0:
+		return true
+	if not spend_sync_enabled:
+		return true
+	if not Api.has_account():
+		return true
+	# 别写成 await A if cond else await B —— 三元里嵌 await 求值顺序不可靠，
+	# 实测会拿不到结果。显式分支最稳。
+	var r: Dictionary
+	if currency == "gold":
+		r = await Api.spend_gold(amount, detail)
+	else:
+		r = await Api.spend_gems(amount, detail)
+	if bool(r.get("ok", false)):
+		return true
+	if str(r.get("reason", "")) == "insufficient":
+		# 服务端才是权威：把本地虚高的余额拉回真实值，并让这次购买失败
+		var b := await Api.balance()
+		if b.has("gems"):
+			gems = int(b.get("gems", gems))
+		if b.has("gold"):
+			gold = int(b.get("gold", gold))
+		currency_changed.emit(gold, gems, dust)
+		save_game()
+		return false
+	# 网络类失败不拦购买：本地已经校验过余额，不该因为抖动让玩家买不了东西。
+	# 欠账由下次同步（syncBalance）对齐。
+	return true
 
 func can_afford(currency: String, amount: int) -> bool:
 	match currency:
@@ -758,6 +805,8 @@ func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
 	var cost := price if currency == "gold" else ShopDefs.hero_gem_price(hero_id)
 	if not can_afford(currency, cost):
 		return {"ok": false, "reason": "poor", "cost": cost}
+	if not await _sync_spend(currency, cost, "hero:" + hero_id):
+		return {"ok": false, "reason": "poor", "cost": cost}
 	if currency == "gem":
 		add_gems(-cost)
 	else:
@@ -787,6 +836,8 @@ func buy_card(base_id: String, currency: String) -> Dictionary:
 	var price := MetaDefs.card_price(card)
 	var cost := price if currency == "gold" else MetaDefs.gem_price(price)
 	if not can_afford(currency, cost):
+		return {"ok": false, "reason": "poor", "cost": cost}
+	if not await _sync_spend(currency, cost, "card:" + base_id):
 		return {"ok": false, "reason": "poor", "cost": cost}
 	if currency == "gem":
 		add_gems(-cost)
@@ -849,6 +900,8 @@ const PACK_PRICE := 500
 
 func buy_pack() -> Array:
 	if gold < PACK_PRICE:
+		return []
+	if not await _sync_spend("gold", PACK_PRICE, "pack"):
 		return []
 	add_gold(-PACK_PRICE, false)
 	_log_txn("card_purchase", -PACK_PRICE, "gold", "pack")

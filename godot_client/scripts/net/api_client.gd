@@ -394,6 +394,38 @@ func save_version() -> int:
 	return int(res["data"].get("version", -1))
 
 
+## 扣费要真的写到服务端。
+##
+## 之前所有消费（商店、抽卡、升级、通行证）都只在本地 add_gold(-n)，
+## 服务端完全不知道 —— 数据库里的余额永远不减少，等于可以无限花，
+## 换个设备重装就又是满的。服务端本来就有 spend-gems / spend-gold 接口
+## （带余额校验、乐观锁、流水），只是一直没被调用。
+##
+## 返回 {ok, gems/gold} 或 {ok:false, reason}。reason 为 insufficient 时要
+## 回滚本地扣减 —— 服务端说不够，就是不够，不能只信本地。
+func spend_gems(amount: int, detail: String = "") -> Dictionary:
+	return await _spend("spend-gems", "gems", amount, detail)
+
+func spend_gold(amount: int, detail: String = "") -> Dictionary:
+	return await _spend("spend-gold", "gold", amount, detail)
+
+## 扣费公共实现。currency 是返回体里回传余额的字段名（gems / gold）。
+func _spend(kind: String, currency: String, amount: int, detail: String) -> Dictionary:
+	if player_id == "" or amount <= 0:
+		return {"ok": false, "reason": "no_account"}
+	var res := await request("POST", "/api/balance/%s" % kind,
+			{"odID": player_id, "amount": amount, "detail": detail}, true)
+	var data: Variant = res.get("data", null)
+	if not data is Dictionary:
+		return {"ok": false, "reason": "network"}
+	var d: Dictionary = data
+	if bool(d.get("success", false)):
+		return {"ok": true, currency: int(d.get(currency, 0))}
+	# 服务端说余额不够 —— 这是权威结论，本地必须回滚，不能只信本地数字
+	if str(d.get("error", "")).contains("insufficient"):
+		return {"ok": false, "reason": "insufficient", currency: int(d.get(currency, 0))}
+	return {"ok": false, "reason": str(d.get("error", "failed"))}
+
 func balance() -> Dictionary:
 	if player_id == "":
 		return {}
