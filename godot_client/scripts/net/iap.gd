@@ -253,10 +253,13 @@ func poll_balance() -> int:
 		if b.is_empty():
 			continue
 		var server := int(b.get("gems", 0))
-		if server > Meta.gems:
-			var gain := server - Meta.gems
-			Meta.grant_gems(gain, channel())
-			gems_granted.emit(gain, channel())
+		if server != Meta.gems:
+			# 一律对齐服务端，不做「服务端 - 本地」的差额加法。
+			# 本地余额可能长期落后（换设备/清缓存），差额加过去会把整份
+			# 历史余额算成本次到账。
+			var gain := Meta.sync_balance_from_server(server, channel())
+			if gain > 0:
+				gems_granted.emit(gain, channel())
 			return gain
 	var after := Meta.gems
 	return maxi(0, after - before)
@@ -342,14 +345,16 @@ func settle_pending_payment() -> Dictionary:
 		var r := await Api.payment_recent(after)
 		if bool(r.get("credited", false)):
 			settled = true
-			# amount 是这笔交易实发的钻石总数。服务端已经把钻石记进余额，
-			# 而 grant_gems 是「加」不是「设」，直接发 amount 会重复叠加
-			# （重进商店页一次就多一份）。所以只补本地与服务端的差额。
+			# 服务端已经入账，本地**直接对齐到服务端余额**，不再做差额叠加。
+			#
+			# 之前是 grant_gems(服务端余额 - 本地余额)。看着像「只补差额」，
+			# 其实隐含假设「本地余额是准的、只差这一次充值」。这个假设不成立：
+			# 换设备、清缓存、测试补贴都会让本地余额远低于服务端，
+			# 一补就把整份历史余额算成本次到账（玩家看到「充 600 到账 11321」）。
+			# 余额的真相只有一个，就是服务端那个数。
 			var server := await Api.balance()
 			if server.has("gems"):
-				gained = maxi(0, int(server["gems"]) - Meta.gems)
-			if gained > 0:
-				Meta.grant_gems(gained, "xsolla")
+				gained = Meta.sync_balance_from_server(int(server["gems"]), "xsolla")
 			break
 		await get_tree().create_timer(SETTLE_WAIT).timeout
 	SaveData.clear_pending_payment()

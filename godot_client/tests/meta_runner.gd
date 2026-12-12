@@ -1262,3 +1262,34 @@ func _test_pending_payment() -> void:
 	Meta.balance_transport = Callable()
 	Meta.gems = gems_before
 	Meta.gold = gold_before
+
+	# ── 到账对齐：本地余额一律以服务端为准 ────────────────────
+	# 真实事故：玩家充 600 钻，界面显示到账 11321。
+	# 根因是拿「服务端余额 - 本地余额」当本次到账去补，本地越落后补得越离谱。
+	# 这几项锁死「对齐语义」：只认服务端那个数，绝不做差额加法。
+	var gems_snap := Meta.gems
+	var txn_snap := Meta.txns.size()
+
+	Meta.gems = 100
+	var d1 := Meta.sync_balance_from_server(10823, "test")
+	check(d1 == 10723, "对齐：本地 100 / 服务端 10823 → 变化量应为 10723，实际 %d" % d1)
+	check(Meta.gems == 10823, "对齐：本地余额必须等于服务端权威值，实际 %d" % Meta.gems)
+
+	# 关键：对齐之后再来一次，不能再变（否则每次进商店都翻倍）
+	var d2 := Meta.sync_balance_from_server(10823, "test")
+	check(d2 == 0, "对齐：同一余额重复对齐不应产生变化，实际 %d" % d2)
+	check(Meta.gems == 10823, "对齐：重复对齐后余额仍为 10823，实际 %d" % Meta.gems)
+
+	# 服务端比本地少（别的设备消费了）也要跟着降，不能只增不减
+	var d3 := Meta.sync_balance_from_server(300, "test")
+	check(d3 == -10523, "对齐：服务端更少时应回落到 300，实际变化 %d" % d3)
+	check(Meta.gems == 300, "对齐：回落后的本地余额应为 300，实际 %d" % Meta.gems)
+
+	# 每次真实变化都要留流水，便于事后对账。
+	# 三次调用里只有两次真的改了余额（100→10823、10823→300），
+	# 中间那次「余额相同」不该凭空造一条记录。
+	check(Meta.txns.size() == txn_snap + 2,
+			"对齐：两次真实变化各记一条流水、无变化不记，实际新增 %d 条" % (Meta.txns.size() - txn_snap))
+
+	Meta.gems = gems_snap
+	Meta.txns.resize(txn_snap)

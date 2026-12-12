@@ -89,33 +89,33 @@ func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
 	# 余额是真相：只要服务端已经加钻，界面就必须立刻跟上。
 	# 所以不管订单状态查不查得到，每一轮都先把余额拉一次——
 	# 查单可能因为订单记录没落库而查不到，但钱到了就是到了。
-	var gained := 0
+	# 到账结算的唯一原则：**本地余额一律以服务端为准，绝不自己推算差额**。
+	#
+	# 曾经的写法把 order-status 返回的 gems 当成本次到账数，减掉本地余额算「补多少」。
+	# 但那个字段是订单应到账钻数（如 900），而本地余额可能因为测试补贴、
+	# 别的设备消费等原因和服务端差很多 —— 一减就得出上万钻的假差额，
+	# 直接灌进本地存档和交易记录，玩家看到「充 600 到账 11321」。
+	#
+	# 正确做法只有一条：轮询服务端余额，涨了就把本地对齐到服务端那个数。
+	var before := Meta.gems
 	var settled := false
 	for i in 10:
 		var server := await Api.balance()
 		if not is_inside_tree():
 			return
-		if server.has("gems"):
-			var srv := int(server.get("gems", 0))
-			if srv > Meta.gems:
-				gained = srv - Meta.gems
-				Meta.grant_gems(gained, Iap.channel())
-				settled = true
-				break
-		# 余额没动就再问订单状态，拿到 paid 也算成
+		var srv := int(server.get("gems", -1)) if server.has("gems") else -1
+		if srv >= 0 and srv != before:
+			# 服务端余额变了：本地直接对齐，到账数 = 服务端新值 - 本地旧值
+			# 直接对齐服务端，不调 grant_gems（那是「加」，会造成双计）
+			Meta.sync_balance_from_server(srv, Iap.channel())
+			settled = true
+			break
+		# 余额还没动，再问订单状态确认是否已付款
 		if not inv.is_empty() or not order.is_empty():
 			var r := await Api.payment_order_status(inv, order)
-			if str(r.get("status", "")) == "paid":
-				settled = true
-				var g2 := int(r.get("gems", 0))
-				if g2 > 0 and g2 > gained:
-					# 服务端已入账，这里只补本地显示差额
-					var diff := g2 - gained
-					Meta.grant_gems(diff, Iap.channel())
-					gained = g2
-				break
 			if str(r.get("status", "")) == "failed":
 				break
+			# status=paid 说明服务端已入账，下一轮余额查询就会看到，继续等即可
 		# 第一轮立即查，之后间隔等 webhook 落库
 		await get_tree().create_timer(2.0).timeout
 		if not is_inside_tree():
@@ -124,7 +124,7 @@ func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
 	SaveData.clear_pending_payment()
 	_refresh_currency()
 	_rebuild_body()
-	_show_payment_result(gained if settled else 0)
+	_show_payment_result((Meta.gems - before) if settled else 0)
 
 ## 从 Xsolla 支付页跳回来时，整个页面是重新加载的，进的是启动屏 → 主菜单。
 ## 存档里留着发起支付时的时间戳，这里把它换成结果：

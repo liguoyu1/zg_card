@@ -1074,6 +1074,25 @@ func _log_txn(kind: String, amount: int, currency: String, item: String = "") ->
 		txns.resize(200)
 
 
+## 把本地余额对齐到服务端权威值。
+##
+## 余额的真相只有服务端那一个数。本地存档可能是旧设备、清过缓存、
+## 或测试期间被补贴过，和服务端差很远。之前各处用「服务端 - 本地」当本次到账，
+## 一补就把整份历史余额算成这次充值（玩家看到「充 600 到账 11321」）。
+##
+## 返回实际变化量（可为负），调用方据此决定提示文案。
+func sync_balance_from_server(server_gems: int, channel: String = "xsolla") -> int:
+	var delta := server_gems - gems
+	if delta == 0:
+		return 0
+	gems = server_gems
+	# 充值到账记 gem_purchase，反向修正单独记一种，便于日后对账时区分
+	_log_txn("gem_purchase" if delta > 0 else "gem_correction", delta, "gem", channel)
+	changed.emit()
+	save_game()
+	return delta
+
+
 ## 交易记录：days = 0 表示全部历史
 func transactions(days: int = 0) -> Array:
 	if days <= 0:
