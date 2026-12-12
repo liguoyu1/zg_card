@@ -257,10 +257,24 @@ export async function handleUserValidation(
   const raw = data?.user?.id?.value ?? data?.user?.id;
   const uid = typeof raw === 'object' ? raw?.value : raw;
   if (uid === undefined || uid === null || String(uid) === '') {
-    return { status: 400, body: { error: 'Missing user id' } };
+    // 参数缺失按 INVALID_PARAMETER 回 400。Xsolla 只认 400 + error.code 这一种错误形态：
+    // 回其它状态码（例如 404）会被判为「未按规范处理」，而官方规定
+    // user_validation 一旦没有正确响应，后续 order_paid 等通知就不会再发。
+    return {
+      status: 400,
+      body: { error: { code: 'INVALID_PARAMETER', message: 'Invalid parameter' } },
+    };
   }
   const user = await findUser(String(uid));
-  if (!user) return { status: 404, body: { error: 'User not found' } };
+  if (!user) {
+    // 官方错误码表：用户不存在必须是 400 INVALID_USER。
+    // 之前这里回 404 + {"error":"User not found"}，格式不符合规范，
+    // Xsolla 会认为该 webhook 未正确处理，测试必失败、后续通知链中断。
+    return {
+      status: 400,
+      body: { error: { code: 'INVALID_USER', message: 'Invalid user' } },
+    };
+  }
   return { status: 200, body: { user: { id: String(uid) } } };
 }
 
