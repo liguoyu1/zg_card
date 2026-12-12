@@ -1,6 +1,8 @@
-# Godot 缓存与导入产物
+# Godot 缓存
+# 只忽略 .godot/（导入缓存，可由 --import 重建）。
+# *.import 是项目的源文件，必须入库：缺了它引擎每次都要重新猜导入参数，
+# 容器里猜出来的无损纹理是本地 VT 版的 5 倍大，pck 从 13MB 涨到 40MB。
 .godot/
-*.import
 /build/
 /export/
 
