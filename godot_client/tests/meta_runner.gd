@@ -1189,3 +1189,23 @@ func _test_pending_payment() -> void:
 	var api_src := FileAccess.get_file_as_string("res://scripts/net/api_client.gd")
 	check(api_src.contains("spend-gems") and api_src.contains("spend-gold"),
 			"消费同步：客户端必须调用服务端 spend-gems / spend-gold")
+
+	# ── 与源 Flutter 的接口对齐 ────────────────────────────────
+	# 逐条比对过 Flutter 源端的 37 个接口，Godot 这边漏了三个会掉数据/掉观测的：
+	# balance/sync（本地挣的钱后台看不到）、ad-event（广告零收益无法归因）、
+	# 以及埋点 platform 无法区分是哪套客户端。
+	var api_src2 := FileAccess.get_file_as_string("res://scripts/net/api_client.gd")
+	check(api_src2.contains("/api/balance/sync"),
+			"接口对齐：必须调 balance/sync，否则对战奖励只存在本地")
+	check(api_src2.contains("func sync_balance"),
+			"接口对齐：sync_balance 方法必须存在")
+
+	var ad_src := FileAccess.get_file_as_string("res://scripts/net/ad_service.gd")
+	check(ad_src.contains("/api/ad-event"),
+			"接口对齐：广告结果必须上报，否则零收益无法归因")
+	check(ad_src.contains("\"shown\"") and ad_src.contains("\"unavailable\""),
+			"接口对齐：广告要区分展示成功与不可用两种结果")
+
+	var an_src := FileAccess.get_file_as_string("res://scripts/net/analytics.gd")
+	check(an_src.contains("godot_web"),
+			"接口对齐：埋点 platform 必须能区分 Godot 版与 Flutter 版")

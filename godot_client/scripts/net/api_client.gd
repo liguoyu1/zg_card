@@ -409,6 +409,18 @@ func spend_gems(amount: int, detail: String = "") -> Dictionary:
 func spend_gold(amount: int, detail: String = "") -> Dictionary:
 	return await _spend("spend-gold", "gold", amount, detail)
 
+## 余额对账：把本地余额报给服务端，服务端只补正差（本地多于服务端才入账），
+## 负差忽略。用于「对战奖励、任务奖励、离线收益」这类本地先加、没有独立接口的进账。
+##
+## 不传就永远不会对齐：本地挣的钱后台看不到，换设备就丢。
+func sync_balance(gems: int, gold: int) -> Dictionary:
+	if player_id == "":
+		return {}
+	var res := await request("POST", "/api/balance/sync",
+			{"odID": player_id, "gems": gems, "gold": gold}, true)
+	var data: Variant = res.get("data", null)
+	return data if data is Dictionary else {}
+
 ## 扣费公共实现。currency 是返回体里回传余额的字段名（gems / gold）。
 func _spend(kind: String, currency: String, amount: int, detail: String) -> Dictionary:
 	if player_id == "" or amount <= 0:

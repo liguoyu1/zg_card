@@ -1966,6 +1966,11 @@ func _show_result() -> void:
 				Locale.t("achievement.%s.name" % str(a.get("id", "")), {}, str(a.get("id", "")))])
 	# 打完一局就一笔勾销（源 AbandonPenalty.clearOnFinish）
 	Meta.clear_abandon()
+	# 把这一局挣到的金币报给服务端对账。
+	# 对局奖励是本地直接加的，没有独立入账接口；不报的话后台永远看不到这些钱，
+	# 换设备、重装就白打了。服务端只补正差，重复调用不会重复入账。
+	if Api.has_account():
+		Api.sync_balance(Meta.gems, Meta.gold)
 
 	if _run_mode:
 		var remaining := 0

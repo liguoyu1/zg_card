@@ -84,13 +84,17 @@ func _flush() -> void:
 	_flushing = false
 
 func _platform_name() -> String:
+	# 加 godot_ 前缀：platform 字段原本只有 web/android/ios，
+	# Godot 版和 Flutter 版在 Web 上都报 "web"，后台根本分不清是哪套客户端 ——
+	# 看报表会以为新版没埋点。前缀让两套客户端的数据可以分开统计，
+	# 服务端字段长度 16，放得下。
 	if OS.has_feature("web"):
-		return "web"
+		return "godot_web"
 	if OS.has_feature("ios"):
-		return "ios"
+		return "godot_ios"
 	if OS.has_feature("android"):
-		return "android"
-	return "desktop"
+		return "godot_android"
+	return "godot_desktop"
 
 ## 服务端只收标量：把 Null 和嵌套结构压成字符串，避免整批被拒
 func _sanitize(params: Dictionary) -> Dictionary:

@@ -45,13 +45,44 @@ static func available() -> bool:
 
 ## 展示激励视频。返回 true 才能发奖（调用方必须 await）。
 static func show_rewarded(placement: String = PLACEMENT_GOLD_BONUS) -> bool:
+	# 每一次广告触发都上报结果。
+	#
+	# 服务端 /api/ad-event 本来就在，只是客户端从没调过 —— 广告收益为 0 时
+	# 后台分不清是「没流量」还是「根本没展示」，只能瞎猜。上报后能直接看
+	# 位置 × 结果的分布，拦截率、无填充率一目了然。
+	var ok := false
 	if OS.has_feature("ios"):
-		return await _ios_show("rewarded")
+		ok = await _ios_show("rewarded")
+	elif OS.has_feature("web"):
+		ok = await _web_rewarded(placement)
+	elif OS.has_feature("android"):
+		ok = await _android_show("rewarded")
+	_report(placement, "shown" if ok else "unavailable")
+	return ok
+
+## 广告结果上报。静默失败：埋点不能影响发奖链路。
+static func _report(placement: String, outcome: String) -> void:
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop == null:
+		return
+	var api: Node = (loop as SceneTree).root.get_node_or_null("Api")
+	if api == null:
+		return
+	api.post("/api/ad-event", {
+		"platform": _platform_name(),
+		"placement": placement,
+		"outcome": outcome,
+		"deviceId": str(api.device_id),
+	})
+
+static func _platform_name() -> String:
 	if OS.has_feature("web"):
-		return await _web_rewarded(placement)
+		return "godot_web"
+	if OS.has_feature("ios"):
+		return "godot_ios"
 	if OS.has_feature("android"):
-		return await _android_show("rewarded")
-	return false
+		return "godot_android"
+	return "godot_desktop"
 
 
 ## 局间插屏。源端在对局开始/结束时调用 gameplayStart / gameplayStop 标记会话，
