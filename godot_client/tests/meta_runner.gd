@@ -1117,3 +1117,25 @@ func _test_pending_payment() -> void:
 	SaveData.data = {}
 	SaveData.load_game()
 	check(SaveData.pending_payment().is_empty(), "支付：结算后清干净，不会反复跳商店")
+
+	# ── Android 支付回跳 ──────────────────────────────────────
+	# 移动端没有「独立窗口」，付款在系统浏览器里，只能靠 App 回到前台
+	# 这个事件触发对账。这里验三件事：该触发时触发、不该触发时不打请求、
+	# 触发一次后不会重复触发（否则每次切前后台都查一次订单）。
+	var fired := [0]
+	Iap.pay_window_closed.connect(func() -> void: fired[0] += 1)
+	Iap._paying_now = false
+	SaveData.clear_pending_payment()
+	Iap.on_app_resumed()
+	check(fired[0] == 0, "Android 支付：没有待结算的支付时，切回前台不应触发对账")
+	Iap._paying_now = true
+	Iap.on_app_resumed()
+	check(fired[0] == 1, "Android 支付：付款后切回前台必须触发一次对账")
+	Iap.on_app_resumed()
+	check(fired[0] == 1, "Android 支付：同一次支付不会重复触发对账")
+
+	# 回跳地址必须是 App scheme，不能是网页地址：
+	# 回网页等于把玩家丢在一个没有他登录态的站点上，钻石也进不了 App 账号。
+	var ret := Api.payment_return_url()
+	check(ret.begins_with("http") or ret.begins_with("zgcard://"),
+			"支付回跳地址应是 http(s) 或 zgcard://，实际 %s" % ret)

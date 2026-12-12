@@ -33,6 +33,46 @@ for arg in "$@"; do
   esac
 done
 
+# 给 AndroidManifest 注入支付回跳的 intent-filter。
+#
+# 为什么必须做：Android 上付款走系统浏览器，付款完成后 Xsolla 会 302 到
+# return_url。如果 return_url 是网页地址，玩家就困在浏览器里了 —— App 的设备
+# 会话在网页版没有登录态，等于把人丢了。所以要用自定义 scheme 唤回 App。
+#
+# Godot 每次导出都会重新生成 android/build/src/main/AndroidManifest.xml，
+# 所以不能手改那份文件，只能导出后幂等补上：已经存在就跳过，避免重复插入。
+patch_manifest() {
+  local MF="android/build/src/main/AndroidManifest.xml"
+  [ -f "$MF" ] || { echo "! 没有 $MF，跳过支付回跳注入"; return 0; }
+  if grep -q 'zgcard://' "$MF" 2>/dev/null; then
+    echo "▸ 支付回跳 scheme 已存在，跳过注入"
+    return 0
+  fi
+  python3 - "$MF" <<'PYEOF'
+import sys, re
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+# 必须挂在 activity-alias(.GodotAppLauncher) 上，不能挂 .GodotApp：
+# 后者是 exported="false"，外部 intent 根本进不来，scheme 会静默失效。
+# .GodotAppLauncher 是 exported="true" 的对外入口，也是 LAUNCHER 所在。
+filter_xml = """
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="zgcard" android:host="payment-return" />
+            </intent-filter>
+"""
+m = re.search(r'(<activity-alias[^>]*?\.GodotAppLauncher[^>]*>)(.*?)(</activity-alias>)', s, re.S)
+if not m:
+    print("! 没找到 .GodotAppLauncher alias，未注入", file=sys.stderr)
+    sys.exit(1)
+s = s[:m.end(2)] + filter_xml + s[m.end(2):]
+open(p, 'w', encoding='utf-8').write(s)
+print("▸ 已注入 zgcard://payment-return intent-filter")
+PYEOF
+}
+
 # ── 0. 工具链检查 ─────────────────────────────────────────
 if [ -z "${ANDROID_HOME:-}" ] && [ -d "$HOME/Library/Android/sdk" ]; then
   export ANDROID_HOME="$HOME/Library/Android/sdk"
@@ -122,6 +162,12 @@ if [ "$NEED_GRADLE" = "1" ] && [ ! -d "android/build" ]; then
   bash tools/install_android_template.sh
 fi
 
+# 模板就位后立刻注入支付回跳 scheme：必须早于 godot --export，
+# 因为导出会拿这份 Manifest 去建包；晚一步就白注入了。
+if [ "$NEED_GRADLE" = "1" ] && [ -d "android/build" ]; then
+  patch_manifest
+fi
+
 # Gradle 构建前把广告插件 jar 编好并放进模板 libs（build.gradle 直接 implementation 它）
 if [ "$NEED_GRADLE" = "1" ]; then
   if [ -f "android_plugins/AdMobBridge/src/games/yidian/wscard/admob/AdRunner.java" ]; then
@@ -164,5 +210,18 @@ else
   esac
   echo "▸ AD_ID 权限校验通过"
 fi
+
+# ── 支付回跳 scheme 校验 ───────────────────────────────────
+# 缺这个 filter，Android 玩家付完款会被扔在浏览器里回不来，
+# 而且钻石不进 App 账号 —— 属于「钱付了、货没到」，必须在打包时就拦住。
+if [ "$FORMAT" = "aab" ]; then
+  DL_CHECK="$(unzip -p "$EXPORT_PATH" base/manifest/AndroidManifest.xml 2>/dev/null | strings || true)"
+else
+  DL_CHECK="$(unzip -p "$EXPORT_PATH" AndroidManifest.xml 2>/dev/null | strings || true)"
+fi
+case "$DL_CHECK" in
+  *payment-return*) echo "▸ 支付回跳 scheme 校验通过" ;;
+  *) echo "✗ 包里缺少 zgcard://payment-return，Android 支付无法唤回 App"; exit 1 ;;
+esac
 
 echo "▸ 完成：$(du -h "$EXPORT_PATH" | cut -f1)  $EXPORT_PATH"

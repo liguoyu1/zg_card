@@ -79,6 +79,14 @@ func buy_gems(sku: String) -> Dictionary:
 		_install_pay_return_hook()
 		Api.web_redirect(url)
 	else:
+		# Android：跳系统浏览器。
+		#
+		# 移动端没有「独立窗口」这回事，一定是切走再切回来。所以不能靠窗口句柄，
+		# 只能靠 App 回到前台这个事件去对账——玩家付完款关掉浏览器切回来，
+		# 我们立刻查订单，把它变成「切回来就看到钻石」。
+		#
+		# 这里不开新线程也不等待：OS.shell_open 是即时的，付完款的过程全在浏览器里。
+		_paying_now = true
 		OS.shell_open(url)
 	return {"ok": true, "channel": "xsolla", "url": url, "pending": true}
 
@@ -158,6 +166,29 @@ func _grant_local(sku: String) -> Dictionary:
 
 
 ## 支付回来后由商店页调用：等 webhook 把钻石记到服务端，再把差额补进本地
+## 监听前后台切换：Android 上付款期间 App 会被切到后台，
+## 回到前台这一步是唯一可靠的「该对账了」的信号。
+##
+## 只处理移动端：Web 靠支付窗口的 closed 轮询，两套机制不重叠。
+## 用 NOTIFICATION_APPLICATION_FOCUS_IN 而不是 WM_WINDOW_FOCUS_IN ——
+## 后者在桌面端每次窗口聚焦都会触发，会把对账逻辑打成噪音。
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and not AppConfig.is_web:
+		on_app_resumed()
+
+## App 从后台回到前台（Android 上就是从浏览器切回来）。
+##
+## 移动端付款流程是：点购买 → shell_open 起浏览器 → 付款 → 关浏览器 → 切回 App。
+## 回来时没有任何回调告诉我们「刚才那笔成了没」，只能靠这个前台事件触发对账。
+##
+## 只认「确实有一笔支付在等结果」的情况（_paying_now 或存档里有 pending 单），
+## 否则普通切前后台也会去查订单，白白打请求。
+func on_app_resumed() -> void:
+	if not _paying_now and SaveData.pending_payment().is_empty():
+		return
+	_paying_now = false
+	pay_window_closed.emit()
+
 ## 新窗口支付：注册 window.mfPayReturn，让浏览器在支付页关掉时回调进来。
 ##
 ## 支付页现在开在独立窗口，游戏原地不动——但这也意味着「页面重载后靠 URL 参数

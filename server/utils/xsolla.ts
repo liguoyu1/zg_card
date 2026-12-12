@@ -82,6 +82,12 @@ const DEFAULT_RETURN_URL = 'https://wscard.games';
  * 把客户端传来的回跳地址收敛到白名单。
  * 非法/空值一律回落到默认地址，绝不让请求方把用户带去第三方站点。
  */
+/** Android App 的自定义 scheme。浏览器付款完成后靠它把玩家唤回 App，
+ *  而不是丢在网页版里——App 的设备会话在网页上是没有登录态的。
+ *  由 android/AndroidManifest.xml 的 intent-filter 声明，两端必须一致。 */
+const ANDROID_APP_SCHEME = 'zgcard:';
+const ANDROID_APP_HOST = 'payment-return';
+
 export function sanitizeReturnUrl(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length > 300) return DEFAULT_RETURN_URL;
   let u: URL;
@@ -89,6 +95,12 @@ export function sanitizeReturnUrl(raw: unknown): string {
     u = new URL(raw.trim());
   } catch {
     return DEFAULT_RETURN_URL;
+  }
+  // Android 回跳：这是唯一的非 https 白名单，必须精确到 scheme + host。
+  // 放宽成任意自定义 scheme 会让请求方把玩家唤起任意 App，所以只认这一个。
+  if (u.protocol === ANDROID_APP_SCHEME) {
+    if (u.hostname.toLowerCase() !== ANDROID_APP_HOST) return DEFAULT_RETURN_URL;
+    return `${ANDROID_APP_SCHEME}//${ANDROID_APP_HOST}`;
   }
   // 只认 https：回跳地址会被 Xsolla 直接 302，降级到 http 等于把玩家丢到明文页
   if (u.protocol !== 'https:') return DEFAULT_RETURN_URL;

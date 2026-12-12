@@ -502,6 +502,11 @@ func payment_return_url() -> String:
 				"window.location.origin + window.location.pathname.replace(/[^/]*$/, '')", true))
 		if origin.begins_with("http"):
 			return origin
+	if OS.has_feature("android"):
+		# Android 必须回到 App，不能回网页版：游客付费后浏览器跳去 wscard.games，
+		# 人就被困在网页里了——App 里那个账号是设备会话，网页版根本没有他的登录态。
+		# 用自定义 scheme 唤回 App，见 android/AndroidManifest.xml 的 intent-filter。
+		return "zgcard://payment-return"
 	return "https://wscard.games"
 
 # ── 活动 ───────────────────────────────────────────────────
