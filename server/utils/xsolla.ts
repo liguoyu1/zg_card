@@ -104,7 +104,7 @@ export function sanitizeReturnUrl(raw: unknown): string {
 export const GEM_SKU_MAP: Record<string, number> = {
   gem_60: 72,
   gem_300: 420,
-  gem_600: 750,
+  gem_600: 900,
   gem_1500: 2400,
   gem_3000: 5400,
 };
