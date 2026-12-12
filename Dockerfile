@@ -106,6 +106,21 @@ RUN chmod +x /entrypoint.sh
 COPY --from=build /app/build/web /usr/share/nginx/html
 # Godot 新版挂到 /g/，与根路径的 Flutter 版并存
 COPY --from=godot-build /src/build/web /usr/share/nginx/html/g
+# 把 Godot 导出的 brotli 预压缩件转成 gzip 预压缩件。
+#
+# nginx:alpine 没有 brotli 模块（要另行编译），所以原包里那些
+# index.wasm.br / index.pck.br 谁也不会去读 —— 线上实测 index.wasm
+# 一直是 39.5MB 裸传给浏览器，弱网要等两分钟，首屏就像卡死。
+# 这里解出来重新压成 .gz，配合 nginx.conf 的 gzip_static 直接命中：
+#   index.wasm  39.5MB -> 9.6MB
+# 源 .br 用完即删，不让它白白占镜像层。
+RUN set -eu; \
+    apk add --no-cache brotli; \
+    find /usr/share/nginx/html -name '*.br' | while read -r f; do \
+        brotli -d -c "$f" | gzip -9 -c > "${f%.br}.gz"; \
+        rm -f "$f"; \
+    done; \
+    apk del brotli
 # 修正静态文件权限
 RUN chmod -R a+r /usr/share/nginx/html
 EXPOSE 80
