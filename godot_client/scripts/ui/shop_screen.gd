@@ -61,6 +61,24 @@ func _build() -> void:
 	# 原生内购异步回调失败时（收据缺失 / 校验没过）也走同一套提示，不必等买家返回商店页
 	Iap.failed.connect(_on_purchase_failed)
 	_rebuild_body()
+	_settle_pending_payment()
+
+## 从 Xsolla 支付页跳回来时，整个页面是重新加载的，进的是启动屏 → 主菜单。
+## 存档里留着发起支付时的时间戳，这里把它换成结果：
+##   · 已入账 → 补上差额、刷新余额、明确告知成功
+##   · 还没入账 → 如实说「处理中」，不谎报成功也不谎报失败
+## 无论哪种都留在商店页，不让玩家付完钱还得自己再点回商店。
+func _settle_pending_payment() -> void:
+	if SaveData.pending_payment().is_empty():
+		return
+	toast(Locale.t("shop.settling", {}, "Checking your payment..."))
+	var res := await Iap.settle_pending_payment()
+	_refresh_currency()
+	_rebuild_body()
+	if bool(res.get("settled", false)):
+		_show_payment_result(int(res.get("gained", 0)))
+	elif not res.is_empty():
+		_show_payment_result(0)
 
 
 func _on_purchase_failed(reason: String) -> void:
@@ -281,8 +299,11 @@ func _on_buy_gems(sku: String) -> void:
 				toast(Locale.t("shop.payment_opened", {},
 						"Payment page opened — gems arrive after the receipt is confirmed"))
 				if str(res.get("channel", "")) == "xsolla":
-					# 网络渠道：等服务端 webhook 入账，再把差额补进本地，最后给结果弹窗
+					# 桌面端用系统浏览器开支付页，本进程还活着，可以就地等结果。
+					# Web 走的是同页跳转，这行执行不到——那边靠页面重载后
+					# _settle_pending_payment() 从存档里捡回来，见本文件 _build 末尾。
 					var got: int = await Iap.poll_balance()
+					SaveData.clear_pending_payment()
 					if got > 0:
 						_refresh_currency()
 					_show_payment_result(got)

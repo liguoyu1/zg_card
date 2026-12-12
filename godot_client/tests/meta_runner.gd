@@ -39,6 +39,7 @@ func _ready() -> void:
 	_test_hero_stats()
 	_test_analytics()
 	_test_update_check()
+	_test_pending_payment()
 	await _test_shop_overlay()
 	await _test_screens()
 	_test_card_face()
@@ -1084,3 +1085,35 @@ func _test_skill_profile() -> void:
 	var m := AiMatcher.match(strong, 40, 10, 28, 2, 12)
 	check(int(m["skill"]) == AiController.Difficulty.ABYSS, "匹配器：match 返回档位")
 	check(bool(m["catch_up_window"]), "匹配器：match 返回翻盘窗口")
+
+
+## 支付跳转的存档往返。
+##
+## Web/Android 点购买是同页跳去 Xsolla，付完回来整页重载——内存里留不住任何
+## 东西，只有存档能穿过这次重载。这里验的就是那条线：
+##   写进去的时间戳能读回来（金额/档位跟着走）→ 清掉后读空。
+## 同时守住一个反直觉的点：待结算时间戳必须落在存档里、能被下一进程读到，
+## 只放内存的写法在这个测试下也会通过（同进程），所以额外验一次重新 load_game。
+func _test_pending_payment() -> void:
+	SaveData.clear_pending_payment()
+	check(SaveData.pending_payment().is_empty(), "支付：初始无待结算记录")
+
+	var at := 1765000000000
+	SaveData.set_pending_payment(at, "gem_300")
+	var p := SaveData.pending_payment()
+	check(int(p.get("at", 0)) == at, "支付：时间戳写进存档")
+	check(str(p.get("sku", "")) == "gem_300", "支付：档位写进存档")
+	check(p.has("gems"), "支付：记下付款前余额")
+
+	# 模拟「页面重载」：丢掉内存，从磁盘重新读
+	SaveData.data = {}
+	SaveData.load_game()
+	var p2 := SaveData.pending_payment()
+	check(int(p2.get("at", 0)) == at,
+			"支付：重载后仍能读到时间戳（页面刷新不丢）")
+
+	# 结算完必须清掉，否则每次进游戏都会被拽回商店页
+	SaveData.clear_pending_payment()
+	SaveData.data = {}
+	SaveData.load_game()
+	check(SaveData.pending_payment().is_empty(), "支付：结算后清干净，不会反复跳商店")

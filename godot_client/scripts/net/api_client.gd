@@ -442,6 +442,20 @@ func create_payment_token(sku: String) -> Dictionary:
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
 
+## 查这次支付有没有入账。
+##
+## Web/Android 上点「购买」是同页跳去 Xsolla，付完再跳回来——页面整个重载，
+## 内存里什么都不剩，之前那套「先记住余额、回来比差额」的做法必然拿不到钱：
+## 重载后 before 变成付款后的余额，差额恒为 0，看起来就像没到账。
+##
+## 所以改成问服务端：after 是发起支付时记下的时间戳，服务端按它找
+## 「在这之后入账的 Xsolla 交易」，有就是已到账，amount 是实际发放数。
+func payment_recent(after: int) -> Dictionary:
+	if not has_account():
+		return {}
+	var res := await fetch("/api/payment/recent/%s?after=%d" % [player_id, after], true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
 ## 付款完成后 Xsolla 把玩家送回哪个页面。
 ## Web 版动态取当前站点 + 所在路径：灰度跑在 /g/ 就回 /g/，根路径部署就回根路径，
 ## 不能写死域名，否则 /g/ 的玩家付完钱会被扔回 Flutter 版首页。

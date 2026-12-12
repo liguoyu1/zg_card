@@ -92,6 +92,26 @@ func set_setting(key: String, value: Variant) -> void:
 	save_game()
 	settings_changed.emit()
 
+## ── 支付途中状态 ────────────────────────────────────────────
+## Web/Android 点「购买」是同页跳去 Xsolla，付完跳回来整页重载，
+## 内存里记什么都不剩。所以发起支付前把时间戳落到存档，回来再问服务端
+## 「这个时刻之后有没有 Xsolla 入账」，有就补发并回到商店页。
+## 单独占一个键而不是塞进 settings：它不是一个设置项，
+## 也不该触发 settings_changed 让无关的界面跟着刷新。
+
+func set_pending_payment(at_msec: int, sku: String) -> void:
+	data["pending_payment"] = {"at": at_msec, "sku": sku, "gems": int(Meta.gems)}
+	save_game()
+
+func pending_payment() -> Dictionary:
+	var p: Variant = data.get("pending_payment", null)
+	return p if p is Dictionary else {}
+
+func clear_pending_payment() -> void:
+	if data.has("pending_payment"):
+		data.erase("pending_payment")
+		save_game()
+
 
 func progress() -> Dictionary:
 	return data.get("progress", {})

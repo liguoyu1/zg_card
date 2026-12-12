@@ -126,6 +126,12 @@ func _finish() -> void:
 	_connect_backend()
 	var target := _debug_screen()
 	if target == "":
+		# 从支付页跳回来：存档里还留着发起支付时的时间戳。
+		# 玩家心里想的是「我刚付完钱」，所以直接把他送回商店页去结算，
+		# 而不是丢在主页让他自己再点一次商店。
+		if not SaveData.pending_payment().is_empty():
+			target = "shop"
+	if target == "":
 		Router.go("menu")
 	elif target == "battle":
 		Router.go("battle", {"online": false, "no_mulligan": true})

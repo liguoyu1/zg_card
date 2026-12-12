@@ -64,6 +64,10 @@ func buy_gems(sku: String) -> Dictionary:
 	if res.is_empty() or str(res.get("url", "")) == "":
 		return {"ok": false, "reason": "gateway"}
 	var url := str(res["url"])
+	# 跳转前先把「这次支付从什么时候开始」落盘：Web 是同页跳转，
+	# 付完回来整页重载，内存里的余额和订单都丢了，只能靠存档里的时间戳
+	# 回来问服务端要结果（见 shop_screen 的 _settle_pending_payment）。
+	SaveData.set_pending_payment(int(Time.get_unix_time_from_system() * 1000), sku)
 	if AppConfig.is_web:
 		# Web 端必须同页跳转：window.open 会被浏览器当弹窗拦掉，
 		# 而且支付完回跳时新标签页拿不到站点会话（源端也是同页 location 跳）
@@ -224,3 +228,38 @@ func restore_purchases() -> int:
 		Meta.grant_gems(total, "ios")
 		gems_granted.emit(total, "ios")
 	return total
+
+## 支付跳转回来后结算：问服务端「发起支付那一刻之后，有没有 Xsolla 入账」。
+##
+## 服务端 webhook 是异步的，玩家跳回来的瞬间往往还没入账，所以这里要等一会儿，
+## 但也不能一直等——真正超时就留给玩家一个「处理中」的交代，而不是卡着不放。
+## 返回 {gained, settled}：settled=false 表示还没查到，订单可能仍在路上。
+const SETTLE_TIMES := 8
+const SETTLE_WAIT := 1.5
+
+func settle_pending_payment() -> Dictionary:
+	var pend := SaveData.pending_payment()
+	if pend.is_empty():
+		return {}
+	var after := int(pend.get("at", 0))
+	if after <= 0:
+		SaveData.clear_pending_payment()
+		return {}
+	var gained := 0
+	var settled := false
+	for i in SETTLE_TIMES:
+		var r := await Api.payment_recent(after)
+		if bool(r.get("credited", false)):
+			settled = true
+			# amount 是这笔交易实发的钻石总数。服务端已经把钻石记进余额，
+			# 而 grant_gems 是「加」不是「设」，直接发 amount 会重复叠加
+			# （重进商店页一次就多一份）。所以只补本地与服务端的差额。
+			var server := await Api.balance()
+			if server.has("gems"):
+				gained = maxi(0, int(server["gems"]) - Meta.gems)
+			if gained > 0:
+				Meta.grant_gems(gained, "xsolla")
+			break
+		await get_tree().create_timer(SETTLE_WAIT).timeout
+	SaveData.clear_pending_payment()
+	return {"gained": gained, "settled": settled}
