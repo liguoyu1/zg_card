@@ -456,6 +456,17 @@ func payment_recent(after: int) -> Dictionary:
 	var res := await fetch("/api/payment/recent/%s?after=%d" % [player_id, after], true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
+## 付款跳回后按订单号问结果。比 payment_recent 准：那条只看「有没有新流水」，
+## 这条直接回答这笔单子是 pending / paid / failed，玩家和客服都能对上号。
+func payment_order_status(invoice_id: String, order_id: String = "") -> Dictionary:
+	if not has_account():
+		return {}
+	var q := "invoice=%s" % invoice_id.uri_encode()
+	if not order_id.is_empty():
+		q += "&order=%s" % order_id.uri_encode()
+	var res := await fetch("/api/payment/order-status?" + q, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
 ## 付款完成后 Xsolla 把玩家送回哪个页面。
 ## Web 版动态取当前站点 + 所在路径：灰度跑在 /g/ 就回 /g/，根路径部署就回根路径，
 ## 不能写死域名，否则 /g/ 的玩家付完钱会被扔回 Flutter 版首页。

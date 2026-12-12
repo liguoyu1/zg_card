@@ -1215,3 +1215,51 @@ export async function closeConnections() {
     await redisClient.quit();
   }
 }
+
+/**
+ * 把一笔充值订单收口到 paid / failed。
+ *
+ * 通知里能用来对号的有两个：transaction.id（Xsolla 交易号）和
+ * 用户回跳 URL 里的 invoice_id。两者都可能对不上历史数据，所以按
+ * 「transactionId 命中 → invoiceId 命中 → 该用户最近一条 pending」逐级回落。
+ *
+ * 最后一档是必要的兜底：真实付款的通知常常不带我们建单时存的东西，
+ * 若只认精确匹配，玩家付了钱订单永远停在 pending，对账时看不出该不该补发。
+ * 限定 pending 状态 + 同一用户，保证不会误改已完成的单。
+ */
+export async function markPaymentOrder(
+  playerId: string,
+  transactionId: string,
+  payload: any,
+  status: 'paid' | 'failed',
+  note: string,
+) {
+  const invoiceId = String(
+    payload?.invoice_id ??
+      payload?.invoice?.id ??
+      payload?.transaction?.invoice_id ??
+      '',
+  );
+
+  const base = { status, note: note.slice(0, 400), transactionId };
+  const tryUpdate = async (where: any) => {
+    const hit = await prisma.paymentOrder.findFirst({ where, orderBy: { createdAt: 'desc' } });
+    if (!hit) return null;
+    return prisma.paymentOrder.update({ where: { id: hit.id }, data: base });
+  };
+
+  const byTxn = await tryUpdate({ playerId, transactionId });
+  if (byTxn) return byTxn;
+
+  if (invoiceId) {
+    const byInvoice = await tryUpdate({ playerId, invoiceId });
+    if (byInvoice) return byInvoice;
+  }
+
+  // 兜底：该用户最近 2 小时内最近的一条 pending 单
+  return tryUpdate({
+    playerId,
+    status: 'pending',
+    createdAt: { gt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+  });
+}

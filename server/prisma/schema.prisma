@@ -290,3 +290,36 @@ model XsollaWebhookLog {
   @@index([notificationType, createdAt])
   @@index([createdAt])
 }
+
+/// 一笔充值订单的全生命周期：前端点购买时建 pending，webhook 或主动查单
+/// 把它推到 paid / failed。为什么要单独建表而不是只写 transactions：
+/// 1. 玩家付了钱但通知没到，必须能查出来「有一笔 pending 很久了」去对账；
+/// 2. Xsolla 的 invoice_id 只有在这里才存得住，事后追单全靠它；
+/// 3. transactions 是余额流水，只记成功的，失败原因没地方放。
+model PaymentOrder {
+  id            String   @id @default(cuid())
+  playerId      String   @map("player_id")
+  /// gem_60 / gem_300 …，按金额反查时可能为空
+  sku           String   @default("")
+  /// 应发钻石数，按订单创建时的套餐定死，后续改价不影响进行中的单
+  gems          Int      @default(0)
+  amount        Float    @default(0)
+  currency      String   @default("USD")
+  /// pending / paid / failed
+  status        String   @default("pending")
+  /// Xsolla 返回的 invoice_id，回跳 URL 里带的就是它
+  invoiceId     String   @default("") @map("invoice_id")
+  /// Xsolla 交易号，webhook 到达后回填
+  transactionId String   @default("") @map("transaction_id")
+  /// 发起时是沙盒还是生产，对账时用来区分测试单
+  sandbox       Boolean  @default(false)
+  /// 失败原因 / 异常说明
+  note          String   @default("")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("payment_orders")
+  @@index([playerId, createdAt])
+  @@index([invoiceId])
+  @@index([status, createdAt])
+}

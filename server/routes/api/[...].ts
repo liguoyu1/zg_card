@@ -1,7 +1,7 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment } from '../../utils/database';
-import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, isTestSecretSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
+import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, isTestSecretSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 import { buildReport } from '../../utils/analytics_report';
 
@@ -328,6 +328,51 @@ export default defineEventHandler(async (event) => {
       };
     }
 
+    // 付款跳回后前端来问结果。这是「玩家已付款」这条链路的兜底：
+    // webhook 没到（Xsolla 侧没推、网络丢了、我们部署重启）时，
+    // 前端仍能拿到明确答复，而不是让玩家对着没变化的余额干瞪眼。
+    if (path === '/api/payment/order-status' && method === 'GET') {
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+
+      const q = getQuery(event);
+      const invoiceId = String(q.invoice ?? '').trim();
+      const orderId = String(q.order ?? '').trim();
+      if (!invoiceId && !orderId) return { error: 'invoice or order required' };
+
+      // 只允许查自己的单，避免拿别人 invoice 探余额
+      const order = await prisma.paymentOrder.findFirst({
+        where: {
+          playerId: token.playerId,
+          ...(invoiceId ? { invoiceId } : { id: orderId }),
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!order) {
+        // 查不到不等于失败：可能订单是这版代码之前建的。
+        // 用同一用户最近的入账流水兜底，能给玩家一个可信答复。
+        const txn = await prisma.transaction.findFirst({
+          where: { playerId: token.playerId, detail: 'Xsolla购买' },
+          orderBy: { createdAt: 'desc' },
+        });
+        return txn
+          ? { status: 'paid', credited: true, gems: txn.amount, createdAt: txn.createdAt }
+          : { status: 'unknown', credited: false, gems: 0 };
+      }
+      return {
+        status: order.status,
+        credited: order.status === 'paid',
+        gems: order.gems,
+        sku: order.sku,
+        amount: order.amount,
+        invoiceId: order.invoiceId,
+        note: order.note,
+        createdAt: order.createdAt,
+      };
+    }
+
     if (path === '/api/payment/create-token' && method === 'POST') {
       const auth = getRequestHeader(event, 'authorization');
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
@@ -346,10 +391,32 @@ export default defineEventHandler(async (event) => {
       const sandboxFlag = Boolean((player as any)?.sandboxPayment);
       // 回跳地址收敛到白名单域名：Godot 版在 /g/ 下付款要回到 /g/，Flutter 版回根路径
       const returnUrlSafe = sanitizeReturnUrl(returnUrl);
+
+      // 先落一条 pending 订单再去拿支付令牌。
+      // 顺序很关键：如果反过来（先建令牌再落库），令牌创建成功但那一步失败了，
+      // 玩家付了钱我们对这笔单子一无所知。先落库，最坏是多一条 pending 记录。
+      const order = await prisma.paymentOrder.create({
+        data: {
+          playerId: token.playerId,
+          sku,
+          gems: GEM_SKU_MAP[sku],
+          amount: GEM_PRICE_MAP_BY_SKU[sku] ?? 0,
+          status: 'pending',
+          sandbox: sandboxFlag,
+        },
+      });
+
       const result = await createPaymentToken(
         token.playerId, sku, (player as any)?.name, (player as any).email, sandboxFlag, returnUrlSafe,
       );
-      return result;
+      if ('error' in result) {
+        // 连支付页都没打开，玩家不可能付钱，直接把订单标失败，别留 pending 污染对账
+        await prisma.paymentOrder
+          .update({ where: { id: order.id }, data: { status: 'failed', note: String(result.error).slice(0, 400) } })
+          .catch(() => {});
+        return result;
+      }
+      return { ...result, orderId: order.id };
     }
 
     if (path === '/api/payment/webhook' && method === 'POST') {
@@ -435,9 +502,16 @@ export default defineEventHandler(async (event) => {
           console.log('[Xsolla][order_paid]', 'odID=', odID, 'amount=', amount, 'txn=', txnId, 'result=', JSON.stringify(result));
           if ('error' in result && result.error) {
             console.error('[Xsolla] addGems error:', result.error);
+            await markPaymentOrder(odID, txnId, data, 'failed', String(result.error)).catch(() => {});
             setResponseStatus(event, 500);
             return { error: result.error };
           }
+          // 钻石已入账，订单收口。这里用 try 包住：订单表更新失败不该让整条
+          // 通知返回 500 —— 那会导致 Xsolla 重试，而 addGemsFromXsolla 幂等，
+          // 重试不会重复发钻，但会白白多跑一轮。
+          await markPaymentOrder(odID, txnId, data, 'paid', '').catch((e) => {
+            console.error('[Xsolla] markPaymentOrder failed:', e?.message);
+          });
         } catch (e: any) {
           console.error('[Xsolla] addGems exception:', e);
           setResponseStatus(event, 500);

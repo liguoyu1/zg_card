@@ -107,6 +107,20 @@ func pending_payment() -> Dictionary:
 	var p: Variant = data.get("pending_payment", null)
 	return p if p is Dictionary else {}
 
+## Xsolla 跳回来时 URL 上的支付结果（status / invoice_id / user_id）。
+##
+## 只存在内存里不落盘：这是「这一次重载带回来的事实」，重启游戏再弹一遍
+## 「支付成功」纯属骚扰。启动后商店页取一次就没了。
+var _payment_return: Dictionary = {}
+
+func set_payment_return(ret: Dictionary) -> void:
+	_payment_return = ret.duplicate()
+
+func take_payment_return() -> Dictionary:
+	var r := _payment_return
+	_payment_return = {}
+	return r
+
 func clear_pending_payment() -> void:
 	if data.has("pending_payment"):
 		data.erase("pending_payment")

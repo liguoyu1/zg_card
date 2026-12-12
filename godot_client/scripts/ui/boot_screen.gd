@@ -126,10 +126,15 @@ func _finish() -> void:
 	_connect_backend()
 	var target := _debug_screen()
 	if target == "":
-		# 从支付页跳回来：存档里还留着发起支付时的时间戳。
-		# 玩家心里想的是「我刚付完钱」，所以直接把他送回商店页去结算，
-		# 而不是丢在主页让他自己再点一次商店。
-		if not SaveData.pending_payment().is_empty():
+		# 从支付页跳回来：URL 上的 status 是 Xsolla 亲手写的最强证据，
+		# 优先认它；存档里的时间戳只作兜底（参数被代理或浏览器吞掉时）。
+		# 两种情况下都要把玩家送回商店页去结算，而不是丢在主页
+		# 让他自己再点一次商店——玩家心里想的是「我刚付完钱」。
+		var ret := _payment_return()
+		if not ret.is_empty():
+			SaveData.set_payment_return(ret)
+			target = "shop"
+		elif not SaveData.pending_payment().is_empty():
 			target = "shop"
 	if target == "":
 		Router.go("menu")
@@ -151,6 +156,34 @@ func _debug_screen() -> String:
 		return ""
 	return scene_name
 
+
+## Xsolla 付完款跳回来时，URL 上会带 user_id / status / invoice_id。
+##
+## Web 上点「购买」是整页跳去 Xsolla，付完再跳回来——这一次重载把内存里的
+## 东西全丢了，玩家看到的是一个刚启动的游戏，会以为「支付没生效还给我刷新了」。
+## 老版本 Flutter 怎么化解的：重载后第一时间认这个 status，直接切到商店页
+## 再确认到账，玩家感知就是「点购买 → 付钱 → 回到商店 → 看到钻石」。
+##
+## 这里照同一套来：读到 status 就记下来并抹掉地址栏参数，
+## 避免刷新页面时重复弹一次支付结果。
+func _payment_return() -> Dictionary:
+	if not OS.has_feature("web"):
+		return {}
+	var q := str(JavaScriptBridge.eval("window.location.search", true))
+	if not q.contains("status="):
+		return {}
+	var status := q.get_slice("status=", 1).get_slice("&", 0)
+	if status.is_empty():
+		return {}
+	JavaScriptBridge.eval(
+		"window.history.replaceState({}, '', window.location.pathname);", true)
+	var invoice := ""
+	var user := ""
+	if q.contains("invoice_id="):
+		invoice = q.get_slice("invoice_id=", 1).get_slice("&", 0)
+	if q.contains("user_id="):
+		user = q.get_slice("user_id=", 1).get_slice("&", 0)
+	return {"status": status, "invoice": invoice, "user": user}
 
 func _connect_backend() -> void:
 	var ok: bool = await Api.ensure_account()

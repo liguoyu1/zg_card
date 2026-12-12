@@ -120,6 +120,16 @@ export const GEM_PRICE_MAP: Record<string, string> = {
   '29.99': 'gem_3000',
 };
 
+/** SKU → 美元价。建 pending 订单时要把金额一起存下来，
+ *  否则事后对账只剩一个 SKU，跟 Xsolla 报表对不上号。 */
+export const GEM_PRICE_MAP_BY_SKU: Record<string, number> = {
+  gem_60: 0.99,
+  gem_300: 4.99,
+  gem_600: 9.99,
+  gem_1500: 19.99,
+  gem_3000: 29.99,
+};
+
 /** 创建 Xsolla 支付令牌 → 返回 PayStation URL */
 export async function createPaymentToken(
   odID: string,

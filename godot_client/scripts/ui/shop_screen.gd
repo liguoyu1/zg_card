@@ -69,7 +69,17 @@ func _build() -> void:
 ##   · 还没入账 → 如实说「处理中」，不谎报成功也不谎报失败
 ## 无论哪种都留在商店页，不让玩家付完钱还得自己再点回商店。
 func _settle_pending_payment() -> void:
-	if SaveData.pending_payment().is_empty():
+	# Xsolla 跳回来时 URL 上带的 status 比存档时间戳更可信，先认它。
+	# 两者都没有就是玩家自己点进商店，什么都不用结算。
+	var ret := SaveData.take_payment_return()
+	var has_ret := not ret.is_empty()
+	if SaveData.pending_payment().is_empty() and not has_ret:
+		return
+	# Xsolla 明确说取消了：别再装作处理中，直接告诉玩家没扣钱。
+	var st := str(ret.get("status", "")).to_lower()
+	if st.contains("cancel"):
+		SaveData.clear_pending_payment()
+		toast(Locale.t("shop.pay_canceled", {}, "Payment canceled, nothing was charged"))
 		return
 	toast(Locale.t("shop.settling", {}, "Checking your payment..."))
 	var res := await Iap.settle_pending_payment()
