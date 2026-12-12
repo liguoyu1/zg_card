@@ -63,7 +63,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl unzip python3 \
     && rm -rf /var/lib/apt/lists/*
 
-# 引擎本体 + 导出模板（web 打包必须要 release 模板）
+# 引擎本体 + 导出模板（web 打包必须要 release 模板）。
+# 注意模板目录要先建出 "<版本>.<status>" 这一层：Godot 就是按这个名字找的，
+# 只 mkdir 到 export_templates 的话下面那条 mv 会因为目标不存在而直接失败。
 RUN set -eux; \
     base="https://github.com/godotengine/godot/releases/download/${GODOT_REL}"; \
     curl -fsSL -o /tmp/godot.zip "${base}/Godot_v${GODOT_REL}_linux.x86_64.zip"; \
@@ -71,9 +73,10 @@ RUN set -eux; \
     mv "/usr/local/bin/Godot_v${GODOT_REL}_linux.x86_64" "$GODOT"; \
     chmod +x "$GODOT"; \
     curl -fsSL -o /tmp/templates.tpz "${base}/Godot_v${GODOT_REL}_export_templates.tpz"; \
-    mkdir -p /root/.local/share/godot/export_templates; \
+    tpl_dir="/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable"; \
+    mkdir -p "$tpl_dir"; \
     unzip -q -o /tmp/templates.tpz -d /tmp/tpl; \
-    mv /tmp/tpl/templates/* "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"; \
+    mv /tmp/tpl/templates/* "$tpl_dir/"; \
     rm -rf /tmp/godot.zip /tmp/templates.tpz /tmp/tpl; \
     "$GODOT" --version
 
