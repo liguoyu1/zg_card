@@ -123,6 +123,10 @@ RUN set -eu; \
         brotli -d -c "$f" | gzip -9 -c > "${f%.br}.gz"; \
         rm -f "$f"; \
     done; \
+    for f in $(find /usr/share/nginx/html -name 'index.pck' -o -name 'index.wasm'); do \
+        [ -f "$f.gz" ] || gzip -9 -c "$f" > "$f.gz"; \
+    done; \
+    test -s /usr/share/nginx/html/g/index.pck.gz; \
     apk del brotli
 # 修正静态文件权限
 RUN chmod -R a+r /usr/share/nginx/html
