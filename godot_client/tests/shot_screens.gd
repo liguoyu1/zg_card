@@ -76,6 +76,16 @@ func _ready() -> void:
 		var inst := packed.instantiate()
 		add_child(inst)
 		await _wait(1.1)
+		if key == "collection" and OS.get_environment("PROBE_SELECT") != "":
+			# 点一张牌看右侧预览面板：不选卡时面板只有一行提示，
+			# 卡面比例/遮挡问题只有选上卡才看得出来
+			var want := OS.get_environment("PROBE_SELECT")
+			for cv in _find_cards(inst):
+				if cv.card != null and String(cv.card.base_id) == want:
+					inst.set("_selected", cv.card)
+					inst.call("_fill_detail")
+					break
+			await _wait(0.6)
 		if key == "shop" and OS.get_environment("PROBE_LOGIN") != "":
 			# 未登录购买的账号提示弹窗
 			Api.token = ""
@@ -127,4 +137,12 @@ func _find_scrolls(node: Node, out: Array = []) -> Array:
 		if child is ScrollContainer:
 			out.append(child)
 		_find_scrolls(child, out)
+	return out
+
+## 收集页面里所有 CardView（网格里的小卡）
+func _find_cards(node, out=[]) -> Array:
+	if node is CardView:
+		out.append(node)
+	for ch in node.get_children():
+		_find_cards(ch, out)
 	return out

@@ -903,6 +903,25 @@ func _test_card_face() -> void:
 	var c := CardView.art_rect("board", false, board)
 	check(c.position.y > 10.0 and c.end.y < board.y - 10.0, "场上牌立绘让出顶底")
 
+	# 卡名不能被立绘盖住：这几处尺寸都踩过这个坑——art_rect 里写死 25*s 的
+	# 顶部预留，而卡名按 13*s 的字号画到 18*s+字高+金线，小卡上会直接压到画面上。
+	# 现在两边共用 _name_band，这里守住「立绘起点必须在金线之下」。
+	var cases := [
+		["preview", true, Vector2(168, round(168 * CardView.ASPECT)), "预览卡"],
+		["preview", true, Vector2(300, round(300 * CardView.ASPECT)), "预览卡(大)"],
+		["hand", true, CardView.SIZE_HAND, "手牌"],
+		["board", false, CardView.SIZE_BOARD, "场上牌"],
+	]
+	for case in cases:
+		var mode: String = case[0]
+		var want_desc: bool = case[1]
+		var sz: Vector2 = case[2]
+		var label: String = case[3]
+		var band: Dictionary = CardView._name_band(mode, sz)
+		var art := CardView.art_rect(mode, want_desc, sz)
+		var rule_y: float = band["rule_y"]
+		check(art.position.y >= rule_y, "%s 立绘不压卡名" % label)
+
 
 func _test_art() -> void:
 	print("[art]")

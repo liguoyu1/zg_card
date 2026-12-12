@@ -14,6 +14,9 @@ const SIZE_HAND := Vector2(126, 203)
 const SIZE_BOARD := Vector2(100, 132)
 const SIZE_PREVIEW := Vector2(170, 274)
 const SIZE_SMALL := Vector2(84, 112)
+## 卡面统一比例（高 / 宽）。外部需要按宽度反推高度、或按高度反推宽度时
+## 一律用它，不要再手写 1.41 / 1.61 这类数字——改了一次没跟上就是压扁+遮挡。
+const ASPECT := 274.0 / 170.0
 
 var card: CardData = null
 var view_mode: String = "hand"      # hand / board / preview / small
@@ -112,13 +115,27 @@ func _gui_input(event: InputEvent) -> void:
 # 这样 contain 绘制时既不会裁掉画面，也不会在上下留出大片底色。
 const ART_ASPECT := 341.0 / 512.0
 
+## 卡名那一段实际要占多高：基线 18*s 起算，再加字高与下方那道金线。
+## 以前 art_rect 里写死 25*s，而卡名按 13*s 的字号画到 18*s+name+1.5*s，
+## 小卡（宽 132 时 s≈1.05）算下来 32.6 > 25，插画直接盖住卡名——
+## 卡牌库预览那种「字压在立绘上」就是这么来的。两处必须共用同一个算法。
+static func _name_band(mode: String, sz: Vector2) -> Dictionary:
+	var s := sz.x / 126.0
+	var name_size := clampi(int(13 * s), 10, 18)
+	if mode == "board" or mode == "small":
+		name_size = clampi(int(11 * s), 8, 14)
+	var baseline := 18 * s + name_size * 0.35
+	var rule_y := 18 * s + name_size + 1.5 * s
+	return {"s": s, "name_size": name_size, "baseline": baseline,
+			"rule_y": rule_y, "top": rule_y + 3.0 * s}
+
 static func art_rect(mode: String, desc: bool, sz: Vector2) -> Rect2:
 	var w := sz.x
 	var h := sz.y
 	var s := w / 126.0
 	if mode == "small":
 		return Rect2(2 * s, 2 * s, w - 4 * s, h - 4 * s)
-	var top := 25 * s
+	var top := float(_name_band(mode, sz)["top"])
 	if mode == "board":
 		# 场上随从：底部要留攻防圈，拿到剩余高度后按原图比例收窄
 		var avail_h := h - top - 24 * s
@@ -298,11 +315,10 @@ func _draw() -> void:
 	draw_string(font, gem_center + Vector2(-gem_r, gem_r * 0.42), str(card.cost),
 			HORIZONTAL_ALIGNMENT_CENTER, gem_r * 2.0, int(15 * s), Color("#141005"))
 
-	# 名字
-	var name_size := clampi(int(13 * s), 10, 18)
-	if view_mode == "board" or view_mode == "small":
-		name_size = clampi(int(11 * s), 8, 14)
-	var name_y := 18 * s + name_size * 0.35
+	# 名字（字高与基线统一由 _name_band 决定，插画起点用的是同一份数据）
+	var band := _name_band(view_mode, size)
+	var name_size := int(band["name_size"])
+	var name_y := float(band["baseline"])
 	if full_art:
 		name_y = h - 9 * s
 		name_size = maxi(9, name_size)
@@ -312,7 +328,7 @@ func _draw() -> void:
 
 	# 名字与插画之间一道极细金线：原来是硬切，看着像两张图拼起来的
 	if not full_art and view_mode != "board":
-		var ly := 18 * s + name_size + 1.5 * s
+		var ly := float(band["rule_y"])
 		draw_line(Vector2(gem_r * 2 + 6 * s, ly), Vector2(w - 8 * s, ly),
 				Color(UI.GOLD, 0.22), maxf(1.0, s))
 

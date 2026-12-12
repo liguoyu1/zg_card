@@ -80,6 +80,9 @@ func _build() -> void:
 	_side = side
 	side.resized.connect(func() -> void: _fit_preview())
 	side.custom_minimum_size = Vector2(352, 0)
+	# 必须显式撑满：HBox 里默认只按内容高度撑开，侧栏会变成 396 高的
+	# 一块矮板，底下露出网格背景；卡面也因为这个错误的高度被压到最小。
+	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# 详情里塞了大卡面，矮窗口要能滚，否则卡底被裁（又一次"显示不全"）
 	var side_scroll := ScrollContainer.new()
 	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -262,9 +265,8 @@ func _fill_detail() -> void:
 	_fit_preview()
 	_fit_preview_soon()
 
-	var desc := UI.label(Locale.card_desc(c), UI.FS_SMALL, UI.TEXT)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail.add_child(desc)
+	# 卡面自己已经画了描述，这里不再重复一遍——以前上下两块同样的字，
+	# 看着像排版出错。只补卡面装不下的风味文本。
 	var flavor := UI.label(Locale.card_flavor(c), UI.FS_TINY, UI.TEXT_DIM)
 	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.add_child(flavor)
@@ -315,22 +317,32 @@ func _fit_preview() -> void:
 	elif _side != null and is_instance_valid(_side) and _side.size.x > 1.0:
 		avail_w = _side.size.x - 36.0
 	var cw := clampf(avail_w - 4.0, 150.0, 300.0)
+	var others := 0.0
+	var rows := 0
 	if _side != null and is_instance_valid(_side) and _side.size.y > 160.0:
-		# 卡面之外的内容（卡名/类型/状态/描述/风味/按钮）实测高度，再扣间距与内边距：
-		# 硬编码预留值在 720 高的桌面上会把卡压到 150 宽，实测才准
-		var others := 0.0
-		var rows := 0
+		# 只量卡面「上方」的内容（卡名/类型/状态）留给卡面多少空间。
+		# 下方的风味与按钮在可滚动容器里，允许滚出首屏——
+		# 以前把按钮也算进预留、还额外加 rows*10+20 的余量，
+		# 1280 宽桌面上卡面被压到 132 宽，整栏右侧全是空白。
 		if _detail != null and is_instance_valid(_detail):
+			var passed := false
 			for ch in _detail.get_children():
-				if ch == _preview or not (ch is Control):
+				if ch == _preview:
+					passed = true
+					continue
+				if passed or not (ch is Control):
 					continue
 				others += (ch as Control).size.y
 				rows += 1
 		if others > 20.0:
-			others += 10.0 * float(rows) + 20.0
-			var by_h := (_side.size.y - others) / 1.4133
-			cw = clampf(minf(cw, by_h), 132.0, 300.0)
-	_preview.resize_to(Vector2(cw, round(cw * 1.4133)))
+			others += 10.0 * float(rows) + 48.0
+			# 下限 168：再小卡名和描述就挤成一团了（132 宽时描述会压到攻防圈）。
+			# 侧栏本身可滚动，真的放不下就让它滚，不再一味压缩卡面。
+			# 额外再扣 56：卡面下方还有风味两行和按钮，不留余量的话
+			# 卡底攻防圈会被侧栏滚动区裁掉一截（看着像显示不全）。
+			var by_h := (_side.size.y - others - 56.0) / CardView.ASPECT
+			cw = clampf(minf(cw, by_h), 168.0, 300.0)
+	_preview.resize_to(Vector2(cw, round(cw * CardView.ASPECT)))
 
 
 ## 列数按可用宽度算，宽屏不留大片空白，窄屏也不挤出横条
