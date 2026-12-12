@@ -33,6 +33,12 @@ export default defineEventHandler(async (event) => {
   // when the request's credentials mode is 'include'"）。回显 Origin + 允许凭证即可，
   // 对不使用凭证的普通 fetch 请求同样有效（仍是全放行，只是换了写法）。
   const origin = getRequestHeader(event, 'origin');
+  // 预检请求里浏览器会列出它真正想发的头，原样回显最稳。
+  // 写死白名单踩过坑：Godot 客户端的 HTTPRequest 每个请求都带 Accept: application/json，
+  // 而这里原来只写了 Content-Type / Authorization，预检直接判不通过，
+  // 浏览器连请求都不发——表现就是「登录点了没反应」，服务端日志里干干净净什么都没有。
+  // 回显有回退值，避免没有该头时变成空列表把普通请求也挡掉。
+  const requestedHeaders = getRequestHeader(event, 'access-control-request-headers');
   setResponseHeaders(event, {
     'Access-Control-Allow-Origin': origin || '*',
     'Access-Control-Allow-Credentials': 'true',
@@ -40,7 +46,8 @@ export default defineEventHandler(async (event) => {
     // 缓存给另一个 Origin，造成随机 CORS 失败。
     'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': requestedHeaders || 'Content-Type, Authorization, Accept',
+    'Access-Control-Max-Age': '86400',
   });
   
   if (method === 'OPTIONS') {
