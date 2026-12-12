@@ -899,33 +899,67 @@ export async function exchangeCurrency(odID: string, gemsCost: number, goldRewar
   }
 }
 
-/** 客户端余额对账：本地多于服务端的部分入账（正差），负差忽略；增量更新，不覆盖 */
-export async function syncBalance(odID: string, gems: number, gold: number) {
+/**
+ * 余额对账：**只读**，返回服务端权威余额。
+ *
+ * 曾经这里是「客户端上报的余额 > 服务端余额就补差，小于则忽略」，
+ * 即只加不减。这是个致命的业务缺陷：
+ *   1. 玩家花 480 钻买英雄 → 服务端扣到 X
+ *   2. 客户端紧接着用**自己还没刷新的旧余额**上报 → 服务端看到「本地比我还多」
+ *   3. 于是把刚扣掉的 480 又补回去
+ * 结果每次消费都被自动退款，钻石只增不减，玩家点几下就凭空多出几万。
+ *
+ * 另外这本身就是提权漏洞：任何持有合法 token 的客户端都能任意调大自己的余额。
+ *
+ * 余额的真相只有一个 —— 服务端。客户端只能读，不能写。
+ * 入账必须走明确的业务路径（充值回调 / 关卡奖励 / 签到），每条都有服务端校验。
+ */
+export async function syncBalance(odID: string, gems?: number, gold?: number) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
-    const ops: any[] = [];
-    const suffix = `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-    const gemDelta = gems - player.gems;
+    const clientGems = Math.max(0, Math.floor(Number(gems) || 0));
+    const clientGold = Math.max(0, Math.floor(Number(gold) || 0));
+    const gemDelta = clientGems - player.gems;
+    const goldDelta = clientGold - player.gold;
+
+    // 钻石：一律不认客户端的加账。钻石只能来自充值回调与签到等有服务端凭据的路径。
+    // （历史上这里会把客户端上报的正差补进余额，导致「买英雄扣款 1 秒后被同步退回」，
+    //   玩家点几下就凭空多出几万钻。）
     if (gemDelta > 0) {
-      ops.push(
-        prisma.player.update({ where: { id: odID }, data: { gems: { increment: gemDelta } } }),
-        prisma.transaction.create({
-          data: { playerId: odID, type: 'earn_gems', currency: 'gem', amount: gemDelta, balanceAfter: player.gems + gemDelta, detail: '客户端同步', externalId: `sync:${odID}:gem:${suffix}`, platform: 'web' },
-        }),
-      );
+      await prisma.transaction.create({
+        data: { playerId: odID, type: 'sync_rejected', currency: 'gem', amount: 0, balanceAfter: player.gems, detail: `拒绝客户端加钻请求 +${gemDelta}`, platform: 'web', anomaly: 'gem_inflation_attempt' },
+      }).catch(() => {});
     }
-    const goldDelta = gold - player.gold;
+
+    // 金币：对局奖励仍由客户端计算，保留正差入账，但必须限制在合理的单次与每日额度内，
+    // 否则等于开放一个任意加金币的接口。
+    const GOLD_SINGLE_CAP = 1000;
+    const GOLD_DAILY_CAP = 8000;
+    let creditable = 0;
     if (goldDelta > 0) {
-      ops.push(
-        prisma.player.update({ where: { id: odID }, data: { gold: { increment: goldDelta } } }),
-        prisma.transaction.create({
-          data: { playerId: odID, type: 'earn_gold', currency: 'gold', amount: goldDelta, balanceAfter: player.gold + goldDelta, detail: '客户端同步', externalId: `sync:${odID}:gold:${suffix}`, platform: 'web' },
-        }),
-      );
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const todaySum = await prisma.transaction.aggregate({
+        where: { playerId: odID, type: 'earn_gold', createdAt: { gte: todayStart } },
+        _sum: { amount: true },
+      });
+      const used = Number(todaySum._sum.amount || 0);
+      const room = Math.max(0, GOLD_DAILY_CAP - used);
+      creditable = Math.min(goldDelta, GOLD_SINGLE_CAP, room);
     }
-    if (ops.length) await prisma.$transaction(ops);
-    return { success: true, gems: player.gems + gemDelta, gold: player.gold + goldDelta };
+
+    if (creditable > 0) {
+      await prisma.$transaction([
+        prisma.player.update({ where: { id: odID }, data: { gold: { increment: creditable }, balanceVersion: { increment: 1 } } }),
+        prisma.transaction.create({
+          data: { playerId: odID, type: 'earn_gold', currency: 'gold', amount: creditable, balanceAfter: player.gold + creditable, detail: '客户端同步（对局奖励）', platform: 'web' },
+        }),
+      ]);
+    }
+
+    const fresh = await prisma.player.findUnique({ where: { id: odID } });
+    return { success: true, gems: fresh?.gems ?? player.gems, gold: fresh?.gold ?? player.gold, balanceVersion: fresh?.balanceVersion ?? player.balanceVersion, goldCredited: creditable };
   } catch (e: any) {
     return { error: e.message || 'sync balance failed' };
   }
@@ -1346,10 +1380,24 @@ export async function markPaymentOrder(
     if (byInvoice) return byInvoice;
   }
 
-  // 兜底：该用户最近 2 小时内最近的一条 pending 单
-  return tryUpdate({
-    playerId,
-    status: 'pending',
-    createdAt: { gt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+  // 兜底：该用户最近 2 小时内最近的一条 pending 单。
+  //
+  // 这条兜底很危险：玩家连续点几次「购买」会留好几条 pending 单，
+  // 而 webhook 不一定带 transactionId/invoiceId，于是一笔钱可能把
+  // **最早**那条 pending 标成 paid，真正付的那条反而一直挂着。
+  // 之前 10:01 那单显示 paid 却没有任何入账流水，就是这么来的。
+  //
+  // 所以只在「该用户 2 小时内只有一条 pending」时才敢兜底，
+  // 多条 pending 说明无法判断是哪一笔，宁可留着让人工核对。
+  const pendings = await prisma.paymentOrder.findMany({
+    where: {
+      playerId,
+      status: 'pending',
+      createdAt: { gt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 2,
   });
+  if (pendings.length !== 1) return null;
+  return prisma.paymentOrder.update({ where: { id: pendings[0].id }, data: base });
 }
