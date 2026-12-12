@@ -94,9 +94,8 @@ RUN set -eux; \
     "$GODOT" --headless --path . --export-release "Web" build/web/index.html; \
     test -s build/web/index.pck; \
     test -s build/web/index.wasm; \
-    pck_kb=$$(( $$(stat -c%s build/web/index.pck) / 1024 )); \
-    echo "pck=$${pck_kb}KB"; \
-    test "$$pck_kb" -lt 20000; \
+    stat -c "pck=%s bytes" build/web/index.pck; \
+    test ! -n "$$(find build/web/index.pck -size +20000k)"; \
     python3 -c "from PIL import Image; Image.open('icon.png').convert('RGB').resize((256, 256), Image.LANCZOS).save('build/web/icon.png', optimize=True)"; \
     test -s build/web/icon.png
 
