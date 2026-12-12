@@ -22,6 +22,7 @@ run() {
 }
 
 run "meta（本地经济规则）"   tests/meta_runner.tscn "ALL PASS"
+run "e2e 四入口全覆盖"       tests/e2e_all_entries.tscn "项, 失败 0"
 run "e2e 联网消费链路"       tests/e2e_spend.tscn   "项, 失败 0"
 run "e2e 离线不阻塞"         tests/e2e_offline.tscn "项, 失败 0"
 
