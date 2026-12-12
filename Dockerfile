@@ -94,6 +94,9 @@ RUN set -eux; \
     "$GODOT" --headless --path . --export-release "Web" build/web/index.html; \
     test -s build/web/index.pck; \
     test -s build/web/index.wasm; \
+    mkdir -p build/web/pay-return; \
+    cp tools/web_static/pay-return.html build/web/pay-return/index.html; \
+    test -s build/web/pay-return/index.html; \
     echo "pck=$(stat -c%s build/web/index.pck) bytes"; \
     test "$(stat -c%s build/web/index.pck)" -lt 20000000; \
     python3 -c "from PIL import Image; Image.open('icon.png').convert('RGB').resize((256, 256), Image.LANCZOS).save('build/web/icon.png', optimize=True)"; \
