@@ -27,6 +27,10 @@ model Player {
   balanceVersion Int    @default(0)
   referrerId    String?  @map("referrer_id") // 邀请人(分享链接来源)玩家，新用户注册时记录
   xsollaSub     String?  @unique @map("xsolla_sub") // Xsolla 登录用户 ID（平台账号），邮箱合并后仍保留
+  // 该账号的支付走 Xsolla 沙盒（测试卡，不扣真钱）。
+  // 只由服务端判定，客户端不再传 sandbox 参数——否则任何人改一下请求就能用
+  // 沙盒订单白拿钻石（沙盒支付照样会回调 webhook，服务端会真的发钻）。
+  sandboxPayment Boolean @default(false) @map("sandbox_payment")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 

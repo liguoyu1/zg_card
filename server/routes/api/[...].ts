@@ -334,13 +334,16 @@ export default defineEventHandler(async (event) => {
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
 
-      const { sku, sandbox, returnUrl } = await readBody(event);
+      const { sku, returnUrl } = await readBody(event);
       if (!GEM_SKU_MAP[sku]) return { error: 'Invalid SKU' };
-      // sandbox 只接受布尔；不传就按服务端环境变量走，避免客户端误传字符串
-      const sandboxFlag = typeof sandbox === 'boolean' ? sandbox : undefined;
 
       const player = await getPlayerProfile(token.playerId);
       if (!(player as any)?.email) return { error: 'Registered email account required' };
+      // 沙盒/生产由账号决定，不接受客户端传参：
+      // 沙盒订单不扣真钱，但 webhook 照样回调、服务端照样发钻石，
+      // 让客户端说了算等于把「改个请求头换免费钻石」这个口子敞开。
+      // 测试账号在库里把 players.sandbox_payment 置 true 即可，互不影响线上玩家。
+      const sandboxFlag = Boolean((player as any)?.sandboxPayment);
       // 回跳地址收敛到白名单域名：Godot 版在 /g/ 下付款要回到 /g/，Flutter 版回根路径
       const returnUrlSafe = sanitizeReturnUrl(returnUrl);
       const result = await createPaymentToken(

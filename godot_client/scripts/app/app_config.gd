@@ -34,7 +34,9 @@ const SCENE_TRANSACTIONS := "res://scenes/transactions.tscn"
 var xsolla_client_id: String = ""
 var xsolla_project_id: String = "6db50f41-6a0a-4b9f-a033-8fd7bfaab372"
 ## Xsolla 沙盒环境：登录走 login-sandbox / sandbox-login-widget，不扣真钱。
-## 默认走沙盒（不扣真钱）；URL 加 ?xsolla_sandbox=0 或环境变量 ZG_XSOLLA_SANDBOX=0 切回生产。
+## URL 加 ?xsolla_sandbox=0 或环境变量 ZG_XSOLLA_SANDBOX=0 切回生产。
+## 注意：这只影响**登录**域名。支付走沙盒还是生产由服务端按账号的
+## players.sandbox_payment 决定，客户端传什么都不作数（否则改个请求就能白拿钻石）。
 var xsolla_sandbox: bool = true
 
 var is_web: bool = false

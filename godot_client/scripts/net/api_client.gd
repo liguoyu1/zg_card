@@ -437,7 +437,7 @@ func create_payment_token(sku: String) -> Dictionary:
 	# sandbox：Web 版默认要沙盒（不真扣钱），服务端按这个字段决定 paystation 域名，
 	# 不传则回落到服务端的 XSOLLA_SANDBOX 环境变量（线上 Flutter 版不受影响）
 	var res := await post("/api/payment/create-token",
-			{"odID": player_id, "sku": sku, "sandbox": AppConfig.xsolla_sandbox,
+			{"odID": player_id, "sku": sku,
 			 "returnUrl": payment_return_url()}, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 

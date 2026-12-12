@@ -97,8 +97,8 @@ export async function createPaymentToken(
   sku: string,
   userName?: string,
   userEmail?: string,
-  /* 由调用方显式指定沙盒/生产；不传则回落到 XSOLLA_SANDBOX 环境变量。
-     线上默认 false，但 Godot Web 版测试时可以在请求里要沙盒，互不影响。 */
+  /* 沙盒/生产。必传项：调用方按账号的 players.sandbox_payment 决定，
+     不再读客户端请求参数。留着环境变量回落只是为了兼容老调用方。 */
   sandboxOverride?: boolean,
   /* 付款完成后回到哪个前端（Flutter 根路径 / Godot 的 /g/）。
      客户端不传就回落默认站点，老版 Flutter 行为完全不变。 */
