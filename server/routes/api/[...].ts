@@ -1,7 +1,7 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment } from '../../utils/database';
-import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
+import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, isTestSecretSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 import { buildReport } from '../../utils/analytics_report';
 
@@ -361,7 +361,10 @@ export default defineEventHandler(async (event) => {
 
       const sig = getRequestHeader(event, 'authorization') || '';
       const sigOk = verifyWebhookSignature(rawBody, sig);
-      console.log('[Xsolla][webhook]', 'notification=', rawBody.slice(0, 60), 'sigOk=', sigOk);
+      // 测试密钥签的通知只允许动沙盒账号。见 isTestSecretSignature 的注释：
+      // 测试密钥同样能签出合法 order_paid，不设限就等于给真实玩家留了个刷钻后门。
+      const viaTestKey = sigOk && isTestSecretSignature(rawBody, sig);
+      console.log('[Xsolla][webhook]', 'notification=', rawBody.slice(0, 60), 'sigOk=', sigOk, 'testKey=', viaTestKey);
       if (!sigOk) {
         console.error('[Xsolla][webhook] INVALID_SIGNATURE from', sig.slice(0, 24), '...');
         setResponseStatus(event, 400);
@@ -401,6 +404,21 @@ export default defineEventHandler(async (event) => {
           console.error('[Xsolla][order_paid] missing transaction id, return 500 for retry');
           setResponseStatus(event, 500);
           return { error: 'Missing transaction id' };
+        }
+
+        // 测试密钥只能给沙盒账号入账：真实玩家即使拿到测试密钥也刷不出钻石。
+        // 这里返回 200 而不是 4xx —— 4xx 会让 Xsolla 反复重试一条注定失败的
+        // 通知，既刷日志又没意义。拒绝的事实记在 warn 里备查。
+        if (viaTestKey) {
+          const target = odID ? await getPlayerProfile(String(odID)) : null;
+          if (!(target as any)?.sandboxPayment) {
+            console.warn(
+              '[Xsolla][order_paid] REJECTED test-key notification for non-sandbox account',
+              'user=', odID, 'txn=', txnId,
+            );
+            setResponseStatus(event, 200);
+            return { ok: false, reason: 'test key may only credit sandbox accounts' };
+          }
         }
 
         // 套餐模式：商店已售数量优先；目录模式：SKU 映射

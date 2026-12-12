@@ -6,7 +6,25 @@ const API_KEY = process.env.XSOLLA_API_KEY || '';
 const PROJECT_ID = process.env.XSOLLA_PROJECT_ID || '';
 // Login 验证用 UUID（数字支付 project_id 不适用于 Login API）
 const LOGIN_PROJECT_ID = process.env.XSOLLA_LOGIN_PROJECT_ID || PROJECT_ID;
-const webhookSecret = () => process.env.XSOLLA_WEBHOOK_SECRET || '';
+/** Webhook 签名密钥。支持多个（逗号分隔），任一匹配即通过。
+ *  用途：Xsolla 后台可以并存「生效中」和「测试用」两把密钥，
+ *  切换密钥时也不必停机——先把新密钥加进来，等 Xsolla 侧确定用它再删旧的。
+ *
+ *  写法：生效密钥直接写，测试密钥加 `test:` 前缀。
+ *    XSOLLA_WEBHOOK_SECRET=q3Cu...L2mY,test:zgcard2的值
+ *  带 test: 前缀的密钥签出来的通知只能作用于沙盒账号（见 isTestSecretSignature），
+ *  避免测试密钥变成一把能给真实玩家刷钻石的钥匙。 */
+const webhookSecrets = (): { secret: string; test: boolean }[] =>
+  (process.env.XSOLLA_WEBHOOK_SECRET || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) =>
+      s.startsWith('test:')
+        ? { secret: s.slice(5).trim(), test: true }
+        : { secret: s, test: false },
+    )
+    .filter((s) => s.secret.length > 0);
 
 const XSOLLA_API = 'https://api.xsolla.com';
 const XSOLLA_STORE = 'https://store.xsolla.com/api';
@@ -230,19 +248,47 @@ export function resolveXsollaAmount(data: any): number {
 /** 验证 Xsolla webhook 签名（header: Authorization: Signature <hex>）
  * 官方算法：sha1(body + secret)，兼容历史 HMAC-SHA1 */
 export function verifyWebhookSignature(rawBody: string, signatureHeader: string): boolean {
-  const secret = webhookSecret();
-  if (!secret) return false;
+  const secrets = webhookSecrets();
+  if (secrets.length === 0) return false;
 
   // header 格式: "Signature <value>"
   const received = signatureHeader.replace(/^Signature\s+/i, '').trim().toLowerCase();
   if (!received) return false;
 
-  const candidates = [
-    createHash('sha1').update(rawBody + secret).digest('hex'),
-    createHmac('sha1', secret).update(rawBody).digest('hex'),
-  ].filter((c) => c.length === received.length);
-
   // 常量时间比较防时序攻击
   const bufB = Buffer.from(received);
-  return candidates.some((c) => timingSafeEqual(Buffer.from(c), bufB));
+  return secrets.some(({ secret }) => {
+    const candidates = [
+      createHash('sha1').update(rawBody + secret).digest('hex'),
+      createHmac('sha1', secret).update(rawBody).digest('hex'),
+    ].filter((c) => c.length === received.length);
+    return candidates.some((c) => timingSafeEqual(Buffer.from(c), bufB));
+  });
+}
+
+/**
+ * 判断这条 webhook 是不是「测试密钥」签的。
+ *
+ * 为什么要区分：Xsolla 后台能并存生效密钥和测试密钥，测试密钥的用途是
+ * 在后台点 Test 验证回调。但它和生效密钥一样能签出合法的 order_paid，
+ * 而 order_paid 是直接发钻石的——测试密钥一旦外泄，就等于一把刷钻钥匙。
+ *
+ * 所以测试密钥签名的通知只允许作用于沙盒账号（players.sandbox_payment），
+ * 真实玩家永远拿不到「靠测试密钥入账」这条路。
+ */
+export function isTestSecretSignature(rawBody: string, signatureHeader: string): boolean {
+  const testSecrets = webhookSecrets().filter((s) => s.test);
+  if (testSecrets.length === 0) return false;
+
+  const received = signatureHeader.replace(/^Signature\s+/i, '').trim().toLowerCase();
+  if (!received) return false;
+
+  const bufB = Buffer.from(received);
+  return testSecrets.some(({ secret }) => {
+    const candidates = [
+      createHash('sha1').update(rawBody + secret).digest('hex'),
+      createHmac('sha1', secret).update(rawBody).digest('hex'),
+    ].filter((c) => c.length === received.length);
+    return candidates.some((c) => timingSafeEqual(Buffer.from(c), bufB));
+  });
 }
