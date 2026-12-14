@@ -15,7 +15,7 @@
   `scripts/app/audio_bus.gd`、`scripts/app/haptics.gd`
 
 判定口径沿用 `README.md`：**一致 / 语义不同 / 缺失**；影响 **P0–P3**。
-本次只读审计，未修改任何源码。
+本次只读审计，未修改任何源码（唯一例外：§3.6 记录的 P0 在审计期间由他人修复，本报告已按修复后代码复核）。
 
 ---
 
@@ -109,7 +109,7 @@
 | 支付回跳 | `home_screen.dart:113-119` 首页 `_init` 消费 Xsolla status → `context.go('/shop/shop')` | `boot_screen.gd:133-144` + `169-186` 开屏内判定 → `Router.go("shop")` | 一致（语义等价） | — |
 | 调试直进页面 | 无 | `boot_screen.gd:148-157` `?screen=battle` | 缺失（Flutter 侧） | P3 仅本机验收 |
 | Web 外壳交棒 | `web/index.html:264-274` 监听 `flutter-first-frame` + 600ms | `boot_screen.gd:35-36` 主动 `window.mfBootDone()` | **语义不同** | P2：Godot 4.7 只隐藏不删除 DOM，靠主动调用交棒；两条链路互不兼容，改外壳必须同时改两处 |
-| 语言初始化时机 | `main.dart:95-96` 在读 prefs **之后**加载界面语言 | `locale_service.gd:34-38` 在 `_ready` 里只加载 en，随后改 `code` | **语义不同（有 bug）** | **P0** 见 §3.6 |
+| 语言初始化时机 | `main.dart:95-96` 在读 prefs **之后**加载界面语言 | `locale_service.gd:38-42` 先定语言再 `_load_all()`（旧版顺序颠倒，已修） | 一致 | 见 §3.6 修复记录 |
 | 版本号来源 | `pubspec.yaml:4` `1.1.9+19` | `app_config.gd:5` 硬编码 `"1.1.9"` + `project.godot:10` `config/version="1.1.9"` | **语义不同** | **P1**：`app_config.gd:4` 注释写「版本只留一处：project.godot」，但显示（`boot_screen.gd:88`、`settings_screen.gd:273`）与强更判定（`update_check.gd:54`）读的都是硬编码常量，改 `project.godot` 不生效 |
 | 首启新手引导 | `home_screen.dart:103-112` 读 `tutorial_done`（置位 `:299`） | `main_menu.gd:57` `TutorialOverlay.maybe_show()` | 一致 | — |
 | 启动埋点 | `main.dart:73` `app_boot` + `main.dart:106` `l10n_miss` | `main_menu.gd:53-56` `home_ready`（含 `boot_ms`、`is_guest`） | 语义不同 | P2：Godot 无 `app_boot`/`l10n_miss` 事件名，后台留存口径按 Flutter 事件名建表会对不上 |
@@ -203,7 +203,7 @@ Godot 场景常量：`app_config.gd:9-28`。
 | 回退语言 | 缺 key → `_enData`（`locale_service.dart:79-84`） | 缺 key → `_lookup(FALLBACK, key)`（`locale_service.gd:104-106`） | 一致 | — |
 | 兜底文案 | 人话化 key 末段 + 调用方 fallback（`locale_service.dart:117-125`） | 先 fallback 再 key 末段（`locale_service.gd:112-114`） | 语义不同（优先级相反） | P3：Godot 优先用数据里的中文原名，Flutter 优先调用方 fallback |
 | 缺口上报 | `missingKeys` 集合 + 15s 后 `l10n_miss` 事件（`main.dart:106-114`） | `_missing_keys` + `Analytics.track_l10n_miss`（`locale_service.gd:108-111`） | 一致 | — |
-| 按需加载 | `init()` 只读 `en` + 当前语言（`locale_service.dart:34-45`） | `_load_all()` 只读 `en`（`locale_service.gd:53-55`） | 一致（都是按需） | 但 Godot 的按需**没有被补上**，见 §3.6 |
+| 按需加载 | `init()` 只读 `en` + 当前语言（`locale_service.dart:34-45`） | `_load_all()` 读「当前语言 + en」（`locale_service.gd:59-61`） | 一致（都是按需） | 见 §3.6 |
 | 数据型文案包装 | 无（调用点直接 `t('card.${id}.name')`） | `card_name/card_desc/hero_name/...`（`locale_service.gd:132-191`） | 语义不同 | P3 |
 | 占位符替换 | 手写 `{k}` 扫描（`locale_service.dart:92-110`） | `str.replace("{k}")`（`locale_service.gd:115-116`） | 一致 | — |
 
@@ -215,7 +215,7 @@ Godot 场景常量：`app_config.gd:9-28`。
 | 生效方式 | `init()` 重新读文件 + `localeVersion.value++` 触发 `GoRouter.refreshListenable`（`main.dart:196`）→ 整树重建 | `set_locale()` → `_ensure_loaded()` + `locale_changed` 信号 → 各屏自己重建（`settings_screen.gd:176-178` 调 `_rebuild()`） | 语义不同 | P3 |
 | 持久化键 | `shared_preferences['locale_code']`（`home_screen.dart:78`、`main.dart:95`） | `user://save.json` → `settings.locale`（`save_data.gd:80-83`、`locale_service.gd:89`） | **语义不同** | P2：两端不同存储，同机切换客户端语言不跟随 |
 | 是否持久化 | 是 | 是（`SaveData.set_setting` 即 `save_game()`，`save_data.gd:90-93`） | 一致 | — |
-| 首启读取 | `prefs.getString('locale_code') ?? 系统语言`（`main.dart:95`） | `SaveData.get_setting("locale", "")`，为空则用系统语言（`locale_service.gd:42-45`） | 语义不同（有 bug，见 3.6） | P0 |
+| 首启读取 | `prefs.getString('locale_code') ?? 系统语言`（`main.dart:95`） | `SaveData.get_setting("locale", "")`，为空则用系统语言（`locale_service.gd:45-51`） | 一致 | — |
 | 语言标签文案 | `English` / `简体中文` / `繁體中文` / …（`home_screen.dart:61-73`） | `English` / `中文（简体）` / `繁體中文` / …（`locale_service.gd:13-25`） | 语义不同 | P3 |
 
 ### 3.3 key 数量统计
@@ -294,40 +294,49 @@ deck_editor.last_deck    deck_editor.my_decks
 | `hero_select.*` | 4 | 卡组选择/换将 |
 | 其他 | 5 | `auth.guest_hint`、`leaderboard.empty_hint`、`nav.home`、`rarity.all`、`training.progress` |
 
-### 3.6 运行时严重问题：首启非英文玩家看到整屏英文
+### 3.6 已修复：首启非英文玩家看到整屏英文（P0，本轮已修）
 
-`locale_service.gd`：
+> **状态**：审计过程中已修复（commit `688659f`「docs(parity): … + 修语言加载顺序」）。
+> 下面保留根因与复核结论，供回归对照。
+
+**修复前**（`locale_service.gd` 旧版 `_ready`）：
 
 ```gdscript
-var code: String = FALLBACK          # :27  "en"
-
 func _ready() -> void:
-    _load_all()                      # :34 → _ensure_loaded("en") / _ensure_loaded("en")
-    code = detect_system_locale()    # :35 → 例如 "zh"，但 zh.json 从未加载
-    _apply_saved_locale.call_deferred()  # :38
+    _load_all()                      # 旧 :34 → 此时 code 还是 "en"，只加载 en.json
+    code = detect_system_locale()    # 旧 :35 → 改成 "zh"，但 zh.json 从未加载
+    _apply_saved_locale.call_deferred()
 
-func _apply_saved_locale() -> void:  # :41
+func _apply_saved_locale() -> void:  # 旧 :41
     var saved := str(SaveData.get_setting("locale", ""))
     if saved != "" and SUPPORTED.has(saved) and saved != code:
-        code = saved                 # :44 ← 直接赋值，**不调 _ensure_loaded**
+        code = saved                 # 旧 :44 ← 直接赋值，不调 _ensure_loaded
         locale_changed.emit(code)
 ```
 
-`_ensure_loaded` 只有两个调用点：`_load_all()`（`:54-55`，此时 `code` 还是 `"en"`）与
-`set_locale()`（`:93`）。因此：
+`_ensure_loaded` 当时只有两个调用点：`_load_all()`（此时 `code` 仍是 `"en"`）与
+`set_locale()`。因此：
 
-| 场景 | 结果 |
+| 修复前场景 | 结果 |
 |---|---|
 | 新装 + 中文系统（`saved == ""`） | `code="zh"`，`_dicts` 只有 `en` → `t()` 一路回退英文 → **整屏英文** |
-| 已存语言 == 系统语言（如都 `zh`） | `SaveData._apply_settings` → `set_locale("zh")`，`target == code` 早退（`:90-91`）→ **仍不加载 zh.json** → 整屏英文 |
+| 已存语言 == 系统语言（如都 `zh`） | `SaveData._apply_settings` → `set_locale("zh")`，`target == code` 早退 → **仍不加载 zh.json** → 整屏英文 |
 | 已存语言 ≠ 系统语言 | `set_locale` 走 `code = target` + `_ensure_loaded(target)` → 正常 |
 
-> 只有「玩家手动把语言切到与系统语言不同」这一种情况才会真正加载该语言文案。
-> **P0**：中文/日文/德文玩家首启（以及任何「存档语言=系统语言」的启动）看到全英文界面，
-> 而 Flutter 侧 `main.dart:95-96` 是先 `init(localeCode: savedLocale)` 再 `runApp`，不存在该问题。
+**修复后**（当前 `locale_service.gd:33-51`）：先 `code = detect_system_locale()`（`:38`）
+再 `_load_all()`（`:39`），并在 `_apply_saved_locale()` 里补 `_ensure_loaded(code)`
+（`:50`）。三条路径都保证「当前 code 的词典已加载」：
 
-对照 Flutter：`LocaleService.init()` 无论 `localeCode` 取何值都会 `await loadL10nText('assets/l10n/$localeCode.json')`（`locale_service.dart:39-45`），
-失败才回退 `_enData`。
+| 当前场景 | 结论 |
+|---|---|
+| 新装 + 非英文系统 | `_load_all()` 用检测到的 code 加载 → 正常 |
+| 存档语言 == 系统语言 | 词典已在 `_load_all()` 加载过 → 正常 |
+| 存档语言 ≠ 系统语言 | `_apply_saved_locale()` 补 `_ensure_loaded` → 正常 |
+
+**复核**：`locale_service.gd:38-42,45-51,59-73` 已无「只加载 en」的路径；
+与 Flutter 侧 `LocaleService.init()`（`locale_service.dart:39-45`，无论哪个 code 都先加载该文件）
+行为一致。**剩余风险（P3）**：切语言仍依赖各屏自己接 `locale_changed` 重建，
+`settings_screen.gd:176-178` 显式 `_rebuild()`，其余屏不重建 → 切完语言要重进页面才更新。
 
 ### 3.7 值不一致（61 条 en）与术语分叉
 
@@ -410,12 +419,11 @@ Flutter 的全部可调项只有两处，都在首页 PopupMenu：
 
 ## 五、最严重的 5 条
 
-1. **P0｜Godot 首启非英文玩家整屏英文。** `locale_service.gd:34-35` 先 `_load_all()`（只读 `en`）
-   再把 `code` 改成系统语言，而 `_ensure_loaded` 只在此处与 `set_locale()` 被调用；
-   `_apply_saved_locale()` 直接赋值 `code` 不加载（`:44`），`set_locale()` 在
-   `target == code` 时早退（`:90-91`）。结果：新装 + 中文系统、或「存档语言 == 系统语言」
-   两种路径下 `zh.json` 从未被读入，`t()` 全部回退英文。Flutter 侧
-   `locale_service.dart:39-45` 无论哪个 code 都先加载该文件。
+1. **P0（已修）｜Godot 首启非英文玩家整屏英文。** 旧版 `_ready` 先 `_load_all()`（此时
+   `code` 还是 `en`）再把 `code` 改成系统语言，`_apply_saved_locale()` 又只赋值不加载，
+   导致 `zh.json` 从未被读入、`t()` 全部回退英文。现已在 `locale_service.gd:38-51`
+   改为「先定语言再加载 + 存档切语言补 `_ensure_loaded`」，三条启动路径复核通过
+   （详见 §3.6）。**剩余 P3**：非设置页的其他屏切语言后不重建，需重进页面才更新。
 
 2. **P1｜Godot 英雄统计页不可达。** `router.gd:97` 有 `hero_stats` 映射、`hero_stats.tscn`
    也存在，但全仓库没有任何 `Router.go("hero_stats")`；Flutter 侧从
@@ -451,6 +459,6 @@ Flutter 的全部可调项只有两处，都在首页 PopupMenu：
 5. 参数：Flutter `?mode=pk` 与 `extra: Hero` 在 Godot 全部丢失（无 `payload.mode`、只传 hero 字符串 id）；法律页返回硬编码 `settings`。
 6. 本地化 key：Godot 1908 覆盖 Flutter 1801，**Godot 缺失 0 条**；反向 Flutter 缺 107 条（`shop.*` 14、`txn.*` 14、`bp.*` 11、`deck_editor.*` 9、`quest.q_*` 9、`splash.*` 9…）。
 7. 本地化值：61 条同名 key 文案不同（`💰→◆` 18、`✅→✓` 7、`Gems→Diamonds` 23、措辞/`home.title` 其余），Godot 侧内部一致。
-8. **P0**：Godot `locale_service.gd:34-35,44,90-93` 的加载顺序导致「新装 + 非英文系统」和「存档语言==系统语言」两种启动整屏英文。
-9. 设置：Flutter 无设置页（语言/静音在首页菜单），静音不持久化、音量写死；Godot 02 设置页并有 4 个 Flutter 不存在的可调项，全部落 `user://save.json`。
+8. **P0（已修，commit `688659f`）**：Godot `locale_service.gd` 原加载顺序导致「新装 + 非英文系统」「存档语言==系统语言」两种启动整屏英文；现为「先定语言再加载」（`:38-51`），复核通过。
+9. 设置：Flutter 无设置页（语言/静音在首页菜单），静音不持久化、音量写死；Godot 有独立设置页且多出 4 个 Flutter 不存在的可调项，全部落 `user://save.json`。
 10. 另：`save_data.gd:30` 的 `animations` 是死键（代码读 `motion`）；`app_config.gd:5` 版本号与 `project.godot:10` 双源且显示值读硬编码常量；Flutter 无版本检查。

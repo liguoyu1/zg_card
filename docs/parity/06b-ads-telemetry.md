@@ -66,9 +66,9 @@
 | 行为点 | Flutter (file:line) | Godot (file:line) | 判定 | 影响 |
 |---|---|---|---|---|
 | 提交接口 | `support_service.dart:36-48` `POST /api/support/tickets`，Bearer 鉴权 | `api_client.gd:654-668` 同接口（`post(..., true)`） | 一致 | — |
-| 字段：message | 文本域 2000 上限（`support_service.dart:86-88`；服务端 `[...].ts:359` 也校验 2000） | `main_menu.gd:884-891` `TextEdit`；`shop_screen.gd:482-486` **无 2000 字符限制**，服务端 400 → 显示「提交失败」 | 语义不同 | P2：超长文案在 Godot 侧只得到笼统失败提示 |
+| 字段：message | 文本域 2000 上限（`support_service.dart:86-88`；服务端 `[...].ts:359` 也校验 2000） | `main_menu.gd:884-891`、`shop_screen.gd:482-486` 两处 `TextEdit` 均**无字符上限**；服务端返回 `{error:'message too long'}` → `_ok()` 为 false → 只弹「提交失败」 | 语义不同 | P2：玩家不知道是字数超限，重试必然再失败 |
 | 字段：contact | `support_service.dart:95-101` | `main_menu.gd:892-894`、`shop_screen.gd:487-489` | 一致 | — |
-| 字段：category | `shop_screen.dart:108` 传 `'payment'`；`home_screen.dart:503` 不传 | `shop_screen.gd:502` 传 `category`（`_open_support(category)`）；`main_menu.gd:911` 不传 | 一致（分流对齐） | — |
+| 字段：category | `shop_screen.dart:108` 传 `'payment'`；`home_screen.dart:503` 不传 | `shop_screen.gd:433` `_support_dialog("payment")` → `:502` 透传；`main_menu.gd:911` 不传 | 一致（分流对齐） | — |
 | 字段：platform | `support_service.dart:20-26,46` → `web/ios/android/other` | `api_client.gd:669-678` `_platform_name()` → `web/ios/android/other`（**不带 godot_ 前缀**） | 一致 | — |
 | 未登录门槛 | `home_screen.dart:502-511`：未登录提示 `home.login_first_support` | 商店入口有：`shop_screen.gd:475-478` 先查 `Api.has_account()` 再弹 `home.login_first_support`；主页入口没有：`main_menu.gd:906-915` 直接提交，`api_client.gd:656-657` 返回 `reason=login` 后统一弹「提交失败」 | 语义不同（仅主页入口） | P2：主页点客服的游客只看到「失败」，不知道要先登录 |
 | 附件上传 | **无**（无 multipart、无图片选择器） | **无** | 一致 | P3：两端都不支持截图附件，服务端 `[...].ts:357-366` 也只收 JSON |
@@ -120,7 +120,7 @@ Flutter `Ev` 全集（`lib/data/analytics/analytics_event.dart:8-51`）＝ 16 �
 | 事件类别 | Flutter | Godot | 判定 | 影响 |
 |---|---|---|---|---|
 | 登录 / 注册 / 登出 | **无**（`Ev` 无对应常量；`Analytics.setAccountId` 只换归属，不发事件） | **无** | 一致（共同缺失） | P1：无法测注册转化率；「为什么没人注册」只能靠猜。Godot 不需要补，**两端一起补才有意义** |
-| 购买 / IAP / 兑换 | **无**（`xsolla_payment_service.dart`、`iap` 无 Analytics 调用） | **无**（`iap.gd` 只调 `Analytics` 0 次） | 一致（共同缺失） | P1：付费漏斗完全空白，收入归因只能看服务端流水（`transactions`），看不到「谁点开商店没买」 |
+| 购买 / IAP / 兑换 | **无**（`xsolla_payment_service.dart` 无 Analytics 调用；`Ev` 无购买类常量） | **无**（`iap.gd` 无 Analytics 调用） | 一致（共同缺失） | P1：付费漏斗完全空白，收入归因只能看服务端流水（`transactions`），看不到「谁点开商店没买」 |
 | 对局 | 有（battle_start/begin/end + match_*） | 有 | 一致 | — |
 | 广告 | 有（`/api/ad-event`，非 analytics 通道） | 有（同上） | 一致（通道一致，取值不同→见 §1.4） | P1 |
 | 崩溃 / 异常 | **无**（无 Crashlytics/Sentry，`FlutterError.onError` 未接埋点） | **无**（`godot_client` 无崩溃上报） | 一致（共同缺失） | P2：线上崩溃只能靠商店后台的粗粒度数据 |
@@ -140,7 +140,7 @@ Flutter `Ev` 全集（`lib/data/analytics/analytics_event.dart:8-51`）＝ 16 �
 | **公告语言映射** | `announcement_bar.dart:72-73`：`zh`/`zh_TW`→`zh`，其余一律 `en`（英文兜底） | `main_menu.gd:997` 传 `Locale.code`（`ja`/`de`/`th`…原样） | **语义不同** | **P1**：服务端 `database.ts:1441-1455` 按 `locale` **精确匹配**，库里只有 `zh`/`en` 两套公告 → 日/德/俄/泰等 8 种语言玩家在 Godot 侧**完全看不到公告**，Flutter 侧能看到英文公告 |
 | 公告展示位置 | 主页顶栏下方的独立横条（`home_screen.dart:289`，`announcement_bar.dart:99-110`），多条每 4s 轮播（`:83-88`） | 顶栏副行单行文本 + `▸` 展开全文（`main_menu.gd:996-1010,1043-1050`），**只取第 1 条** | 语义不同 | P2：Godot 只显示第一条公告（`_news_items[0]`），第 2 条起玩家永远看不到 |
 | 公告刷新时机 | 主页 tab 激活时重拉（`announcement_bar.dart:59-64`） | `_load_news()` 调用点固定（`main_menu` 构建时一次，无激活重入） | 语义不同 | P3 |
-| 公告字形清洗 | **无**（服务端标题带 emoji 直接渲染；Web CanvasKit 依赖 gstatic Noto 兜底字体，国内常拉不到 → 豆腐块） | `main_menu.gd:1002-1007,1045-1047` 走 `text_sanitizer.gd:25-55` 按随包字体 `has_char()` 逐字剔除 | 语义不同（Godot 更好） | P2：Flutter Web 公告标题可能出现方框，Godot 已解决 |
+| 公告字形清洗 | **无**（服务端标题带 emoji 直接渲染；Web 端回退字体来自 CanvasKit 的 gstatic Noto 下载，国内常拉不到 → 豆腐块） | `main_menu.gd:1002-1007,1045-1047` 走 `text_sanitizer.gd:25-55` 按随包字体 `has_char()` 逐字剔除 | 语义不同（Godot 更好） | P2：Flutter Web 公告标题可能出现方框，Godot 已解决 |
 | 后台发布公告 | `POST /api/admin/announcements`（`[...].ts:761-767`，`x-admin-key`） | 同一服务端 | 一致 | — |
 | 「活动」类功能（限时/节日活动） | 无（`activity_service.dart` 只有 checkin + announcements） | 无 | 一致（共同缺失） | P3：所谓「活动」目前就是打卡 + 公告 |
 
@@ -172,7 +172,7 @@ Flutter `Ev` 全集（`lib/data/analytics/analytics_event.dart:8-51`）＝ 16 �
 
 | 行为点 | Flutter (file:line) | Godot (file:line) | 判定 | 影响 |
 |---|---|---|---|---|
-| 字体声明 | `app_theme.dart:112` `static const String fontFamily = 'NotoSansSC'`——**但全仓库无任何地方使用**（`ThemeData` 未设 `fontFamily`，`pubspec.yaml` 无 `fonts:` 段） | 随包 4 个子集字体（`godot_client/assets/fonts/ui_regular.ttf` 等，`boot_loader.gd:19-24`），`project.godot:46-47` 开 MSDF | 语义不同 | **P1**：Flutter 的字体常量是死代码，Web 端实际依赖浏览器/gstatic 回退字体；中文正常但 emoji/泰文/生僻字易缺 |
+| 字体声明 | `app_theme.dart:112` `static const String fontFamily = 'NotoSansSC'`——**但全仓库无任何地方使用**（`ThemeData` 未设 `fontFamily`，`pubspec.yaml` 无 `fonts:` 段） | 随包 4 个子集字体（`godot_client/assets/fonts/ui_regular.ttf` 等，`boot_loader.gd:19-24`），`project.godot:46-47` 开 MSDF | 语义不同 | **P1**：Flutter 的字体常量是死代码，Web 端实际靠 Flutter Web 自带回退（CanvasKit 从 gstatic 拉 Noto）+ 浏览器字体；国内网络拉不到时 emoji/生僻字会画方框 |
 | 缺字形兜底 | **无**（无逐字 `hasGlyph` 检查、无清洗；Flutter Web 缺字形画 □） | `text_sanitizer.gd:25-55` 逐字符 `Font.has_char()`，剔掉不支持字符 + 变体选择符/ZWJ/肤色修饰；整条 emoji 时返回空串避免「公告 \|」 | 语义不同（Godot 更好） | P2 |
 | 兜底覆盖范围 | — | 仅 3 处调用：`main_menu.gd:523`（风味文案）、`:1002,1004,1045,1047`（公告） | 语义不同 | P2：卡名/战力数字/任务文案仍不经过清洗，Godot 的机制没铺开 |
 | 泰文 | 无专门处理 | `ui_thai.ttf` 已随包（`boot_loader.gd:23`）**且**已进 UI 字体回退链（`ui_kit.gd:164-173`，并把 `allow_system_fallback=true`）；但 `text_sanitizer.gd:15-16` 的 `_load_fonts()` 只载 regular/title/symbols，**不含** `ui_thai.ttf` → 泰文会被判为「缺字形」而删除 | **语义不同（缺陷）** | **P1**：UI 本来画得出泰文，是清洗器把它删空 → 泰语玩家公告条为空（`main_menu.gd:1002-1010` 判空后整条隐藏）。同一函数还漏了系统回退字体，生僻字同理 |
@@ -182,7 +182,7 @@ Flutter `Ev` 全集（`lib/data/analytics/analytics_event.dart:8-51`）＝ 16 �
 | 行为点 | Flutter (file:line) | Godot (file:line) | 判定 | 影响 |
 |---|---|---|---|---|
 | 版本检查接口 | `GET /api/version`（`[...].ts:177`） | `api_client.gd:691-697` `version_info()` | 一致 | — |
-| 版本比较与提示 | Flutter 侧未做强制升级弹窗（仅商店/关于页显示版本） | `update_check.gd:7-50`：`is_newer`/`is_below` + 同一版本只提示一次 + `minSupported` 强制 | 语义不同（Godot 新增） | P3：Godot 更严；Flutter 无强制升级，老版本协议可能打崩服务端 |
+| 版本比较与提示 | Flutter 侧未做强制升级弹窗（仅商店/关于页显示版本） | `update_check.gd:7-50`：`is_newer`/`is_below` + 同一版本只提示一次 + `minSupported` 强制 | 语义不同（Godot 新增） | P3：Godot 多了 `minSupported` 强制门；Flutter 只能靠商店自动更新，服务端协议一旦不兼容老版本没有任何拦截手段 |
 | 存档版本 | `save_manager.dart:23` `save_version` + 服务端 `GET /api/save/version`（`[...].ts:305`） | `cloud_save.gd:103-160` `upload_now/restore_if_fresh` + `api_client.gd:415-421` `save_version()` | 一致 | — |
 | 设备信息上报 | `device_report_service.dart:27-55` `POST /api/device-report`（启动 `main.dart:157`、登录 `login_screen.dart:73`、支付回跳 `xsolla_callback_screen.dart:64`） | **无**（`godot_client` 无 device-report 调用） | **两端都无效**：服务端**没有 `/api/device-report` 路由**（`server/routes/api/[...].ts` 全文无此路径）→ Flutter 三次调用全是 404（`catch` 静默吞掉） | P3：两端都没有设备画像数据；Flutter 白花 3 个请求，Godot 干脆不写。清理或补服务端，二选一 |
 | 应用配置 | `lib/core/api_config.dart`（baseUrl） | `godot_client/scripts/app/app_config.gd`（94 行，baseUrl + 端点） | 一致 | — |
@@ -191,7 +191,7 @@ Flutter `Ev` 全集（`lib/data/analytics/analytics_event.dart:8-51`）＝ 16 �
 
 ## 六、摘要（10 行内）
 
-1. 广告：Flutter Web 仍有**页内横幅**（9 屏 10 处）+ 战后激励位；Godot 横幅被 `WEB_BANNER_ENABLED=false` 关死，插屏两端都是死代码——**只剩激励位一条收入线**。
+1. 广告：Flutter Web 仍有**页内横幅**（6 屏 9 处）+ 战后激励位；Godot 横幅被 `WEB_BANNER_ENABLED=false` 关死，插屏两端都是死代码——**只剩激励位一条收入线**。
 2. 广告事件口径**分裂**：placement（`ad_gold_bonus` vs `gold_bonus`）与 outcome（4 态 vs 2 态）都不同，`/api/ad-stats` 报表被撕成两半。
 3. Godot 原生端广告不静音、不预载插屏、不判断 `available()` 就显示按钮。
 4. 客服工单：接口、字段、category 分流、售后外部跳转都对齐；**两端都没有历史工单与附件**；Godot 主页入口漏了「请先登录」引导。
@@ -206,7 +206,7 @@ Flutter `Ev` 全集（`lib/data/analytics/analytics_event.dart:8-51`）＝ 16 �
 
 | # | 问题 | 证据 | 影响 | 修法 |
 |---|---|---|---|---|
-| 1 | **Godot 多语言玩家看不到公告** | `main_menu.gd:997` 传 `Locale.code`（ja/de/…）→ `database.ts:1441-1455` 按 `locale` 精确查 → 空；Flutter `announcement_bar.dart:71-73` 明确 `zh/zh_TW→zh，其余→en` | P1：非中英玩家运营公告 100% 触达失败 | 照抄 Flutter 映射：`zh/zh_TW→zh`，其余→`en` |
+| 1 | **Godot 多语言玩家看不到公告** | `main_menu.gd:997` 传 `Locale.code`（ja/de/…）→ `database.ts:1441-1455` 按 `locale` 精确查 → 空；Flutter `announcement_bar.dart:72-73` 明确 `zh/zh_TW→zh，其余→en` | P1：非中英玩家运营公告 100% 触达失败 | 照抄 Flutter 映射：`zh/zh_TW→zh`，其余→`en` |
 | 2 | **广告事件口径分裂，收益报表不可用** | placement `ad_service.dart:15` vs `ad_service.gd:21`；outcome `ad_service_web.dart:65-99`（opened/blocked/no_hook/adblocked）vs `ad_service.gd:60`（shown/unavailable）；分组 SQL `[...].ts:906-918` | P1：无法判断「广告没展示」的真实原因（拦截/无钩子/VPN），正是 `ad_event_service.dart:8-11` 注释要解决的问题 | Godot 改用与 Flutter 完全相同的 placement/outcome 常量；服务端 `ad-stats` 做一次历史值归一 |
 | 3 | **`day_return` 缺失 → D1/D7 留存算不出来** | Flutter `analytics.dart:64-81`；Godot 无任何实现，`save_data.gd` 未记 `visit_count/last_visit` | P1：重构版上线后留存指标断档，无法与老版对比 | 在 `save_data.gd` 记 last_visit/visit_count，启动时按 gapDays 发 `day_return`（白名单 `[...].ts:25-33` 已含该事件，无需改服务端） |
 | 4 | **Godot Web 埋点关页即丢** | `analytics.gd:64-84` 用 `HTTPRequest` POST；无 `pagehide`/`visibilitychange`/`NOTIFICATION_WM_CLOSE_REQUEST`；对比 `analytics_sink_web.dart:70-90` + `analytics.dart:145-149` | P1：Web 端最关键的首局漏斗后半段（battle_end 等非关键事件）大量丢失 | Web 下用 `JavaScriptBridge.eval` 调 `navigator.sendBeacon`，并在 `_notification` 里对 `WM_CLOSE_REQUEST`/`APPLICATION_PAUSED` 调 `flush()` |
