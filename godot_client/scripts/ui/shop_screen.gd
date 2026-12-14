@@ -11,8 +11,9 @@
 ##   iOS → App Store 内购（StoreKit），未接插件时如实提示，不伪造成功
 extends ScreenBase
 
-## 已拥有商品的置灰系数。灰但不隐形 —— 玩家要能看清自己买到了什么。
-const OWNED_DIM := Color(0.62, 0.62, 0.62)
+## 已拥有商品的置灰系数。与 Flutter 版一致（商店里 Opacity(0.5) + onTap 置空），
+## 灰但不隐形 —— 玩家要能看清自己买到了什么。
+const OWNED_DIM := Color(0.5, 0.5, 0.5)
 
 const RARITY_FILTERS := ["all", "common", "rare", "epic", "legendary"]
 

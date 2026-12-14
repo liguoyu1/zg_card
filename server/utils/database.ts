@@ -1204,7 +1204,13 @@ export async function purchasePlayerAsset(
 export async function savePlayerArchive(odID: string, data: any) {
   try {
     if (!data || typeof data !== 'object') return { error: 'Invalid save data' };
-    // 空档（新设备默认档）视为无存档：删除云端记录，防止覆盖真实存档
+    // 默认档（新设备刚进来、还没开局）不上传 —— 与 Flutter 版一致：
+    // BalanceSyncService 里 `if (data == null || isDefaultSave(data)) return;`
+    // 只跳过上传，云端原有存档原样保留。
+    //
+    // 这里以前是 deleteMany 把云端存档**删掉**：一旦客户端在恢复存档失败的情况下
+    // 先把默认档传上来（启动时序出过一次这种事），玩家的卡牌、英雄、卡背就整份没了，
+    // 而且是静默的。删档这种不可逆动作不该由一次空上传触发。
     const pd = data?.playerData;
     const isEmpty =
       pd &&
@@ -1213,8 +1219,19 @@ export async function savePlayerArchive(odID: string, data: any) {
       (!Array.isArray(pd.unlockedCards) || pd.unlockedCards.length === 0) &&
       (!Array.isArray(pd.unlockedHeroes) || pd.unlockedHeroes.length <= 1);
     if (isEmpty) {
-      await prisma.playerSave.deleteMany({ where: { playerId: odID } });
-      return { success: true, cleared: true };
+      return { success: true, skipped: true };
+    }
+    // 英雄归属是服务端独占字段：只能由 /api/shop/buy-hero 写入。
+    //
+    // 旧版客户端把「全部 21 位英雄」无脑塞进整包存档上传（当时客户端没有逐个
+    // 解锁的概念），结果所有人的存档都变成「全英雄」——商店的购买记录失去意义，
+    // 玩家重装后还会看到自己没买过的英雄全解锁。
+    // 这里一律沿用库里已有的列表，忽略上传值；新账号才接受客户端那份。
+    const existing = await prisma.playerSave.findUnique({ where: { playerId: odID } });
+    const existingPd = (existing?.data as any)?.playerData;
+    if (existing && existingPd && Array.isArray(existingPd.unlockedHeroes)) {
+      if (!data.playerData || typeof data.playerData !== 'object') data.playerData = {};
+      data.playerData.unlockedHeroes = existingPd.unlockedHeroes;
     }
     const saved = await prisma.playerSave.upsert({
       where: { playerId: odID },

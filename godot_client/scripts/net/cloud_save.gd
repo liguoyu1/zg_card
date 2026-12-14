@@ -176,14 +176,22 @@ func restore_if_fresh() -> bool:
 			if cid != "" and int(Meta.collection.get(cid, 0)) <= 0:
 				Meta.collection[cid] = 1
 				changed = true
-	# 英雄：这是商店卖的东西，重装/清缓存后必须能读回来。
-	# 之前这里完全没有 unlockedHeroes，购买记录只存在本地，一清缓存就没了。
-	if pd.get("unlockedHeroes") is Array:
+	# 英雄：商店逐个卖，服务端是权威（buy-hero 由服务端记账，上传时服务端会忽略
+	# 客户端这份列表）。所以这里以云端为准覆盖本地，而不是取并集 ——
+	# 并集会把「旧客户端无脑上报全 21 位」那份脏数据永久留在本地。
+	# 初始英雄（孙膑）永远保留，云端列表为空时不覆盖。
+	if pd.get("unlockedHeroes") is Array and not (pd["unlockedHeroes"] as Array).is_empty():
+		var heroes: Array = []
 		for hid in pd["unlockedHeroes"]:
 			var sid_h := str(hid)
-			if sid_h != "" and not Meta.unlocked_heroes.has(sid_h):
-				Meta.unlocked_heroes.append(sid_h)
-				changed = true
+			if sid_h != "" and not heroes.has(sid_h):
+				heroes.append(sid_h)
+		for st in ShopDefs.STARTER_HEROES:
+			if not heroes.has(str(st)):
+				heroes.append(str(st))
+		if heroes != Meta.unlocked_heroes:
+			Meta.unlocked_heroes = heroes
+			changed = true
 	# 服务端记录过的付费资产要能读回来，否则重装就白买了
 	if pd.get("unlockedCardbacks") is Array:
 		for cb in pd["unlockedCardbacks"]:
