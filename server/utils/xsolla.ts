@@ -6,25 +6,39 @@ const API_KEY = process.env.XSOLLA_API_KEY || '';
 const PROJECT_ID = process.env.XSOLLA_PROJECT_ID || '';
 // Login 验证用 UUID（数字支付 project_id 不适用于 Login API）
 const LOGIN_PROJECT_ID = process.env.XSOLLA_LOGIN_PROJECT_ID || PROJECT_ID;
-/** Webhook 签名密钥。支持多个（逗号分隔），任一匹配即通过。
- *  用途：Xsolla 后台可以并存「生效中」和「测试用」两把密钥，
- *  切换密钥时也不必停机——先把新密钥加进来，等 Xsolla 侧确定用它再删旧的。
+/**
+ * Webhook 签名密钥：生产与沙盒**分开配置**，不再混在一个变量里用 `test:` 前缀区分。
  *
- *  写法：生效密钥直接写，测试密钥加 `test:` 前缀。
- *    XSOLLA_WEBHOOK_SECRET=q3Cu...L2mY,test:zgcard2的值
- *  带 test: 前缀的密钥签出来的通知只能作用于沙盒账号（见 isTestSecretSignature），
- *  避免测试密钥变成一把能给真实玩家刷钻石的钥匙。 */
-const webhookSecrets = (): { secret: string; test: boolean }[] =>
-  (process.env.XSOLLA_WEBHOOK_SECRET || '')
+ *   XSOLLA_WEBHOOK_SECRET          生产/正式密钥（Xsolla 后台 Active 那把）
+ *   XSOLLA_WEBHOOK_SECRET_SANDBOX 沙盒/测试密钥（只用于本地或测试服务验签）
+ *
+ * 为什么要拆：混在一个变量里时，沙盒密钥与生产密钥拥有完全相同的验签权限，
+ * 一旦沙盒密钥泄漏就等于拿到一把能给真实玩家刷钻的钥匙。拆开后，
+ * 沙盒密钥签出的通知必须额外满足「目标账号 sandboxPayment」才能入账
+ * （见 isSandboxSecretSignature 与路由层 viaSandboxKey 分支）。
+ *
+ * 每个变量仍兼容逗号分隔多把密钥，用于密钥轮换期间新旧并存、不停机切换。
+ * 注意：Xsolla 后台一个项目同一时刻只有一把 Active 密钥，沙盒支付和
+ * 真实支付都用它签名；这里的「生产/沙盒」是我们配置层的隔离语义，
+ * 不代表 Xsolla 侧有两套独立密钥。
+ */
+const parseSecrets = (raw: string): string[] =>
+  raw
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean)
-    .map((s) =>
-      s.startsWith('test:')
-        ? { secret: s.slice(5).trim(), test: true }
-        : { secret: s, test: false },
-    )
-    .filter((s) => s.secret.length > 0);
+    .filter(Boolean);
+
+const productionWebhookSecrets = (): string[] =>
+  parseSecrets(process.env.XSOLLA_WEBHOOK_SECRET || '');
+
+const sandboxWebhookSecrets = (): string[] =>
+  parseSecrets(process.env.XSOLLA_WEBHOOK_SECRET_SANDBOX || '');
+
+/** 所有可用于验签的密钥，附带来源标记 */
+const webhookSecrets = (): { secret: string; sandbox: boolean }[] => [
+  ...productionWebhookSecrets().map((secret) => ({ secret, sandbox: false })),
+  ...sandboxWebhookSecrets().map((secret) => ({ secret, sandbox: true })),
+];
 
 const XSOLLA_API = 'https://api.xsolla.com';
 const XSOLLA_STORE = 'https://store.xsolla.com/api';
@@ -275,12 +289,11 @@ export async function handleUserValidation(
       body: { error: { code: 'INVALID_USER', message: 'Invalid user' } },
     };
   }
-  // 成功一律回 204 空响应体。
-  // 官方 user-validation 接口的 responses 只声明了 204（成功）/400/500，
-  // 没有 200。通用说明虽然写「200、201、204 都算成功」，但按接口 schema 返回
-  // 200+JSON 实测会让 Xsolla 认为该通知未被规范处理，
-  // 进而中断后续 order_paid 的推送。这里统一收敛到 204。
-  return { status: 204, body: {} };
+  // 成功必须回 200。
+  // 依据 Xsolla 后台「测试 webhook」的实际断言，而不是 API schema 的字面声明：
+  // 该页面明确写着「艾克索拉请求检查现有用户时，项目必须响应 HTTP 代码 200」。
+  // 曾经改成 204（照 OpenAPI responses 只有 204 推断）导致后台测试项直接判定失败。
+  return { status: 200, body: { user: { id: String(uid) } } };
 }
 
 /**
@@ -310,6 +323,30 @@ export function lookupGemSku(raw: string): number | undefined {
 /** 从 order_paid/payment webhook 解析应发放的钻石数
  * 仅按 SKU 映射发钻 = 套餐钻石 + 活动赠送（与 iOS IAP_GEM_MAP 同表，如 gem_300 → 350）；
  * 无 SKU 返回 0，不发钻 */
+/**
+ * 金额容差匹配：把实付金额按套餐价换算成钻石数。
+ *
+ * 为什么需要容差：Xsolla 的 payment 通知里 purchase.total.amount 是**实付总额**，
+ * 会含销售税/货币换算尾差（例如 $9.99 的套餐实付 $10.79，或汇率换算出 9.9887）。
+ * 原来用 paid.toFixed(2) 精确查表，金额一有偏差就直接掉到 0，
+ * 触发「无法解析金额」返回 500，后台测试里「支付校验」那一项于是失败。
+ * 这里改为找最接近的套餐价，偏差在 15% 以内即认定为该套餐。
+ */
+function matchGemSkuByPaidAmount(paid: number): string | undefined {
+  const exact = GEM_PRICE_MAP[paid.toFixed(2)];
+  if (exact) return exact;
+
+  let best: { sku: string; diff: number } | undefined;
+  for (const [priceStr, sku] of Object.entries(GEM_PRICE_MAP)) {
+    const price = Number(priceStr);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    const diff = Math.abs(price - paid) / price;
+    if (!best || diff < best.diff) best = { sku, diff };
+  }
+  // 15% 容差：足够覆盖税率与汇率尾差，又不至于把 $9.99 认成 $4.99（差 100%）
+  return best && best.diff <= 0.15 ? best.sku : undefined;
+}
+
 export function resolveXsollaAmount(data: any): number {
   const vc = data?.purchase?.virtual_currency ?? {};
   const item = data?.items?.[0] ?? {};
@@ -322,8 +359,8 @@ export function resolveXsollaAmount(data: any): number {
   // 这是本项目唯一能认商品的地方：拿不到金额就发不了钻石，
   // 所以宁可返回 0 让调用方报错重试，也不要凭数量瞎猜。
   const paid = Number(data?.purchase?.total?.amount ?? data?.purchase?.checkout?.amount ?? 0);
-  if (paid > 0) {
-    const byPrice = GEM_PRICE_MAP[paid.toFixed(2)];
+  if (Number.isFinite(paid) && paid > 0) {
+    const byPrice = matchGemSkuByPaidAmount(paid);
     if (byPrice) return GEM_SKU_MAP[byPrice];
   }
 
@@ -333,50 +370,47 @@ export function resolveXsollaAmount(data: any): number {
     : 0;
 }
 
-/** 验证 Xsolla webhook 签名（header: Authorization: Signature <hex>）
- * 官方算法：sha1(body + secret)，兼容历史 HMAC-SHA1 */
-export function verifyWebhookSignature(rawBody: string, signatureHeader: string): boolean {
-  const secrets = webhookSecrets();
-  if (secrets.length === 0) return false;
+/** 归一化签名 header：'Signature <hex>' → 小写 hex */
+const normalizeSignature = (signatureHeader: string): string =>
+  signatureHeader.replace(/^Signature\s+/i, '').trim().toLowerCase();
 
-  // header 格式: "Signature <value>"
-  const received = signatureHeader.replace(/^Signature\s+/i, '').trim().toLowerCase();
-  if (!received) return false;
-
-  // 常量时间比较防时序攻击
+/** 用单把密钥校验签名。官方算法 sha1(body + secret)，兼容历史 HMAC-SHA1。
+ *  常量时间比较防时序攻击。 */
+function matchesSecret(rawBody: string, received: string, secret: string): boolean {
   const bufB = Buffer.from(received);
-  return secrets.some(({ secret }) => {
-    const candidates = [
-      createHash('sha1').update(rawBody + secret).digest('hex'),
-      createHmac('sha1', secret).update(rawBody).digest('hex'),
-    ].filter((c) => c.length === received.length);
-    return candidates.some((c) => timingSafeEqual(Buffer.from(c), bufB));
-  });
+  const candidates = [
+    createHash('sha1').update(rawBody + secret).digest('hex'),
+    createHmac('sha1', secret).update(rawBody).digest('hex'),
+  ].filter((c) => c.length === received.length);
+  return candidates.some((c) => timingSafeEqual(Buffer.from(c), bufB));
 }
 
 /**
- * 判断这条 webhook 是不是「测试密钥」签的。
+ * 判定这条 webhook 由哪类密钥签出：'production' | 'sandbox' | null（验签失败）。
  *
- * 为什么要区分：Xsolla 后台能并存生效密钥和测试密钥，测试密钥的用途是
- * 在后台点 Test 验证回调。但它和生效密钥一样能签出合法的 order_paid，
- * 而 order_paid 是直接发钻石的——测试密钥一旦外泄，就等于一把刷钻钥匙。
- *
- * 所以测试密钥签名的通知只允许作用于沙盒账号（players.sandbox_payment），
- * 真实玩家永远拿不到「靠测试密钥入账」这条路。
+ * 为什么要区分来源：沙盒密钥与生产密钥的验签能力完全相同，都能签出合法的
+ * order_paid，而 order_paid 直接发钻石。沙盒密钥一旦外泄，若不加限制就等于
+ * 一把给真实玩家刷钻的钥匙。所以路由层拿到 'sandbox' 时，必须额外确认
+ * 目标账号是沙盒账号（players.sandbox_payment）才允许入账。
  */
-export function isTestSecretSignature(rawBody: string, signatureHeader: string): boolean {
-  const testSecrets = webhookSecrets().filter((s) => s.test);
-  if (testSecrets.length === 0) return false;
+export function getSignatureSource(
+  rawBody: string,
+  signatureHeader: string,
+): 'production' | 'sandbox' | null {
+  const secrets = webhookSecrets();
+  if (secrets.length === 0) return null;
 
-  const received = signatureHeader.replace(/^Signature\s+/i, '').trim().toLowerCase();
-  if (!received) return false;
+  const received = normalizeSignature(signatureHeader);
+  if (!received) return null;
 
-  const bufB = Buffer.from(received);
-  return testSecrets.some(({ secret }) => {
-    const candidates = [
-      createHash('sha1').update(rawBody + secret).digest('hex'),
-      createHmac('sha1', secret).update(rawBody).digest('hex'),
-    ].filter((c) => c.length === received.length);
-    return candidates.some((c) => timingSafeEqual(Buffer.from(c), bufB));
-  });
+  for (const { secret, sandbox } of secrets) {
+    if (matchesSecret(rawBody, received, secret)) return sandbox ? 'sandbox' : 'production';
+  }
+  return null;
+}
+
+/** 验证 Xsolla webhook 签名（header: Authorization: Signature <hex>）
+ *  生产密钥与沙盒密钥任一匹配即通过。需要知道来源时用 getSignatureSource。 */
+export function verifyWebhookSignature(rawBody: string, signatureHeader: string): boolean {
+  return getSignatureSource(rawBody, signatureHeader) !== null;
 }

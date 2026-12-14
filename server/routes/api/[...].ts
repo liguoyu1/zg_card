@@ -1,7 +1,7 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
-import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment } from '../../utils/database';
-import { createPaymentToken, sanitizeReturnUrl, verifyWebhookSignature, isTestSecretSignature, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken } from '../../utils/xsolla';
+import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder } from '../../utils/database';
+import { createPaymentToken, sanitizeReturnUrl, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 import { txnContextFrom, toCents } from '../../utils/txn_context';
 
@@ -464,11 +464,13 @@ export default defineEventHandler(async (event) => {
         .catch(() => {});
 
       const sig = getRequestHeader(event, 'authorization') || '';
-      const sigOk = verifyWebhookSignature(rawBody, sig);
-      // 测试密钥签的通知只允许动沙盒账号。见 isTestSecretSignature 的注释：
-      // 测试密钥同样能签出合法 order_paid，不设限就等于给真实玩家留了个刷钻后门。
-      const viaTestKey = sigOk && isTestSecretSignature(rawBody, sig);
-      console.log('[Xsolla][webhook]', 'notification=', rawBody.slice(0, 60), 'sigOk=', sigOk, 'testKey=', viaTestKey);
+      // 记录这次是用哪把密钥验签通过的：生产 / 沙盒 / 失败。
+      // 沙盒密钥签出的通知只允许动沙盒账号（见下方 viaSandboxKey 分支）——
+      // 它同样能签出合法 order_paid，不设限就等于给真实玩家留了个刷钻后门。
+      const sigSource = getSignatureSource(rawBody, sig);
+      const sigOk = sigSource !== null;
+      const viaSandboxKey = sigSource === 'sandbox';
+      console.log('[Xsolla][webhook]', 'notification=', rawBody.slice(0, 60), 'sigOk=', sigOk, 'keySource=', sigSource);
       if (!sigOk) {
         console.error('[Xsolla][webhook] INVALID_SIGNATURE from', sig.slice(0, 24), '...');
         setResponseStatus(event, 400);
@@ -513,7 +515,7 @@ export default defineEventHandler(async (event) => {
         // 测试密钥只能给沙盒账号入账：真实玩家即使拿到测试密钥也刷不出钻石。
         // 这里返回 200 而不是 4xx —— 4xx 会让 Xsolla 反复重试一条注定失败的
         // 通知，既刷日志又没意义。拒绝的事实记在 warn 里备查。
-        if (viaTestKey) {
+        if (viaSandboxKey) {
           const target = odID ? await getPlayerProfile(String(odID)) : null;
           if (!(target as any)?.sandboxPayment) {
             console.warn(
@@ -526,7 +528,38 @@ export default defineEventHandler(async (event) => {
         }
 
         // 套餐模式：商店已售数量优先；目录模式：SKU 映射
-        const amount = resolveXsollaAmount(data);
+        let amount = resolveXsollaAmount(data);
+
+        // 旧版 payment 事件不带 virtual_currency，只带 purchase.total.amount，
+        // 光靠 payload 解析不出该发多少钻 —— 而项目级 webhook 推的恰恰是这种。
+        // 这时用「金额 + 玩家 + 最近 pending 单」反查我们自己建的订单，
+        // 拿到 sku 再换算钻数。查不到才认定真的无法处理。
+        let recoveredOrder: any = null;
+        if (amount <= 0 && odID) {
+          const paid = Number(
+            data?.purchase?.total?.amount ?? data?.purchase?.checkout?.amount ?? 0,
+          );
+          if (Number.isFinite(paid) && paid > 0) {
+            const cand = await prisma.paymentOrder.findFirst({
+              where: {
+                playerId: String(odID),
+                status: 'pending',
+                createdAt: { gt: new Date(Date.now() - 6 * 60 * 60 * 1000) },
+              },
+              orderBy: { createdAt: 'desc' },
+            });
+            // 金额差控制在 1 美分内，避免把 $9.99 的单匹配到 $0.99 上去
+            if (cand && Math.abs(Number(cand.amount) - paid) <= 0.01) {
+              recoveredOrder = cand;
+              amount = cand.gems;
+              console.warn(
+                '[Xsolla][payment] 由订单表反查补全',
+                'orderId=', cand.id, 'sku=', cand.sku, 'gems=', cand.gems, 'paid=', paid,
+              );
+            }
+          }
+        }
+
         if (!odID || amount <= 0) {
           // 解析失败不允许静默 204（Xsolla 不会重试 → 钻石永久丢失）：返回 500 触发重试并留完整日志
           console.error('[Xsolla][order_paid] PARSE_FAILED', 'odID=', odID, 'amount=', amount, 'txn=', txnId, 'payload=', JSON.stringify(data));
@@ -538,7 +571,9 @@ export default defineEventHandler(async (event) => {
         const payCtx = reqCtx(event);
         const vc: any = (data?.purchase?.virtual_currency) || {};
         const purchaseTotal: any = data?.purchase?.total || data?.purchase?.checkout || {};
-        payCtx.sku = vc?.sku ? String(vc.sku).slice(0, 64) : undefined;
+        payCtx.sku = vc?.sku
+          ? String(vc.sku).slice(0, 64)
+          : (recoveredOrder ? String(recoveredOrder.sku).slice(0, 64) : undefined);
         payCtx.orderId = String(txnId).slice(0, 64);
         // 法币金额取 purchase.total（实付），没有再退到 checkout
         const paidAmt = Number(purchaseTotal?.amount ?? vc?.amount ?? 0);
@@ -546,7 +581,7 @@ export default defineEventHandler(async (event) => {
           payCtx.amountCents = toCents(paidAmt);
           payCtx.currencyCode = String(purchaseTotal?.currency || 'USD').slice(0, 8);
         }
-        payCtx.isSandbox = viaTestKey;
+        payCtx.isSandbox = viaSandboxKey;
         payCtx.platform = 'xsolla';
 
         // 同步处理：失败返回 500，Xsolla 会重试；成功返回 204
@@ -579,9 +614,11 @@ export default defineEventHandler(async (event) => {
         console.warn('[Xsolla][webhook] UNHANDLED type=', nt);
       }
 
-      // Xsolla 推荐立即返回 204
-      setResponseStatus(event, 204);
-      return;
+      // 成功返回 200。依据 Xsolla 后台「测试 webhook」的实际断言：
+      // user_validation / payment 的成功场景都要求 HTTP 200。
+      // 之前回 204 会让后台测试项直接失败。200 同样是官方认可的成功码。
+      setResponseStatus(event, 200);
+      return { ok: true };
     }
 
     // ── 每日打卡（需登录） ──
@@ -621,6 +658,77 @@ export default defineEventHandler(async (event) => {
       const result = await setPlayerSandboxPayment(email, enabled !== false);
       if (!result) throw createError({ statusCode: 404, message: 'player not found' });
       return { ok: true, ...result };
+    }
+
+    // ── 后台管理：手工补单（webhook 丢了但 Xsolla 实际已收款） ──
+    // 用途：玩家截图显示 Xsolla「支付成功」+ 交易号，但我们一条通知都没收到。
+    // 这时凭 Xsolla 交易号补发，externalId 用交易号做幂等，
+    // 重复调用同一个交易号不会二次发放。
+    if (path === '/api/admin/credit-payment' && method === 'POST') {
+      if (!isSupportAdmin(event)) {
+        throw createError({ statusCode: 403, message: 'Forbidden' });
+      }
+      const body = await readBody(event);
+      const odID = String(body?.odID ?? '').trim();
+      const txnId = String(body?.transactionId ?? '').trim();
+      const sku = String(body?.sku ?? '').trim();
+      const amountHint = Number(body?.amount ?? 0);
+      if (!odID || !txnId) {
+        throw createError({ statusCode: 400, message: 'odID and transactionId required' });
+      }
+      // 钻数优先取 SKU 映射（可信），没有 SKU 才用调用方给的数
+      const gems = GEM_SKU_MAP[sku] ?? (amountHint > 0 ? amountHint : 0);
+      if (!gems) {
+        throw createError({ statusCode: 400, message: 'unknown sku and no amount' });
+      }
+      const res = await addGemsFromXsolla(odID, gems, txnId, {
+        sku: sku || 'manual',
+        orderId: txnId,
+        platform: 'manual-credit',
+        isSandbox: true,
+        deviceId: 'admin',
+      });
+      // 顺手把同名 pending 订单标成已付，别让它一直挂着
+      if (res?.success) {
+        await markPaymentOrder(odID, txnId, {}, 'paid', '后台按交易号补单').catch(() => {});
+      }
+      return { ok: Boolean(res?.success), gems: res?.gems, before: res?.before, transactionId: txnId };
+    }
+
+    // ── 后台管理：查看支付订单（排查「付了钱没到账」） ──
+    // 之前只有 order-status 按单号查，玩家报「充了没到账」时
+    // 根本不知道他到底建过哪些单、卡在哪一步。
+    if (path === '/api/admin/payment-orders' && method === 'GET') {
+      if (!isSupportAdmin(event)) {
+        throw createError({ statusCode: 403, message: 'Forbidden' });
+      }
+      const q = getQuery(event);
+      const take = Math.min(Number(q.limit) || 20, 100);
+      const where: any = {};
+      if (q.email) {
+        const pl = await prisma.player.findFirst({ where: { email: String(q.email) } });
+        if (pl) where.playerId = pl.id;
+      }
+      if (q.status) where.status = String(q.status);
+      const rows = await prisma.paymentOrder.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take,
+      });
+      return {
+        count: rows.length,
+        rows: rows.map((r) => ({
+          id: r.id,
+          createdAt: r.createdAt,
+          sku: r.sku,
+          gems: r.gems,
+          amount: r.amount,
+          status: r.status,
+          sandbox: r.sandbox,
+          invoiceId: r.invoiceId,
+          note: r.note,
+        })),
+      };
     }
 
     // ── 后台管理：查看 Xsolla webhook 原始记录（排查付款不到账） ──
