@@ -220,6 +220,8 @@ func _load_orders() -> void:
 ## 余额优先显示服务端权威值；拉不到（离线/未登录）才退回本地存档，
 ## 退回时也不写任何账本，页面只负责显示。
 func _load_server_balance() -> void:
+	_server_gold = -1
+	_server_gems = -1
 	if Api.player_id != "":
 		var res := await Api.balance()
 		if res is Dictionary and not res.is_empty():

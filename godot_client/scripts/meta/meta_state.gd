@@ -153,6 +153,33 @@ func load_game() -> void:
 	tutorial_done = bool(d.get("tutorial_done", false))
 
 
+## 清空本地存档，把内存里的进度恢复到「全新玩家」状态。
+##
+## 退出登录时必须调用：Api.logout() 只清了 token，存档里还留着上一个人的
+## 金币、宝石、卡组和流水。换账号或退出后进商店，界面照样显示上一个人的
+## 28600 金币 / 9956 宝石 —— 既是串号也是泄露。
+##
+## 做法：删掉 meta.json，再按脚本默认值逐字段重置。字段有三十多个且以后还会加，
+## 所以不手写清单，而是实例化一份新脚本、把它的属性值拷回来 —— 新增字段自动覆盖。
+func reset_local() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	# 静态 var 之外的所有属性都按声明时的初值恢复
+	var fresh: Object = (get_script() as Script).new()
+	if fresh != null:
+		for prop in get_property_list():
+			if not (int(prop.get("usage", 0)) & PROPERTY_USAGE_SCRIPT_VARIABLE):
+				continue
+			var name := str(prop.get("name", ""))
+			if name == "" or name.begins_with("_"):
+				continue
+			set(name, fresh.get(name))
+		fresh.free()
+	_rng = Rng.new(20261210)
+	_roll_quests()
+	changed.emit()
+
+
 func save_game() -> void:
 	var d := {
 		"gold": gold, "gems": gems, "dust": dust, "stats": stats,
