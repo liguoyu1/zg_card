@@ -13,7 +13,7 @@
 |---|---|---|
 | `01-save-account.md` | 存档 / 云同步 / 账号 / 登录 | 已完成 |
 | `02-shop-economy.md` | 商店 / 经济 / 支付 / 流水 | 已完成 |
-| `03-cards-heroes.md` | 卡牌库 / 英雄 / 卡组 / 卡池 | 审计中 |
+| `03-cards-heroes.md` | 卡牌库 / 英雄 / 卡组 / 卡池 | 已完成 |
 | `04-battle-rules.md` | 对局规则 / 效果 / AI / ELO | 已完成 |
 | `05-progression.md` | 任务 / 战令 / 成就 / 段位 / 冒险 / 训练 | 已完成 |
 | `06a-startup-l10n.md` | 启动 / 路由 / 本地化 / 设置 | 已完成 |

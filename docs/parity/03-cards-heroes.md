@@ -95,8 +95,8 @@
 | 稀有度权重 | 无（无抽卡） | `meta_defs.gd:181`：`{common:70, rare:22, epic:7, legendary:1}`，累加 100 | 缺失（Godot 专有） | P1：同上一行；权重实现见 `meta_state.gd:1077-1087`（线性扣减） |
 | 开包张数 / 价格 | — | `meta_defs.gd:180` `PACK_SIZE=5`；`meta_state.gd:1117` `PACK_PRICE=500` | 缺失（Godot 专有） | 同上 |
 | 重复卡处理（开包） | — | `open_pack` 直接 `_add_to_collection` 累加，重复即多一张（无转换/无保底） | 缺失 | P2：若保留开包，重复卡既不能分解传说也不会变尘，只能卡牌库分解（普通 5 钻） |
-| 重复卡处理（直购） | 已拥有则不可点（`shop_screen.dart:694` `isOwned ? null`） | `meta_state.gd:1032-1039` `card_count>0` 直接 `reason:"owned"` | 一致 | — |
-| 战斗胜利奖励卡 | `game_screen.dart:824-851` 生成：5% 稀有随从 / 95% 普通随从；**但只有看激励视频翻倍时才真正写档**（`:1021-1030`），普通结算只展示不入库 | `meta_state.gd:905-910`：胜局必定 `_random_pack_card("common")` 入收藏 | **语义不同** | **P1**：Godot 每胜 +1 普通卡，Flutter 仅广告翻倍 +1；卡池增长速度 Godot 明显更快，直接冲击「收集」类成就与服务端对账 |
+| 重复卡处理（直购） | 已拥有则不可点（`shop_screen.dart:696` `isOwned ? null`） | `meta_state.gd:1032-1039` `card_count>0` 直接 `reason:"owned"` | 一致 | — |
+| 战斗胜利奖励卡 | `game_screen.dart:825-851` 生成：5% 稀有随从 / 95% 普通随从；**但只有看激励视频翻倍时才真正写档**（`:1021-1030`），普通结算只展示不入库 | `meta_state.gd:905-910`：胜局必定 `_random_pack_card("common")` 入收藏 | **语义不同** | **P1**：Godot 每胜 +1 普通卡，Flutter 仅广告翻倍 +1；卡池增长速度 Godot 明显更快，直接冲击「收集」类成就与服务端对账 |
 | 战斗金币 | `game_screen.dart:845-850`：人机 50–100，PK 150–300 | `meta_state.gd:905`：`50 + rng(51)`，不区分 PK | 语义不同 | P2（属 04/05 域，此处仅记录与卡池相关的发卡口径） |
 | 卡牌直购池 | `shop_screen.dart:687-691`：排除 common → 洗牌 → `take(6)` | `shop_screen.gd:636-640`：排除 common → `cycle_pick(6, cycle_seed)` | 一致 | — |
 | 卡牌直购价格 | `shop_screen.dart:271-283`：稀有度基准 + 身材 + 关键词，`×1.5` | `meta_defs.gd:238-247`：同公式 ×1.5 | 一致 | 与 02 域一致 |
@@ -138,10 +138,10 @@
 | 行为点 | Flutter (file:line) | Godot (file:line) | 判定 | 影响 |
 |---|---|---|---|---|
 | 页面结构 | 3 个 Tab：全部 / 已有 / 心愿单（`card_library_screen.dart:112-127`） | 单页 + 叠加筛选行；心愿单是**一个筛选状态**（`collection_screen.gd:41-43,157-159`） | 语义不同 | P3：Godot 心愿单和「已拥有」不能同时看，Flutter 可切 Tab |
-| 学派筛选 | `card_library_screen.dart:328-331` 9 个 chip（含中立） | `collection_screen.gd:29-33` 同 9 项（`Enums.OWNERS` + all） | 一致 | — |
-| 拥有状态筛选 | `card_library_screen.dart:334-341`：all/owned/trial/unowned | `collection_screen.gd:36-44`：同 4 项 + wishlist | 一致（Godot 多 wishlist） | — |
+| 学派筛选 | `card_library_screen.dart:326-332` 9 个 chip（含中立） | `collection_screen.gd:29-33` 同 9 项（`Enums.OWNERS` + all） | 一致 | — |
+| 拥有状态筛选 | `card_library_screen.dart:334-340`：all/owned/trial/unowned | `collection_screen.gd:36-44`：同 4 项 + wishlist | 一致（Godot 多 wishlist） | — |
 | 类型筛选 | **无** | `collection_screen.gd:46-58`：all/minion/spell/weapon | 缺失（Godot 多） | P3：纯增益 |
-| 搜索 | `card_library_screen.dart:310-322`：按**当前语言卡名** `card.name.contains` | **无搜索框**（`collection_screen.gd` 全文无 LineEdit） | 缺失 | **P2**：196 张只能靠学派+状态筛。Godot 回归了 Flutter 已有能力 |
+| 搜索 | `card_library_screen.dart:313-325`：按**当前语言卡名** `card.name.contains` | **无搜索框**（`collection_screen.gd` 全文无 LineEdit） | 缺失 | **P2**：196 张只能靠学派+状态筛。Godot 回归了 Flutter 已有能力 |
 | 排序 | `card_library_screen.dart:167-186`：已拥有(按 `ownedOrdered` 最新优先) → 试用 → 未拥有；同组内不排序 | 无排序：`collection_screen.gd:140-160` 按 `Database.all_cards()` 的 id 顺序 | 语义不同 | **P1**：Flutter 新得的卡在「已有」页排最前；Godot 按 id 固定顺序，玩家感觉「看不到新卡」。这是本次最明显的可用性回退之一 |
 | 分页 | 无（`SliverGrid` 全量 `childCount: cards.length`，`:343-355`） | 无（`GridContainer` 全量，`collection_screen.gd:164-211`） | 一致 | 196 张都能一次滚完 |
 | 响应式列数 | 固定 `crossAxisCount: 4`（`card_library_screen.dart:348-349`） | 按可用宽度算 3–12 列（`collection_screen.gd:359-368`） | 语义不同 | P3：Godot 平板/iOS 横屏更好；手机固定 4 列 Flutter 可能偏小 |
@@ -206,8 +206,8 @@
 
 | # | 问题 | 级别 | 证据 |
 |---|---|---|---|
-| 1 | **Godot 每场胜局必发 1 张普通卡，Flutter 不发**（仅广告翻倍入库）→ 卡池/收集成就/服务端对账全面跑偏 | P1 | `meta_state.gd:905-910` vs `game_screen.dart:824-851,1021-1030` |
+| 1 | **Godot 每场胜局必发 1 张普通卡，Flutter 不发**（仅广告翻倍入库）→ 卡池/收集成就/服务端对账全面跑偏 | P1 | `meta_state.gd:905-910` vs `game_screen.dart:825-851,1021-1030` |
 | 2 | **Godot 保留开包通路（战令 `type:"pack"` → `open_pack`，权重 70/22/7/1，500 金 5 张），Flutter 无抽卡且战令领取是空发** | P1 | `meta_state.gd:1069-1122`、`meta_defs.gd:180-181`、`battle_pass_service.dart:51-64` |
 | 3 | **卡组持久化不对等**：Flutter 保存结果被路由丢弃、对局恒用预设；Godot 真落盘并用于单机对局（联机仍预设） | P1 | `app_router.dart:46` + `deck_editor_screen.dart:254` + `game_provider.dart:34-36` vs `deck_store.gd:12,47-53,266-290`、`battle_screen.gd:279-283` |
 | 4 | **游客/老档初始卡池窄化**：Godot 无游客分支（恒 H_B001、8 张试用），且无 legacy 重播种 → 老用户可能 0–1 张卡、凑不齐 30 张 | P1 | `shop_defs.gd:24`、`deck_store.gd:106-107` vs `hero_select_screen.dart:72-103`、`card_pool.dart:54-58`、`card_library_screen.dart:60-79` |
-| 5 | **卡牌库失去搜索与「最新获得优先」排序**：196 张只能按学派/状态筛，新卡沉在 id 序列里 | P1/P2 | `collection_screen.gd`（无 LineEdit）、`:140-160` 固定 id 序 vs `card_library_screen.dart:310-322,167-186` |
+| 5 | **卡牌库失去搜索与「最新获得优先」排序**：196 张只能按学派/状态筛，新卡沉在 id 序列里 | P1/P2 | `collection_screen.gd`（无 LineEdit）、`:140-160` 固定 id 序 vs `card_library_screen.dart:313-325,167-186` |
