@@ -243,7 +243,6 @@ func _refresh_balance_label() -> void:
 ## 本地那条同样事件的记录金额可能是错的，所以充值事件一律只认服务端。
 func _merged_rows() -> Array:
 	var out: Array = []
-	var seen_platform := false
 	for r in _server_rows:
 		if not r is Dictionary:
 			continue
@@ -251,7 +250,6 @@ func _merged_rows() -> Array:
 		var plat := str(d.get("platform", ""))
 		if plat == "":
 			continue
-		seen_platform = true
 		out.append({
 			"kind": _kind_from_type(str(d.get("type", "")), str(d.get("detail", ""))),
 			"amount": int(d.get("amount", 0)),
@@ -259,37 +257,26 @@ func _merged_rows() -> Array:
 			"item": str(d.get("sku", "")) if d.get("sku") != null else "",
 			"at": _iso_to_local(str(d.get("createdAt", ""))),
 		})
-	# 本地事件流：只补服务端流水覆盖不到的部分。
+	# 服务端账本是唯一权威。
 	#
-	# 服务端 /api/balance/transactions 已经是全量权威账本，钻石和金币的进出
-	# 它都记了（消费是 spend_gems + detail='hero:H_Z003' 这种）。本地 Meta.txns
-	# 记的是同一个动作的业务视角（hero_purchase）。两边都显示，玩家就会看到
-	# 「购买武将 -1000」和「消耗钻石 -1000」并排两条 —— 同一笔钱花了两次。
+	# 只要 /api/balance/transactions 回 200，就说明服务端明确给出了这段时间的
+	# 全部流水 —— 哪怕是空数组（比如运营清过账、或者新号还没消费）。
+	# 这时候一条本地记录都不能补，否则服务端已经清空的数据会被存档里的旧副本
+	# 重新显示出来，玩家看到的是一份对不上余额的假账。
 	#
-	# 所以拿到服务端数据后，凡是服务端也会记的类型（钻石/金币收支、充值）都不再
-	# 采用本地副本；只保留服务端账本里没有的纯本地事件。
-	for t in Meta.transactions(_days):
-		if not t is Dictionary:
-			continue
-		if seen_platform and _server_covers(str(t.get("kind", ""))):
-			continue
-		out.append(t)
+	# 本地 Meta.txns 记的是同一批动作的业务视角（hero_purchase / card_purchase），
+	# 而服务端记的是 spend_gems + detail='hero:H_Z003'。两边都渲染会变成
+	# 「购买武将 -1000」和「消耗钻石 -1000」并排两条，一笔钱花两次。
+	#
+	# 只有请求失败（离线、断网、未登录）才回退到本地存档，让玩家至少能看到
+	# 自己的历史；同时余额已经标注是本地值。
+	if not Api.transactions_ok:
+		for t in Meta.transactions(_days):
+			if t is Dictionary:
+				out.append(t)
 	out.sort_custom(func(a, b) -> bool:
 		return str(a.get("at", "")) > str(b.get("at", "")))
 	return out
-
-## 本地条目是否已经被服务端账本覆盖。
-## 服务端 /balance/transactions 会记所有钻石/金币收支（买武将、买卡、兑换、
-## disenchant、打卡、对局奖励…），本地 Meta.txns 记的是同一个动作的业务名，
-## 两边都显示就成了「购买武将 -1000」和「消耗钻石 -1000」两条重复账。
-## 拿到服务端数据后，凡是动过 gem/gold 的本地条目都让位给服务端。
-func _server_covers(kind: String) -> bool:
-	if kind.contains("xsolla"):
-		return true
-	# 这些是纯本地 UI 事件，服务端账本里没有对应记录
-	if kind in ["balance_sync", "gem_correction"]:
-		return false
-	return true
 
 
 ## 服务端 type 形如 earn_gems / spend_gems / earn_gold / spend_gold，

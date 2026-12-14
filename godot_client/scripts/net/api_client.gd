@@ -449,11 +449,21 @@ func balance() -> Dictionary:
 	return data
 
 
+## 交易流水请求是否成功（HTTP 200）。
+## 用来区分「服务端明确说没有流水」和「网络挂了拿不到」：
+## 前者必须以服务端为准，不能拿本地存档旧记录顶上；后者才允许回退。
+var transactions_ok := false
+
+
 func transactions(days: int = 0) -> Array:
+	transactions_ok = false
 	if player_id == "":
 		return []
 	var res := await fetch("/api/balance/transactions/%s?days=%d" % [player_id.uri_encode(), days])
-	var rows = res["data"] if _ok(res) else []
+	if not _ok(res):
+		return []
+	transactions_ok = true
+	var rows = res["data"]
 	if rows is Dictionary:
 		rows = rows.get("transactions", [])
 	return rows if rows is Array else []
