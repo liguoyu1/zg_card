@@ -1,7 +1,7 @@
 ## 商店定义：价格表与商品档位。
 ##
 ## 全部对齐 Flutter 源端（lib/presentation/screens/shop_screen.dart）：
-## 英雄直购价、卡牌直购价、宝石五档、金币兑换三档。
+## 英雄直购价、卡牌直购价、钻石五档、金币兑换三档。
 ## 源端没有「概率卡包」，所以这里也不提供——卡和英雄都是明码直购。
 class_name ShopDefs
 extends RefCounted
@@ -26,7 +26,7 @@ const STARTER_HEROES: Array[String] = ["H_B001"]
 const STARTER_GOLD := 100
 const STARTER_GEMS := 0
 
-## 宝石五档：钻石数 / 美元价 / SKU。
+## 钻石五档：钻石数 / 美元价 / SKU。
 ## bonus = iOS 基础赠送；xsolla_extra = Web 与 Android 走 Xsolla 的追加赠予（+20%）。
 const GEM_TIERS := [
 	{"gems": 60, "usd": 0.99, "sku": "gem_60", "bonus": 0, "xsolla_extra": 12},

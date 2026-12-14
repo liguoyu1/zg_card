@@ -1,6 +1,6 @@
 ## 元系统状态（Autoload: Meta）
 ##
-## 金币/宝石/尘、每日任务、战令、成就、段位、收藏、冒险进度全在这里，落盘 user://meta.json。
+## 金币/钻石/尘、每日任务、战令、成就、段位、收藏、冒险进度全在这里，落盘 user://meta.json。
 ## 数值口径与 Flutter 版一致：见 MetaDefs 顶部的注释。
 ##
 ## 对外只暴露「动作 + 信号」，界面不去翻内部字段，方便以后换成服务端权威数据。
@@ -156,8 +156,8 @@ func load_game() -> void:
 ## 清空本地存档，把内存里的进度恢复到「全新玩家」状态。
 ##
 ## 退出登录时必须调用：Api.logout() 只清了 token，存档里还留着上一个人的
-## 金币、宝石、卡组和流水。换账号或退出后进商店，界面照样显示上一个人的
-## 28600 金币 / 9956 宝石 —— 既是串号也是泄露。
+## 金币、钻石、卡组和流水。换账号或退出后进商店，界面照样显示上一个人的
+## 28600 金币 / 9956 钻石 —— 既是串号也是泄露。
 ##
 ## 做法：删掉 meta.json，再按脚本默认值逐字段重置。字段有三十多个且以后还会加，
 ## 所以不手写清单，而是实例化一份新脚本、把它的属性值拷回来 —— 新增字段自动覆盖。
@@ -731,7 +731,7 @@ func bp_claim(level: int, free: bool) -> Dictionary:
 			break
 	if reward.is_empty():
 		return {}
-	# 皮肤系统还没有：不能把「领到空气」记成已领，否则玩家花了 300 宝石拿到空奖
+	# 皮肤系统还没有：不能把「领到空气」记成已领，否则玩家花了 300 钻石拿到空奖
 	if str(reward["type"]) == "skin":
 		return {}
 	list.append(level)
@@ -981,7 +981,7 @@ func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
 	return {"ok": true, "cost": cost}
 
 
-## 宝石到账（IAP / Xsolla 回调后或本地补发）
+## 钻石到账（IAP / Xsolla 回调后或本地补发）
 func grant_gems(n: int, channel: String = "") -> void:
 	if n <= 0:
 		return
@@ -1072,7 +1072,7 @@ func buy_pack() -> Array:
 	return open_pack()
 
 
-## 宝石换金币。
+## 钻石换金币。
 ##
 ## 必须走服务端：这是真金白银换来的钻石在买东西，账必须落在服务端账本上。
 ## 之前这里只改本地 gems/gold，服务端一无所知 —— 玩家在网页版换了金币，

@@ -991,6 +991,7 @@ func _test_font() -> void:
 		check(body.has_char("⚙".unicode_at(0)), "⚙ 之类的符号缺字（设置/对战按钮会变方块）")
 
 	_test_l10n()
+	_test_gem_naming()
 
 
 func _test_l10n() -> void:
@@ -1024,6 +1025,67 @@ func _test_l10n() -> void:
 				lang, placeholder.size(), ", ".join(placeholder.slice(0, 5))])
 		check(blank.is_empty(), "%s 有 %d 条空文案：%s" % [lang, blank.size(), ", ".join(blank.slice(0, 5))])
 
+
+## 钻石的旧叫法：这些词一个都不许再出现在货币相关文案里。
+## 真实问题：同一个游戏里，商店页把钻石叫「宝石」，交易记录写「消耗钻石」，
+## 一行里两种叫法；英文版 shop.gem=Gems 而 common.gem=Diamonds，
+## 德语 Edelsteine/Diamanten 混用。玩家和客服对不上账。
+const RETIRED_GEM_TERMS := {
+	"zh": ["宝石"],
+	"zh_TW": ["寶石"],
+	"en": ["Gems", "gems"],
+	"ja": ["ジェム"],
+	"de": ["Edelstein"],
+	"es": ["Gema"],
+	"fr": ["Gemme"],
+	"ru": ["Кристалл", "кристалл", "самоцвет", "Самоцвет"],
+	"th": ["อัญมณี", "พลอย"],
+	"ms": ["Permata", "permata"],
+	"fil": ["Mga hiyas", "Hiyas"],
+}
+
+## 只要提到钻石就必须用同一个词的那些键（值形如「100 钻石」「钻石不足」）
+const GEM_CURRENCY_KEYS := [
+	"shop.gem", "shop.gems", "shop.gems_title", "shop.gem_title",
+	"shop.gem_1", "shop.pay_gem", "shop.hero_price_gems", "shop.exchange_rate",
+	"txn.spend_gems", "txn.earn_gems", "shop.insufficient_gems",
+	"shop.gems_insufficient_short", "card_library.dust_done",
+]
+
+func _test_gem_naming() -> void:
+	print("[l10n.gem]")
+	var langs := ["zh", "zh_TW", "en", "ja", "de", "es", "fr", "ru", "th", "ms", "fil"]
+	for lang in langs:
+		var raw := FileAccess.get_file_as_string("res://assets/l10n/%s.json" % lang)
+		var parsed = JSON.parse_string(raw)
+		if not (parsed is Dictionary):
+			check(false, "钻石叫法：%s 语言包读不出来" % lang)
+			continue
+		var data: Dictionary = parsed
+		var correct := str(data.get("common.gem", ""))
+		check(correct != "", "钻石叫法：%s 缺 common.gem（权威词）" % lang)
+		# 1) shop.gem 必须就是权威词，不再自己另叫一个
+		check(str(data.get("shop.gem", "")) == correct,
+				"钻石叫法：%s 的 shop.gem=%s 必须等于 common.gem=%s" % [
+						lang, data.get("shop.gem"), correct])
+		# 2) 货币相关文案里不许再出现旧词
+		var retired: Array = RETIRED_GEM_TERMS.get(lang, [])
+		for key in GEM_CURRENCY_KEYS:
+			if not data.has(key):
+				continue
+			var value := str(data[key])
+			# {gems} 这类占位符是代码字段，不算文案用词
+			var bare := value.replace("{gems}", "").replace("{base}", "").replace("{bonus}", "").replace("{price}", "")
+			for term in retired:
+				var hit := bare.to_lower().contains(str(term).to_lower()) if lang == "en" or lang == "fil" else bare.contains(str(term))
+				check(not hit, "钻石叫法：%s 的 %s 仍在用旧词「%s」：%s" % [lang, key, term, value])
+			# 3) 提到钻石的键必须真的含有权威词。
+			# 允许大小写与词形变化（en diamonds/Diamonds、ru Алмазы/алмазов、
+			# es Diamantes/diamantes），所以比词干而不是整词。
+			if key == "shop.gems_insufficient_short" or key == "shop.insufficient_gems" or key == "card_library.dust_done":
+				var stem := correct.to_lower() if correct.length() <= 4 else correct.to_lower().substr(0, 4)
+				check(bare.to_lower().contains(stem),
+						"钻石叫法：%s 的 %s 没提到权威词「%s」：%s" % [lang, key, correct, value])
 
 # ── 玩家能力画像 + AI 匹配器（源端 player_skill_profile / ai_matcher）──
 

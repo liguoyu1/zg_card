@@ -228,7 +228,7 @@ func logout() -> void:
 	player_name = ""
 	email = ""
 	_save_account()
-	# 登录态清了还不够：本地存档里还留着上一个人的金币、宝石、卡组和流水。
+	# 登录态清了还不够：本地存档里还留着上一个人的金币、钻石、卡组和流水。
 	# 不清的话，退出后再进商店 / 交易记录，界面照样显示上一个人的余额。
 	Meta.reset_local()
 	account_changed.emit("", "")

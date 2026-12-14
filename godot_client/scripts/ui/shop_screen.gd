@@ -183,7 +183,7 @@ func _refresh_currency() -> void:
 		return
 	_currency.text = "%s  %d        %s  %d" % [
 		Locale.t("common.gold", {}, "Gold"), Meta.gold,
-		Locale.t("shop.gem", {}, "Gems"), Meta.gems]
+		Locale.t("common.gem", {}, "Diamonds"), Meta.gems]
 
 
 func _rebuild_body() -> void:
@@ -316,7 +316,7 @@ func _build_gems() -> void:
 		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD)
 		gem_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(gem_num)
-		box.add_child(UI.label(Locale.t("shop.gem", {}, "Gems"), UI.FS_TINY, UI.TEXT_DIM,
+		box.add_child(UI.label(Locale.t("common.gem", {}, "Diamonds"), UI.FS_TINY, UI.TEXT_DIM,
 				HORIZONTAL_ALIGNMENT_CENTER))
 		if bonus > 0:
 			box.add_child(UI.label("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")],
@@ -520,13 +520,13 @@ func _build_gold_exchange() -> void:
 				UI.FS_H3, UI.GOLD)
 		gold_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(gold_num)
-		# 只标"每 100 金币的宝石单价"，用来横向比较三档划不划算。
-		# 原来写「宝石 20 换 1000 金币」，和标题、按钮重复了三遍同一件事。
+		# 只标"每 100 金币的钻石单价"，用来横向比较三档划不划算。
+		# 原来写「钻石 20 换 1000 金币」，和标题、按钮重复了三遍同一件事。
 		var per100 := float(gems_cost) * 100.0 / float(maxi(gold_gain, 1))
 		box.add_child(UI.label(Locale.t("shop.exchange_rate", {
 				"gems": "%.1f" % per100}, ""),
 				UI.FS_TINY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
-		var btn := UI.button("%s %d" % [Locale.t("shop.gem", {}, "Gems"), gems_cost])
+		var btn := UI.button("%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gems_cost])
 		btn.custom_minimum_size = Vector2(0, 42)
 		btn.pressed.connect(func() -> void:
 			# 兑换要落服务端账本，是 async 的，必须 await 再刷新余额，
@@ -587,7 +587,7 @@ func _build_heroes() -> void:
 		else:
 			var price := ShopDefs.hero_price(h.id)
 			var gem := ShopDefs.hero_gem_price(h.id)
-			# 点开是「金币 / 宝石」二选一的弹窗，入口按钮不能只写纯数字，
+			# 点开是「金币 / 钻石」二选一的弹窗，入口按钮不能只写纯数字，
 			# 更不能写死金币——那会让人以为只能花金币，实际两种都行。
 			var btn := UI.button(Locale.t("shop.view_price", {}, "Buy"), UI.FS_SMALL)
 			btn.custom_minimum_size = Vector2(0, 38)
@@ -645,7 +645,7 @@ func _build_cards() -> void:
 		filter_row.add_child(b)
 	_list_box.add_child(filter_row)
 
-	# 与宝石/英雄区一致改成横向等分：卡面尺寸保持 132×186，
+	# 与钻石/英雄区一致改成横向等分：卡面尺寸保持 132×186，
 	# 但整行铺满内容宽度，不再在右侧空出半屏。
 	var grid := UI.hbox(12)
 	if batch.is_empty():
@@ -663,7 +663,7 @@ func _build_cards() -> void:
 		var card_ref: CardData = c
 		view.clicked.connect(func(_uid: String) -> void: _confirm_buy(card_ref))
 		holder.add_child(view)
-		# 原来只有一个裸数字，玩家看不出是金币还是宝石
+		# 原来只有一个裸数字，玩家看不出是金币还是钻石
 		var price := MetaDefs.card_price(c)
 		holder.add_child(UI.label("%s %d" % [Locale.t("common.gold", {}, "Gold"), price],
 				UI.FS_TINY, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
@@ -714,7 +714,7 @@ func _ask_currency(asset_id: String, gold_price: int, gem_price: int,
 	gold_btn.pressed.connect(func() -> void:
 		_close_overlay()
 		on_pick.call("gold"))
-	var gem_btn := UI.button("%s %d" % [Locale.t("shop.gem", {}, "Gems"), gem_price])
+	var gem_btn := UI.button("%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gem_price])
 	gem_btn.custom_minimum_size = Vector2(0, 46)
 	gem_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gem_btn.pressed.connect(func() -> void:

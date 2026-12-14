@@ -47,7 +47,7 @@ func has_storekit() -> bool:
 	return Bridge.available()
 
 
-## 购买一档宝石。
+## 购买一档钻石。
 ##   iOS：发 StoreKit 请求 → 拿收据 → 服务端核销 → 入账，返回 {ok, gained, channel}
 ##   其他：打开 Xsolla 支付页，返回 {ok, url, pending}
 func buy_gems(sku: String) -> Dictionary:
