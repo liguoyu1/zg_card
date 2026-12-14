@@ -844,6 +844,20 @@ func _test_screens() -> void:
 	# 主菜单要能跳进元系统各页
 	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 	add_child(menu)
+	# 主将区（立绘 + 文字）整块可点进选将页换将。
+	# 这里验的是真实控件状态：鼠标事件能落到它身上、指针变成手型、
+	# gui_input 上真的挂了处理器 —— 光有代码不算，得挂上。
+	for which in ["_art_frame", "_hero_info_box"]:
+		var reg: Control = menu.get(which)
+		check(reg != null, "主页缺 %s，换将入口接不上" % which)
+		if reg == null:
+			continue
+		check(reg.mouse_filter == Control.MOUSE_FILTER_STOP,
+				"%s 必须接收鼠标事件，实际 filter=%d" % [which, reg.mouse_filter])
+		check(reg.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND,
+				"%s 应显示手型指针（否则玩家不知道能点）" % which)
+		check(reg.gui_input.get_connections().size() > 0,
+				"%s 没有挂点击处理器" % which)
 	var labels := ""
 	for b in _buttons(menu):
 		labels += b.text + "|"

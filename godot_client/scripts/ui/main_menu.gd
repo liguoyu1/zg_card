@@ -11,6 +11,9 @@ const SIDE_W := 396
 const GRID_ROW := 42
 
 var _hero_panel: PanelContainer = null
+## 主将文字区（立绘旁边那块），整块可点进选将页换将
+var _hero_info_box: Control = null
+var _hero_shortcut_wired := false
 var _art_frame: PanelContainer = null
 var _art_tex: TextureRect = null
 var _stats_node: Control = null
@@ -346,13 +349,16 @@ func _stage_panel(narrow: bool = false) -> Control:
 	if narrow:
 		# 单列：先立绘（按宽度算高），再信息
 		col.add_child(_art_frame_new(true))
-		col.add_child(_hero_info(true))
+		_hero_info_box = _hero_info(true)
+		col.add_child(_hero_info_box)
 	else:
 		var row := UI.hbox(20)
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.add_child(_art_frame_new(false))
-		row.add_child(_hero_info(false))
+		_hero_info_box = _hero_info(false)
+		row.add_child(_hero_info_box)
 		col.add_child(row)
+	_wire_hero_shortcut()
 
 	col.add_child(UI.hsep(1, UI.HAIRLINE))
 	_stats_node = _stats_row()
@@ -363,6 +369,38 @@ func _stage_panel(narrow: bool = false) -> Control:
 		_fit_art.call_deferred()
 	return _hero_panel
 
+
+## 主将区（立绘 + 文字）点击 → 选将页换将。
+##
+## 立绘是 PanelContainer、文字区是 VBox，两者内部还有一堆子容器；
+## 子容器默认 MOUSE_FILTER_STOP 会把点击吃掉，所以要把它们改成 PASS
+## 让事件冒到根节点，由根节点统一处理。内嵌的 BaseButton（如果有）保持原样，
+## 它们自己消费点击，不能抢。
+func _wire_hero_shortcut() -> void:
+	if _hero_shortcut_wired:
+		return
+	_hero_shortcut_wired = true
+	var go := func() -> void: Router.go("hero_select")
+	for c in [_art_frame, _hero_info_box]:
+		if c is Control:
+			_make_clickable(c as Control, go)
+
+func _make_clickable(c: Control, action: Callable) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_pass_mouse_to_parent(c)
+	if not c.gui_input.is_connected(action):
+		c.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				action.call())
+
+func _pass_mouse_to_parent(n: Node) -> void:
+	for ch in n.get_children():
+		if ch is BaseButton:
+			continue
+		if ch is Control:
+			(ch as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+		_pass_mouse_to_parent(ch)
 
 func _art_frame_new(narrow: bool) -> Control:
 	_art_frame = PanelContainer.new()
@@ -450,6 +488,13 @@ func _hero_info(narrow_info: bool = false) -> Control:
 	hero_name.add_theme_constant_override("line_spacing", -6)
 	name_row.add_child(hero_name)
 	name_row.add_child(_stretch())
+	# 立绘和这块文字整块可点进选将页，得有个看得见的入口，
+	# 否则玩家不会知道主将卡能点（这一版之前点了没反应）。
+	var switch_hint := UI.label(Locale.t("home.switch_hero", {}, "Change") + " ›",
+			UI.FS_TINY, UI.GOLD_DIM)
+	UI.set_tip(switch_hint, Locale.t("home.switch_hero", {}, "Change"))
+	switch_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_row.add_child(switch_hint)
 	var hp := UI.label("⛨ %d" % _hero.health, UI.FS_SMALL, UI.BLOOD)
 	UI.set_tip(hp, Locale.t("hero_stats.health", {}, "Health"))
 	hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
