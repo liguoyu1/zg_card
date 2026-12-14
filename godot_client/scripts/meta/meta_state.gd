@@ -968,6 +968,13 @@ func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
 	var st := await _sync_purchase("hero", hero_id, cost, currency)
 	if st == "poor":
 		return {"ok": false, "reason": "poor", "cost": cost}
+	if st == "owned":
+		# 服务端存档里已经有这位英雄：本地补齐，既不扣钱也不记流水
+		if not unlocked_heroes.has(hero_id):
+			unlocked_heroes.append(hero_id)
+		changed.emit()
+		save_game()
+		return {"ok": false, "reason": "owned"}
 	if st == "network":
 		if currency == "gem":
 			add_gems(-cost)
@@ -995,6 +1002,12 @@ func buy_card(base_id: String, currency: String) -> Dictionary:
 	var card := Database.make_card(base_id)
 	if card == null:
 		return {"ok": false, "reason": "card"}
+	# 直购商店的卡是「买断一张」：已经有的不再卖。
+	# 不挡的话服务端会回 already owned，而下面只看 poor/network 两个分支，
+	# 会走到 _add_to_collection 再记一条金额为负的流水 —— 卡多一张、
+	# 账上多一笔没扣过钱的支出。（卡包发重复卡不经过这里，不受影响。）
+	if card_count(base_id) > 0:
+		return {"ok": false, "reason": "owned"}
 	var price := MetaDefs.card_price(card)
 	var cost := price if currency == "gold" else MetaDefs.gem_price(price)
 	if not can_afford(currency, cost):
@@ -1002,6 +1015,12 @@ func buy_card(base_id: String, currency: String) -> Dictionary:
 	var st := await _sync_purchase("card", base_id, cost, currency)
 	if st == "poor":
 		return {"ok": false, "reason": "poor", "cost": cost}
+	if st == "owned":
+		# 服务端存档里已经有这张卡：本地补齐，但既不扣钱也不记流水
+		_add_to_collection(base_id)
+		changed.emit()
+		save_game()
+		return {"ok": false, "reason": "owned"}
 	if st == "network":
 		if currency == "gem":
 			add_gems(-cost)

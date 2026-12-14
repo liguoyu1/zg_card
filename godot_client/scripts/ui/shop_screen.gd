@@ -11,6 +11,9 @@
 ##   iOS → App Store 内购（StoreKit），未接插件时如实提示，不伪造成功
 extends ScreenBase
 
+## 已拥有商品的置灰系数。灰但不隐形 —— 玩家要能看清自己买到了什么。
+const OWNED_DIM := Color(0.62, 0.62, 0.62)
+
 const RARITY_FILTERS := ["all", "common", "rare", "epic", "legendary"]
 
 var _rarity: String = "all"
@@ -252,6 +255,9 @@ func _cardback_item(id: String) -> Control:
 	holder.add_child(v)
 	var view := CardBackView.new()
 	view.setup(id, Vector2(92, 126))
+	if owned and not equipped:
+		# 已买到的卡背：卡面置灰，「使用」按钮保持原样可点
+		view.modulate = OWNED_DIM
 	view.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(view)
 	v.add_child(UI.label(CardBackDefs.display_name(id), UI.FS_SMALL,
@@ -583,6 +589,7 @@ func _build_heroes() -> void:
 				Locale.hero_kingdom(h)], UI.FS_TINY, UI.TEXT_DIM))
 
 		if owned:
+			card.modulate = OWNED_DIM
 			box.add_child(UI.label(Locale.t("shop.owned", {}, "Owned"), UI.FS_SMALL, UI.OK_GREEN))
 		else:
 			var price := ShopDefs.hero_price(h.id)
@@ -657,21 +664,33 @@ func _build_cards() -> void:
 			continue
 		var holder := UI.vbox(3)
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var owned := Meta.card_count(c.base_id) > 0
 		var view := CardView.new()
 		view.setup(c, "small")
 		view.resize_to(Vector2(132, 186))
-		var card_ref: CardData = c
-		view.clicked.connect(func(_uid: String) -> void: _confirm_buy(card_ref))
 		holder.add_child(view)
-		# 原来只有一个裸数字，玩家看不出是金币还是钻石
-		var price := MetaDefs.card_price(c)
-		holder.add_child(UI.label("%s %d" % [Locale.t("common.gold", {}, "Gold"), price],
-				UI.FS_TINY, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+		if owned:
+			# 已经有的卡不再卖：整张卡置灰、不显示价格、点了也不弹支付弹窗
+			holder.modulate = OWNED_DIM
+			holder.add_child(UI.label(Locale.t("shop.owned", {}, "Owned"),
+					UI.FS_TINY, UI.OK_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
+		else:
+			var card_ref: CardData = c
+			view.clicked.connect(func(_uid: String) -> void: _confirm_buy(card_ref))
+			# 原来只有一个裸数字，玩家看不出是金币还是钻石
+			var price := MetaDefs.card_price(c)
+			holder.add_child(UI.label("%s %d" % [Locale.t("common.gold", {}, "Gold"), price],
+					UI.FS_TINY, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 		grid.add_child(holder)
 	_list_box.add_child(grid)
 
 
 func _confirm_buy(card: CardData) -> void:
+	# 双保险：卡面刚被买过（别的设备、或重建前的旧引用）就别再弹支付
+	if Meta.card_count(card.base_id) > 0:
+		toast(Locale.t("shop.owned", {}, "Owned"))
+		_rebuild_body()
+		return
 	var price := MetaDefs.card_price(card)
 	var gem := MetaDefs.gem_price(price)
 	_ask_currency(card.base_id, price, gem,
@@ -683,6 +702,8 @@ func _do_buy_card(card: CardData, currency: String) -> void:
 	if bool(res.get("ok", false)):
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": Locale.card_name(card)}, "Purchased"))
+	elif str(res.get("reason", "")) == "owned":
+		toast(Locale.t("shop.owned", {}, "Owned"))
 	else:
 		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
 	_refresh_currency()

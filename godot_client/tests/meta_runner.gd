@@ -690,7 +690,15 @@ func _test_training() -> void:
 func _test_ledger() -> void:
 	print("[ledger]")
 	var before := Meta.transactions(0).size()
-	var card := Database.all_cards()[0]
+	# 挑一张还没拥有的卡：直购是买断制，已经有的会被拒绝（下面专门验这条）
+	var card: CardData = null
+	for c in Database.all_cards():
+		if Meta.card_count(c.base_id) == 0:
+			card = c
+			break
+	check(card != null, "找不到未拥有的卡，无法验证购买流水")
+	if card == null:
+		return
 	Meta.gold = 5000
 	var res: Dictionary = await Meta.buy_card(card.base_id, "gold")
 	check(bool(res.get("ok", false)), "购买卡牌应成功")
@@ -698,6 +706,15 @@ func _test_ledger() -> void:
 	var latest: Dictionary = Meta.transactions(0)[0]
 	check(str(latest.get("kind", "")) == "card_purchase", "流水类型应为 card_purchase")
 	check(int(latest.get("amount", 0)) < 0, "购买流水金额应为负")
+	# 已拥有的卡再买：必须拒绝，且不能多一张卡、不能多一条流水
+	var count_before := Meta.card_count(card.base_id)
+	var txn_before := Meta.transactions(0).size()
+	var dup: Dictionary = await Meta.buy_card(card.base_id, "gold")
+	check(not bool(dup.get("ok", true)), "已拥有的卡不能重复购买")
+	check(str(dup.get("reason", "")) == "owned", "重复购买应返回 owned，实际 %s" % str(dup.get("reason", "")))
+	check(Meta.card_count(card.base_id) == count_before, "重复购买不应多出一张卡")
+	check(Meta.transactions(0).size() == txn_before, "重复购买不应记流水")
+
 	check(Meta.transactions(3).size() >= 1, "近 3 天应能看到刚才的流水")
 	check(Meta.transactions(30).size() >= Meta.transactions(3).size(), "时间窗越大条数不应变少")
 
