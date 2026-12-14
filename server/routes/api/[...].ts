@@ -389,6 +389,44 @@ export default defineEventHandler(async (event) => {
       };
     }
 
+    // 玩家自己的充值订单列表。
+    //
+    // 为什么要单独开一个接口：交易记录页原本只拉「流水」(transactions)，
+    // 而流水只记到账成功的那几笔。玩家付了钱却没到账时，恰恰看不到任何
+    // 失败/进行中的单——这正是排查「充了钱没到账」时最需要的信息。
+    // 订单是玩家侧的账本视图，必须自成一体，不能只靠已到账的流水倒推。
+    if (path === '/api/payment/my-orders' && method === 'GET') {
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+
+      const q = getQuery(event);
+      const take = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+      const rows = await prisma.paymentOrder.findMany({
+        where: { playerId: token.playerId },
+        orderBy: { createdAt: 'desc' },
+        take,
+      });
+      return {
+        count: rows.length,
+        orders: rows.map((r) => ({
+          id: r.id,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          sku: r.sku,
+          gems: r.gems,
+          amount: r.amount,
+          currency: r.currency,
+          status: r.status,
+          sandbox: r.sandbox,
+          invoiceId: r.invoiceId,
+          transactionId: r.transactionId,
+          note: r.note,
+        })),
+      };
+    }
+
     if (path === '/api/payment/create-token' && method === 'POST') {
       const auth = getRequestHeader(event, 'authorization');
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
