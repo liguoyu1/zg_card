@@ -512,7 +512,7 @@ export default defineEventHandler(async (event) => {
           return { error: 'Missing transaction id' };
         }
 
-        // 测试密钥只能给沙盒账号入账：真实玩家即使拿到测试密钥也刷不出钻石。
+        // 沙盒密钥只能给沙盒账号入账：真实玩家即使拿到沙盒密钥也刷不出钻石。
         // 这里返回 200 而不是 4xx —— 4xx 会让 Xsolla 反复重试一条注定失败的
         // 通知，既刷日志又没意义。拒绝的事实记在 warn 里备查。
         if (viaSandboxKey) {
@@ -523,7 +523,7 @@ export default defineEventHandler(async (event) => {
               'user=', odID, 'txn=', txnId,
             );
             setResponseStatus(event, 200);
-            return { ok: false, reason: 'test key may only credit sandbox accounts' };
+            return { ok: false, reason: 'sandbox key may only credit sandbox accounts' };
           }
         }
 
