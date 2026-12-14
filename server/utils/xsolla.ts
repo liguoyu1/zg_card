@@ -4,6 +4,12 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 const MERCHANT_ID = process.env.XSOLLA_MERCHANT_ID || '';
 const API_KEY = process.env.XSOLLA_API_KEY || '';
 const PROJECT_ID = process.env.XSOLLA_PROJECT_ID || '';
+// 沙盒项目是一套完全独立的环境：独立 project_id、独立的 API key、独立的 webhook 配置。
+// Xsolla 的出货通知只会发到「创建订单那个项目」配置的 webhook 上，所以沙盒指定账号
+// 必须整套走沙盒项目（325892），否则订单产生在正式项目下，
+// 沙盒项目里配的 webhook 永远收不到通知——这正是「付了钱但一直不到账」的根因。
+const SANDBOX_PROJECT_ID = process.env.XSOLLA_SANDBOX_PROJECT_ID || '';
+const SANDBOX_API_KEY = process.env.XSOLLA_SANDBOX_API_KEY || '';
 // Login 验证用 UUID（数字支付 project_id 不适用于 Login API）
 const LOGIN_PROJECT_ID = process.env.XSOLLA_LOGIN_PROJECT_ID || PROJECT_ID;
 /**
@@ -182,7 +188,23 @@ export async function createPaymentToken(
     // 只在后面创建订单时传 sandbox:true 是不够的——token 仍是生产 token，
     // 送到沙盒主机就报 0004-0008「Host should be secure.xsolla.com」。
     const sandbox = sandboxOverride ?? (process.env.XSOLLA_SANDBOX !== 'false');
-    const auth = Buffer.from(`${MERCHANT_ID}:${API_KEY}`).toString('base64');
+
+    // 沙盒账号必须整套走沙盒项目：项目 ID、API key、以及配套的 webhook 配置。
+    // Xsolla 的付款通知只会发到「创建订单那个项目」的 webhook 地址上。
+    // 之前沙盒账号仍然用正式项目 310537 下单，通知就发去了正式项目的 webhook，
+    // 沙盒项目 325892 里配好的回调永远收不到 —— 这就是付了钱但不到账的根因。
+    const useSandboxProject = sandbox && SANDBOX_PROJECT_ID !== '';
+    if (useSandboxProject && !SANDBOX_API_KEY) {
+      return {
+        error:
+          'Xsolla sandbox API key missing: 沙盒项目下单需要 XSOLLA_SANDBOX_API_KEY，' +
+          '请用沙盒项目 ' + SANDBOX_PROJECT_ID + ' 的 API key 配置该变量',
+      };
+    }
+    const projectId = useSandboxProject ? SANDBOX_PROJECT_ID : PROJECT_ID;
+    const apiKey = useSandboxProject ? SANDBOX_API_KEY : API_KEY;
+
+    const auth = Buffer.from(`${MERCHANT_ID}:${apiKey}`).toString('base64');
     const resp = await fetch(`${XSOLLA_API}/merchant/v2/merchants/${MERCHANT_ID}/token`, {
       method: 'POST',
       headers: {
@@ -191,7 +213,7 @@ export async function createPaymentToken(
       },
       body: JSON.stringify({
         settings: {
-          project_id: Number(PROJECT_ID),
+          project_id: Number(projectId),
           currency: 'USD',
           language: 'zh',
           ...(sandbox ? { mode: 'sandbox' } : {}),
@@ -219,7 +241,7 @@ export async function createPaymentToken(
 
     // 官方流程：先取用户 token，再创建带商品的订单，拿到支付 token
     const orderResp = await fetch(
-      `${XSOLLA_STORE}/v2/project/${PROJECT_ID}/payment/item/${sku}`,
+      `${XSOLLA_STORE}/v2/project/${projectId}/payment/item/${sku}`,
       {
         method: 'POST',
         headers: {
@@ -368,6 +390,37 @@ export function resolveXsollaAmount(data: any): number {
   return Number(vc.quantity ?? item.quantity ?? item.amount) > 0
     ? Number(vc.quantity ?? item.quantity ?? item.amount)
     : 0;
+}
+
+/**
+ * Xsolla 后台「测试」套件固定使用的测试用户 ID。
+ *
+ * 套件里「用户验证 · 查看正确用户的反馈」这一条**固定**把 user.id 写成 1111，
+ * 并断言项目必须回 200；它不知道我们库里真正有哪些玩家。我们的真实用户 ID
+ * 是 cuid（如 cmxjxg2yo0000vsosfqss1gmq），永远不会与 1111 撞车，所以这里
+ * 只把 1111 当作「联调自检用的占位用户」，不参与任何入账判定。
+ *
+ * 想换占位值就设 XSOLLA_TEST_USER_ID，没有特殊需求不用动。
+ */
+export const XSOLLA_TEST_USER_ID = process.env.XSOLLA_TEST_USER_ID || '1111';
+
+/** 从 user.id（可能是 { value, type } 对象）取字符串，并判断是否为上述测试用户 */
+export function isXsollaTestUserId(raw: unknown): boolean {
+  const v = typeof raw === 'object' && raw !== null ? (raw as { value?: unknown }).value : raw;
+  return String(v ?? '') === XSOLLA_TEST_USER_ID;
+}
+
+/**
+ * 是否为 Xsolla 后台「测试」套件签发的一次性通知。
+ *
+ * 这类通知带 transaction.dry_run = 1，金额与用户都是占位值（如 user 1111、
+ * amount 1111）。套件只关心「我们能不能按规范回 200」，不代表真实收款，
+ * 所以必须直接 200 收口，绝不能入账——否则会往一个不存在的用户身上发钻，
+ * 或让 1111 这种假金额掉进「金额反查」分支被当成某个套餐。
+ */
+export function isDryRunNotification(data: any): boolean {
+  const txn = data?.transaction ?? data?.billing?.transaction ?? {};
+  return Number(txn?.dry_run ?? 0) === 1;
 }
 
 /** 归一化签名 header：'Signature <hex>' → 小写 hex */
