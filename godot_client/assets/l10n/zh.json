@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "点选一张卡牌查看详情",
   "shop.exchange_rate": "每 100 金币 {gems} 宝石",
   "shop.view_price": "购买",
-  "rarity.all": "全部"
+  "rarity.all": "全部",
+  "txn.orders": "充值订单",
+  "txn.order_count": "%d 笔订单",
+  "txn.sandbox": "沙盒",
+  "txn.order_id": "订单号",
+  "txn.invoice_id": "发票号",
+  "txn.transaction_id": "交易号",
+  "txn.fail_reason": "失败原因",
+  "txn.status_paid": "已支付",
+  "txn.status_pending": "待处理",
+  "txn.status_failed": "失败"
 }

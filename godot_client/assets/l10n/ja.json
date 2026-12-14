@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "カードを選ぶと詳細が表示されます",
   "shop.exchange_rate": "金貨 100 あたり宝石 {gems}",
   "shop.view_price": "購入",
-  "rarity.all": "すべて"
+  "rarity.all": "すべて",
+  "txn.orders": "課金注文",
+  "txn.order_count": "%d 件",
+  "txn.sandbox": "サンドボックス",
+  "txn.order_id": "注文ID",
+  "txn.invoice_id": "請求書ID",
+  "txn.transaction_id": "取引ID",
+  "txn.fail_reason": "理由",
+  "txn.status_paid": "支払済",
+  "txn.status_pending": "処理中",
+  "txn.status_failed": "失敗"
 }

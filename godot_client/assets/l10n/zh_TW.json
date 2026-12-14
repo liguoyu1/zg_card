@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "點選一張卡牌查看詳情",
   "shop.exchange_rate": "每 100 金幣 {gems} 寶石",
   "shop.view_price": "購買",
-  "rarity.all": "全部"
+  "rarity.all": "全部",
+  "txn.orders": "儲值訂單",
+  "txn.order_count": "%d 筆訂單",
+  "txn.sandbox": "沙盒",
+  "txn.order_id": "訂單號",
+  "txn.invoice_id": "發票號",
+  "txn.transaction_id": "交易號",
+  "txn.fail_reason": "失敗原因",
+  "txn.status_paid": "已付款",
+  "txn.status_pending": "處理中",
+  "txn.status_failed": "失敗"
 }

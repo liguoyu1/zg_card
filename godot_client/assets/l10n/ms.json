@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "Pilih kad untuk lihat butiran",
   "shop.exchange_rate": "{gems} permata setiap 100 emas",
   "shop.view_price": "Beli",
-  "rarity.all": "Semua"
+  "rarity.all": "Semua",
+  "txn.orders": "Pesanan tambah nilai",
+  "txn.order_count": "%d pesanan",
+  "txn.sandbox": "Sandbox",
+  "txn.order_id": "ID pesanan",
+  "txn.invoice_id": "ID invois",
+  "txn.transaction_id": "ID transaksi",
+  "txn.fail_reason": "Sebab",
+  "txn.status_paid": "Dibayar",
+  "txn.status_pending": "Menunggu",
+  "txn.status_failed": "Gagal"
 }

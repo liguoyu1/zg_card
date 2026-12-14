@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "Выберите карту, чтобы увидеть детали",
   "shop.exchange_rate": "{gems} самоцветов за 100 золота",
   "shop.view_price": "Купить",
-  "rarity.all": "Все"
+  "rarity.all": "Все",
+  "txn.orders": "Заказы пополнения",
+  "txn.order_count": "%d заказов",
+  "txn.sandbox": "Песочница",
+  "txn.order_id": "ID заказа",
+  "txn.invoice_id": "ID счёта",
+  "txn.transaction_id": "ID транзакции",
+  "txn.fail_reason": "Причина",
+  "txn.status_paid": "Оплачено",
+  "txn.status_pending": "Ожидает",
+  "txn.status_failed": "Ошибка"
 }

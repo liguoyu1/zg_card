@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "เลือกการ์ดเพื่อดูรายละเอียด",
   "shop.exchange_rate": "{gems} อัญมณี ต่อ 100 ทอง",
   "shop.view_price": "ซื้อ",
-  "rarity.all": "ทั้งหมด"
+  "rarity.all": "ทั้งหมด",
+  "txn.orders": "คำสั่งเติมเงิน",
+  "txn.order_count": "%d คำสั่ง",
+  "txn.sandbox": "แซนด์บ็อกซ์",
+  "txn.order_id": "รหัสคำสั่ง",
+  "txn.invoice_id": "รหัสใบแจ้งหนี้",
+  "txn.transaction_id": "รหัสธุรกรรม",
+  "txn.fail_reason": "เหตุผล",
+  "txn.status_paid": "ชำระแล้ว",
+  "txn.status_pending": "รอดำเนินการ",
+  "txn.status_failed": "ล้มเหลว"
 }

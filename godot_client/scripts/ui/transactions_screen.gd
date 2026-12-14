@@ -260,17 +260,37 @@ func _merged_rows() -> Array:
 			"at": _iso_to_local(str(d.get("createdAt", ""))),
 		})
 	# 本地事件流：只补服务端流水覆盖不到的部分。
-	# 一旦拿到服务端数据，充值类条目就不再采用本地记录（金额会被推算污染）。
+	#
+	# 服务端 /api/balance/transactions 已经是全量权威账本，钻石和金币的进出
+	# 它都记了（消费是 spend_gems + detail='hero:H_Z003' 这种）。本地 Meta.txns
+	# 记的是同一个动作的业务视角（hero_purchase）。两边都显示，玩家就会看到
+	# 「购买武将 -1000」和「消耗钻石 -1000」并排两条 —— 同一笔钱花了两次。
+	#
+	# 所以拿到服务端数据后，凡是服务端也会记的类型（钻石/金币收支、充值）都不再
+	# 采用本地副本；只保留服务端账本里没有的纯本地事件。
 	for t in Meta.transactions(_days):
 		if not t is Dictionary:
 			continue
-		var kind := str(t.get("kind", ""))
-		if seen_platform and kind.contains("xsolla"):
+		if seen_platform and _server_covers(str(t.get("kind", ""))):
 			continue
 		out.append(t)
 	out.sort_custom(func(a, b) -> bool:
 		return str(a.get("at", "")) > str(b.get("at", "")))
 	return out
+
+## 本地条目是否已经被服务端账本覆盖。
+## 服务端 /balance/transactions 会记所有钻石/金币收支（买武将、买卡、兑换、
+## disenchant、打卡、对局奖励…），本地 Meta.txns 记的是同一个动作的业务名，
+## 两边都显示就成了「购买武将 -1000」和「消耗钻石 -1000」两条重复账。
+## 拿到服务端数据后，凡是动过 gem/gold 的本地条目都让位给服务端。
+func _server_covers(kind: String) -> bool:
+	if kind.contains("xsolla"):
+		return true
+	# 这些是纯本地 UI 事件，服务端账本里没有对应记录
+	if kind in ["balance_sync", "gem_correction"]:
+		return false
+	return true
+
 
 ## 服务端 type 形如 earn_gems / spend_gems / earn_gold / spend_gold，
 ## 直接映射回同名的文案键。之前一律当 earn，负数条目也写「Gems earned」。

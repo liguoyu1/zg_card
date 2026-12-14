@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "Pumili ng card para makita ang detalye",
   "shop.exchange_rate": "{gems} gems kada 100 gold",
   "shop.view_price": "Bilhin",
-  "rarity.all": "Lahat"
+  "rarity.all": "Lahat",
+  "txn.orders": "Mga order ng top-up",
+  "txn.order_count": "%d order",
+  "txn.sandbox": "Sandbox",
+  "txn.order_id": "ID ng order",
+  "txn.invoice_id": "ID ng invoice",
+  "txn.transaction_id": "ID ng transaksyon",
+  "txn.fail_reason": "Dahilan",
+  "txn.status_paid": "Bayad na",
+  "txn.status_pending": "Nakabinbin",
+  "txn.status_failed": "Nabigo"
 }

@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "Choisissez une carte pour voir les détails",
   "shop.exchange_rate": "{gems} gemmes par 100 or",
   "shop.view_price": "Acheter",
-  "rarity.all": "Toutes"
+  "rarity.all": "Toutes",
+  "txn.orders": "Commandes de recharge",
+  "txn.order_count": "%d commandes",
+  "txn.sandbox": "Bac à sable",
+  "txn.order_id": "ID de commande",
+  "txn.invoice_id": "ID de facture",
+  "txn.transaction_id": "ID de transaction",
+  "txn.fail_reason": "Raison",
+  "txn.status_paid": "Payé",
+  "txn.status_pending": "En attente",
+  "txn.status_failed": "Échoué"
 }

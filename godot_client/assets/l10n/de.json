@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "Karte wählen, um Details zu sehen",
   "shop.exchange_rate": "{gems} Edelsteine je 100 Gold",
   "shop.view_price": "Kaufen",
-  "rarity.all": "Alle"
+  "rarity.all": "Alle",
+  "txn.orders": "Aufladungen",
+  "txn.order_count": "%d Bestellungen",
+  "txn.sandbox": "Sandbox",
+  "txn.order_id": "Bestell-ID",
+  "txn.invoice_id": "Rechnungs-ID",
+  "txn.transaction_id": "Transaktions-ID",
+  "txn.fail_reason": "Grund",
+  "txn.status_paid": "Bezahlt",
+  "txn.status_pending": "Ausstehend",
+  "txn.status_failed": "Fehlgeschlagen"
 }

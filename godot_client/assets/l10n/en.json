@@ -1899,5 +1899,15 @@
   "card_library.select_hint": "Select a card to see details",
   "shop.exchange_rate": "{gems} gems per 100 gold",
   "shop.view_price": "Buy",
-  "rarity.all": "All"
+  "rarity.all": "All",
+  "txn.orders": "Top-up orders",
+  "txn.order_count": "%d orders",
+  "txn.sandbox": "Sandbox",
+  "txn.order_id": "Order ID",
+  "txn.invoice_id": "Invoice ID",
+  "txn.transaction_id": "Transaction ID",
+  "txn.fail_reason": "Reason",
+  "txn.status_paid": "Paid",
+  "txn.status_pending": "Pending",
+  "txn.status_failed": "Failed"
 }
