@@ -252,11 +252,15 @@ func _merged_rows() -> Array:
 		var plat := str(d.get("platform", ""))
 		if plat == "":
 			continue
+		var amount := int(d.get("amount", 0))
 		out.append({
 			"kind": _kind_from_type(str(d.get("type", "")), str(d.get("detail", ""))),
-			"amount": int(d.get("amount", 0)),
+			"amount": amount,
 			"currency": "gold" if str(d.get("currency", "gem")) == "gold" else "gem",
-			"item": item_from_server_row(d),
+			# 只有花钱的流水才解析商品（钻石买卡/卡背、分解）。
+			# 对局奖励的 detail 里也带 hero=H_B001，那是「谁赢了」不是买了什么，
+			# 拿它当商品会显示成「金币到账 | 孙膑」这种毫不相干的一行。
+			"item": item_from_server_row(d) if amount <= 0 or str(d.get("type", "")).contains("disenchant") else "",
 			"at": _iso_to_local(str(d.get("createdAt", ""))),
 		})
 	# 服务端账本是唯一权威。
@@ -288,10 +292,18 @@ func _merged_rows() -> Array:
 ## 都得认，否则交易明细页这一列一直是空的，玩家只看到「消耗钻石 -18」
 ## 却不知道花在哪个商品上。
 static func item_from_server_row(d: Dictionary) -> String:
-	var sku := str(d.get("sku", ""))
-	if sku != "":
+	# 注意：Prisma 的可空字段在没有值时是 null（key 存在），
+	# d.get("sku", "") 会返回 null 而不是默认值，str(null) 得到 "<null>"，
+	# 于是这一列渲染成 item_<null>。必须显式判空。
+	var raw_sku = d.get("sku")
+	var sku := "" if raw_sku == null else str(raw_sku).strip_edges()
+	if sku != "" and sku != "<null>":
 		return sku
-	var detail := str(d.get("detail", ""))
+	var raw_detail = d.get("detail")
+	var detail := "" if raw_detail == null else str(raw_detail)
+	# 历史数据里战令流水没写 sku，detail 叫「解锁高级战令」，直接认它
+	if detail.contains("战令") or detail.contains("Battle Pass"):
+		return "battle_pass_premium"
 	# 旧格式：cardback:cb_bronze / hero:H_Z003 / card:B001
 	if detail.contains(":"):
 		var parts := detail.split(":", true, 1)
@@ -311,6 +323,10 @@ static var _ITEM_RE := RegEx.create_from_string("(cb_[a-z0-9_]+|[A-Z][A-Z0-9_]*[
 ## 服务端 type 形如 earn_gems / spend_gems / earn_gold / spend_gold，
 ## 直接映射回同名的文案键。之前一律当 earn，负数条目也写「Gems earned」。
 func _kind_from_type(txn_type: String, detail: String) -> String:
+	# 分解卡牌发的是钻石，但语义上是「回收」，不能显示成「钻石到账/充值」，
+	# 否则玩家以为是买钻到账
+	if txn_type.contains("disenchant"):
+		return "card_disenchant"
 	var currency := "gold" if txn_type.contains("gold") else "gem"
 	if txn_type.contains("spend"):
 		return "spend_gold" if currency == "gold" else "spend_gems"
@@ -327,8 +343,38 @@ func _iso_to_local(iso: String) -> String:
 	var tz := Time.get_time_zone_from_system()
 	var offset := int(tz.get("bias", 0)) * 60
 	var dt := Time.get_datetime_dict_from_unix_time(int(unix) + offset)
-	return "%04d-%02d-%02dT%02d:%02d:%02d" % [
+	return "%04d-%02d-%02d %02d:%02d:%02d" % [
 		dt["year"], dt["month"], dt["day"], dt["hour"], dt["minute"], dt["second"]]
+
+
+## 商品 ID → 玩家看得懂的名字。认不出就返回空串，绝不把 ID 或键名甩到界面上。
+##
+## 注意 Locale.t 的兜底行为：fallback 传空串时它返回「键名的最后一段」，
+## 所以拿 "item_cb_jade" 去查没命中时会给回 "item_cb_jade" 本身，
+## 界面上就会冒出 item_cb_jade 这种内部字符串。这里一律自己兜底。
+static func item_display_name(item: String) -> String:
+	if item == "":
+		return ""
+	if Database.has_card(item):
+		var tmpl := Database.template(item)
+		if tmpl != null:
+			var nm := Locale.card_name(tmpl)
+			if nm != "":
+				return nm
+	if item.begins_with("cb_"):
+		var sp := CardBackDefs.spec(item)
+		if str(sp.get("id", "")) == item:
+			return Locale.t(str(sp.get("key", "")), {}, str(sp.get("fallback", "")))
+	if item == "battle_pass_premium":
+		return Locale.t("bp.premium", {}, "Battle Pass Premium")
+	if item == "pack":
+		return Locale.t("shop.pack_title", {}, "Card pack")
+	var hkey := "hero.%s.name" % item
+	var hname := Locale.t(hkey, {}, "")
+	# Locale.t 没命中会回键名本身（"name"），这种结果不算译名
+	if hname != hkey and hname != "name" and hname != "":
+		return hname
+	return ""
 
 
 func _row(t: Dictionary) -> Control:
@@ -339,20 +385,14 @@ func _row(t: Dictionary) -> Control:
 	var kind := str(t.get("kind", "earn_gold"))
 	var amount := int(t.get("amount", 0))
 	var currency := str(t.get("currency", "gold"))
-	var item := str(t.get("item", ""))
+	var raw_item = t.get("item")
+	var item := "" if raw_item == null else str(raw_item).strip_edges()
 
 	var title := UI.label(Locale.t("txn.%s" % kind, {}, kind), UI.FS_SMALL, UI.TEXT)
 	title.custom_minimum_size = Vector2(200, 0)
 	h.add_child(title)
 
-	var detail := ""
-	if item != "" and Database.has_card(item):
-		var tmpl := Database.template(item)
-		detail = Locale.card_name(tmpl) if tmpl != null else item
-	elif item == "pack":
-		detail = Locale.t("shop.pack_title", {}, "Card pack")
-	elif item != "":
-		detail = Locale.t("txn.item_%s" % item, {}, "")
+	var detail := item_display_name(item)
 	var detail_label := UI.label(detail, UI.FS_TINY, UI.TEXT_DIM)
 	detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -361,8 +401,8 @@ func _row(t: Dictionary) -> Control:
 	var sign := "+" if amount > 0 else ""
 	var color := UI.OK_GREEN if amount >= 0 else UI.BLOOD
 	var amount_label := UI.label("%s%d %s" % [sign, amount, Locale.t(
-			"common.gold" if currency == "gold" else "shop.gem",
-			{}, "Gold" if currency == "gold" else "Gems")], UI.FS_SMALL, color)
+			"common.gold" if currency == "gold" else "common.gem",
+			{}, "Gold" if currency == "gold" else "Diamonds")], UI.FS_SMALL, color)
 	amount_label.custom_minimum_size = Vector2(150, 0)
 	amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(amount_label)

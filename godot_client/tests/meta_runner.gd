@@ -1340,8 +1340,26 @@ func _test_pending_payment() -> void:
 			"流水：分解条目里的 +1 不该被当成商品 ID")
 	check(TxScreen.item_from_server_row({"detail": "兑换500金币"}) == "",
 			"流水：兑换条目没有商品，不该乱认")
-	check(TxScreen.item_from_server_row({"detail": "解锁高级战令（钻石）"}) == "",
-			"流水：战令条目不该被误认成卡牌")
+	check(TxScreen.item_from_server_row({"detail": "解锁高级战令（钻石）"}) == "battle_pass_premium",
+			"流水：历史战令流水应认出高级战令")
+	# Prisma 可空字段返回的是 null（key 存在），不是缺省值。
+	# 之前 str(null) 变成 "<null>"，界面上 21 行全显示 item_<null>。
+	check(TxScreen.item_from_server_row({"sku": null, "detail": "Xsolla购买"}) == "",
+			"流水：sku 为 null 时不能变成 <null>")
+	check(TxScreen.item_from_server_row({"sku": null, "detail": null}) == "",
+			"流水：detail 为 null 时不能崩也不能返回内部串")
+	# 真实显示名：认不出就空，绝不把键名/ID 甩给玩家
+	check(TxScreen.item_display_name("") == "", "显示名：空 item 应为空")
+	check(TxScreen.item_display_name("cb_jade") != "item_cb_jade",
+			"显示名：卡背不能显示成 item_cb_jade")
+	check(TxScreen.item_display_name("__nope__") == "",
+			"显示名：认不出的 ID 应为空串，不显示键名")
+	# 按当前语言取期望值，测试不该假设界面语言是中文
+	var bp_expect := Locale.t("bp.premium", {}, "Battle Pass Premium")
+	var bp_got := TxScreen.item_display_name("battle_pass_premium")
+	check(bp_got == bp_expect, "显示名：战令应等于 bp.premium（%s），实际 %s" % [bp_expect, bp_got])
+	check(bp_got != "bp.premium" and bp_got != "premium" and bp_got != "",
+			"显示名：战令不能显示成键名，实际 %s" % bp_got)
 
 	# ── 登录权威对齐：双币种都以 players 表为准 ──────────────
 	var txn_before_align := Meta.txns.size()
