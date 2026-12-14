@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { verifyWebhookSignature, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP } from '../utils/xsolla.ts';
+import { verifyWebhookSignature, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, isXsollaTestUserId, isDryRunNotification } from '../utils/xsolla.ts';
 import { IAP_GEM_MAP } from '../utils/apple_iap.ts';
 
 const SECRET = 'test-webhook-secret';
@@ -48,6 +48,30 @@ assert.deepEqual(
 );
 assert.equal((await handleUserValidation({}, findUser)).status, 400, 'missing user id should return 400');
 
+// 后台「测试」套件里有两条固定用例，必须能按规范回 200，否则 Xsolla 侧一直判红：
+//   1. 「现有用户」固定发 user.id=1111      → 认作占位用户，200
+//   2. 「正确支付」固定发 user 1111 + dry_run=1 → 只 200 收口，绝不入账
+assert.equal(isXsollaTestUserId({ value: '1111', type: 'string' }), true, '后台测试用户 1111（对象形态）应被认出');
+assert.equal(isXsollaTestUserId('1111'), true, '后台测试用户 1111（字符串形态）应被认出');
+assert.equal(isXsollaTestUserId({ value: 'cmxjxg2yo0000vsosfqss1gmq' }), false, '真实 cuid 不能被当成测试用户');
+assert.equal(isXsollaTestUserId(undefined), false, '缺 user.id 不能当测试用户');
+
+// 注意：dry_run=1 **不足以**判定自检。沙盒环境的真实付款同样带 dry_run=1，
+// 真正的判据是「占位用户 1111」。只看 dry_run 会把沙盒付款一律吞掉（曾经的真实 bug）。
+assert.equal(
+  isDryRunNotification({ transaction: { id: 1111, dry_run: 1 }, user: { id: '1111' } }),
+  true,
+  'dry_run=1 + 占位用户 1111 才是后台自检通知',
+);
+assert.equal(
+  isDryRunNotification({ transaction: { id: 2253349946, dry_run: 1 }, user: { external_id: 'cmxjxg2yo0000vsosfqss1gmq' } }),
+  false,
+  '沙盒真实付款 dry_run=1 但用户是真实玩家，不得当自检',
+);
+assert.equal(isDryRunNotification({ transaction: { id: 2253349946, dry_run: 0 } }), false, '真实交易 dry_run=0 不得当自检');
+assert.equal(isDryRunNotification({ transaction: { id: 1 } }), false, '无 dry_run 字段按真实交易处理');
+assert.equal(isDryRunNotification({}), false, '空 payload 不能当自检');
+
 assert.equal(resolveXsollaAmount({ items: [{ sku: 'gem_300', quantity: 300 }] }), 420, 'gem_300 = 套餐300 + 20%活动 = 350 × 1.2 = 420');
 assert.equal(resolveXsollaAmount({ purchase: { virtual_currency: { sku: 'gem_300', quantity: 300 } } }), 420, 'sku wins over package quantity');
 assert.equal(resolveXsollaAmount({ items: [{ sku: 'gem', type: 'virtual_currency', quantity: 300 }] }), 300, 'generic currency sku: grant by quantity');
@@ -61,3 +85,18 @@ for (const [sku, iapValue] of Object.entries(IAP_GEM_MAP)) {
     `Xsolla ${sku} should be 120% of iOS ${sku} (${iapValue} -> ${Math.round(iapValue * 1.2)})`);
 }
 console.log('ALL_XSOLLA_TESTS_PASS');
+
+// 沙盒真实付款带 dry_run=1，但用户是真实玩家 —— 必须正常入账，不能被当成后台自检跳过。
+{
+  const { isDryRunNotification } = await import('../utils/xsolla.ts');
+  const sandboxPayment = {
+    transaction: { dry_run: 1 },
+    user: { external_id: 'cmxjxg2yo0000vsosfqss1gmq' },
+    order: { id: 822015886 },
+  };
+  assert.equal(isDryRunNotification(sandboxPayment), false, 'sandbox real payment must not be skipped');
+  const adminSelfTest = { transaction: { dry_run: 1 }, user: { id: '1111' } };
+  assert.equal(isDryRunNotification(adminSelfTest), true, 'admin placeholder self-test must be skipped');
+  const prodPayment = { transaction: { dry_run: 0 }, user: { id: 'someone' } };
+  assert.equal(isDryRunNotification(prodPayment), false, 'non-dry-run payment must not be skipped');
+}

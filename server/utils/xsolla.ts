@@ -411,16 +411,28 @@ export function isXsollaTestUserId(raw: unknown): boolean {
 }
 
 /**
- * 是否为 Xsolla 后台「测试」套件签发的一次性通知。
+ * 是否为 Xsolla 后台「测试」套件签发的一次性自检通知。
  *
- * 这类通知带 transaction.dry_run = 1，金额与用户都是占位值（如 user 1111、
- * amount 1111）。套件只关心「我们能不能按规范回 200」，不代表真实收款，
- * 所以必须直接 200 收口，绝不能入账——否则会往一个不存在的用户身上发钻，
- * 或让 1111 这种假金额掉进「金额反查」分支被当成某个套餐。
+ * 关键：**不能只看 dry_run=1**。
+ * 沙盒（sandbox）环境里玩家用测试卡完成的每一次真实付款，Xsolla 都会在
+ * transaction 里带上 dry_run=1 —— 那是沙盒支付的固有标记，订单本身是真的：
+ * 有真实 order.id、真实玩家 user.external_id、真实商品 sku。曾经的实现只判断
+ * dry_run=1，于是把沙盒付款一律当成「后台自检」跳过，玩家付完钱永远不到账。
+ *
+ * 后台自检通知的可靠特征是**占位用户**：套件固定用 user 1111，套件里那条
+ * 「正确支付」还会用 amount 1111 这类明显不是套餐价的金额。真实玩家 id 是
+ * cuid，永远不会与占位值撞车，因此以用户 id 为判据是安全的。
+ *
+ * 判据：
+ *   1. 不是 dry_run → 明确是真实付款；
+ *   2. dry_run 且用户就是后台占位用户 → 自检通知，200 收口不入账；
+ *   3. dry_run 但用户是真实玩家 → 沙盒真实付款，按正常流程入账。
  */
 export function isDryRunNotification(data: any): boolean {
   const txn = data?.transaction ?? data?.billing?.transaction ?? {};
-  return Number(txn?.dry_run ?? 0) === 1;
+  if (Number(txn?.dry_run ?? 0) !== 1) return false;
+  // 只有占位用户才算自检；真实玩家的沙盒付款必须继续走入账流程。
+  return isXsollaTestUserId(data?.user?.id) || isXsollaTestUserId(data?.user?.external_id);
 }
 
 /** 归一化签名 header：'Signature <hex>' → 小写 hex */
