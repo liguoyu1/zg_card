@@ -412,6 +412,15 @@ func spend_gems(amount: int, detail: String = "") -> Dictionary:
 func spend_gold(amount: int, detail: String = "") -> Dictionary:
 	return await _spend("spend-gold", "gold", amount, detail)
 
+## 服务端直接发金币（原子加钱 + 记流水）。
+## 用于「看广告拿金币」这类奖励：以前只在本地 add_gold，服务端账上根本没有这笔钱。
+## 返回 {success, gold} 或 {error}。
+func add_gold(amount: int, detail: String = "") -> Dictionary:
+	if player_id == "":
+		return {}
+	var res := await post("/api/balance/add-gold", {"odID": player_id, "amount": amount, "detail": detail}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
 ## 余额对账：把本地余额报给服务端，服务端只补正差（本地多于服务端才入账），
 ## 负差忽略。用于「对战奖励、任务奖励、离线收益」这类本地先加、没有独立接口的进账。
 ##
@@ -505,8 +514,15 @@ func verify_iap(receipt: String, product_id: String, transaction_id: String = ""
 	}
 
 
+## 解锁高级战令：服务端一个事务里扣钻 + 记流水 + 写 bpPremium
+func unlock_premium(cost: int) -> Dictionary:
+	if not has_account():
+		return {}
+	var res := await post("/api/shop/unlock-premium", {"cost": cost}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
 func buy_asset(kind: String, asset_id: String, cost: int, currency: String = "gold") -> Dictionary:
-	var path := "/api/shop/buy-hero" if kind == "hero" else "/api/shop/buy-card"
+	var path := "/api/shop/buy-hero" if kind == "hero" else ("/api/shop/buy-cardback" if kind == "cardback" else "/api/shop/buy-card")
 	var res := await post(path, {"assetId": asset_id, "cost": cost, "currency": currency}, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 

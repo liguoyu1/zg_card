@@ -529,7 +529,9 @@ func _build_gold_exchange() -> void:
 		var btn := UI.button("%s %d" % [Locale.t("shop.gem", {}, "Gems"), gems_cost])
 		btn.custom_minimum_size = Vector2(0, 42)
 		btn.pressed.connect(func() -> void:
-			if Meta.exchange_gold(gems_cost, gold_gain):
+			# 兑换要落服务端账本，是 async 的，必须 await 再刷新余额，
+			# 否则界面拿到的还是旧 gems/gold，看起来像「点了没反应」。
+			if await Meta.exchange_gold(gems_cost, gold_gain):
 				toast("+%d %s" % [gold_gain, Locale.t("common.gold", {}, "Gold")])
 			else:
 				toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
@@ -734,10 +736,17 @@ func _claim_checkin(btn: Button) -> void:
 	btn.disabled = true
 	var res: Dictionary = await Api.checkin()
 	if bool(res.get("success", false)):
-		var gained := int(res.get("gold", 0))
-		if gained > 0:
+		var gained := int(res.get("gold", 0)) + int(res.get("bonus", 0))
+		# 服务端已经在 /api/checkin 里加了金币并写了流水，这里绝不能再
+		# Meta.add_gold(gained) —— 那会把同一笔奖励发两遍，本地金币虚高。
+		# 用服务端返回的 goldTotal 做权威对齐；本地只记一条供离线查看。
+		if res.has("goldTotal"):
+			Meta.gold = int(res.get("goldTotal", Meta.gold))
+			Meta.currency_changed.emit(Meta.gold, Meta.gems, Meta.dust)
+			Meta.save_game()
+		else:
 			Meta.add_gold(gained)
-			Meta.log_txn("checkin", gained, "gold", "daily")
+		Meta.log_txn("checkin", gained, "gold", "daily")
 		btn.text = Locale.t("shop.checked_in", {}, "Checked in today")
 		toast("+%d %s" % [gained, Locale.t("common.gold", {}, "Gold")])
 	else:

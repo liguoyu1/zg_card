@@ -725,8 +725,15 @@ func _do_checkin(btn: Button) -> void:
 	if bool(res.get("success", false)):
 		var gold := int(res.get("gold", 0))
 		var streak := int(res.get("streak", 0))
-		if gold > 0:
+		# 服务端 /api/checkin 已经加过金币并写了流水，这里不能再 add_gold，
+		# 否则同一笔奖励发两遍、本地金币虚高。用 goldTotal 做权威对齐。
+		if res.has("goldTotal"):
+			Meta.gold = int(res.get("goldTotal", Meta.gold))
+			Meta.currency_changed.emit(Meta.gold, Meta.gems, Meta.dust)
+			Meta.save_game()
+		elif gold > 0:
 			Meta.add_gold(gold)
+		if gold > 0:
 			Meta.log_txn("checkin", gold, "gold", "daily")
 		btn.text = Locale.t("home.checkin_done", {"streak": str(streak)}, "Checked in")
 		# 源端区分「普通签到」与「连击含额外奖励」两种提示

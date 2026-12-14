@@ -969,7 +969,7 @@ export async function syncBalance(odID: string, gems?: number, gold?: number) {
  * currency: 'gold' 扣金币；'gem' 扣钻石 */
 export async function purchasePlayerAsset(
   odID: string,
-  kind: 'card' | 'hero',
+  kind: 'card' | 'hero' | 'cardback',
   assetId: string,
   cost: number,
   currency: 'gold' | 'gem' = 'gold',
@@ -986,7 +986,7 @@ export async function purchasePlayerAsset(
     const save = await prisma.playerSave.findUnique({ where: { playerId: odID } });
     const data = (save?.data as any) || {};
     const pd = data.playerData && typeof data.playerData === 'object' ? { ...data.playerData } : {};
-    const key = kind === 'card' ? 'unlockedCards' : 'unlockedHeroes';
+    const key = kind === 'card' ? 'unlockedCards' : kind === 'cardback' ? 'unlockedCardbacks' : 'unlockedHeroes';
     const list: string[] = Array.isArray(pd[key]) ? [...(pd[key] as string[])] : [];
     if (list.includes(assetId)) return { error: 'already owned', gold: player.gold, gems: player.gems };
     list.push(assetId);
@@ -1007,7 +1007,7 @@ export async function purchasePlayerAsset(
           currency: isGem ? 'gem' : 'gold',
           amount: -price,
           balanceAfter: isGem ? newGems : newGold,
-          detail: `${kind === 'card' ? '购买卡牌' : '购买英雄'} ${assetId}${isGem ? '（钻石）' : ''}`,
+          detail: `${kind === 'card' ? '购买卡牌' : kind === 'cardback' ? '购买卡背' : '购买英雄'} ${assetId}${isGem ? '（钻石）' : ''}`,
           platform: 'web',
         },
       }),
@@ -1024,6 +1024,7 @@ export async function purchasePlayerAsset(
       balanceVersion: player.balanceVersion + 1,
       unlockedCards: (pd.unlockedCards as string[]) ?? [],
       unlockedHeroes: (pd.unlockedHeroes as string[]) ?? [],
+      unlockedCardbacks: (pd.unlockedCardbacks as string[]) ?? [],
     };
   } catch (e: any) {
     return { error: e.message || 'purchase asset failed' };
@@ -1071,6 +1072,52 @@ export async function getPlayerSaveVersion(odID: string) {
 }
 
 /** 读取玩家完整存档 */
+/**
+ * 解锁战斗通行证高级档。
+ *
+ * 和服务资产购买同一个口径：扣钻、记流水、把 bpPremium 写进 PlayerSave
+ * 都在一个事务里。以前客户端只 add_gems(-n)，服务端既没扣钱也不知道
+ * 玩家买了通行证 —— 重装后白嫖高级档，账上也查不到这笔消费。
+ */
+export async function unlockBattlePassPremium(odID: string, cost: number) {
+  try {
+    const player = await prisma.player.findUnique({ where: { id: odID } });
+    if (!player) return { error: 'player not found' };
+    const price = Math.max(0, Math.floor(Number(cost) || 0));
+    if (price <= 0) return { error: 'invalid amount' };
+    if (player.gems < price) return { error: 'insufficient gems', gems: player.gems };
+
+    const save = await prisma.playerSave.findUnique({ where: { playerId: odID } });
+    const data = (save?.data as any) || {};
+    const pd = data.playerData && typeof data.playerData === 'object' ? { ...data.playerData } : {};
+    if (pd.bpPremium === true) return { error: 'already owned', gems: player.gems, gold: player.gold };
+    pd.bpPremium = true;
+
+    const newGems = player.gems - price;
+    await prisma.$transaction([
+      prisma.player.update({
+        where: { id: odID, balanceVersion: player.balanceVersion },
+        data: { gems: newGems, balanceVersion: { increment: 1 } },
+      }),
+      prisma.transaction.create({
+        data: {
+          playerId: odID, type: 'spend_gems', currency: 'gem',
+          amount: -price, balanceAfter: newGems,
+          detail: '解锁高级战令', platform: 'web',
+        },
+      }),
+      prisma.playerSave.upsert({
+        where: { playerId: odID },
+        update: { data: { ...data, playerData: pd } },
+        create: { playerId: odID, data: { ...data, playerData: pd } },
+      }),
+    ]);
+    return { success: true, gems: newGems, gold: player.gold, balanceVersion: player.balanceVersion + 1 };
+  } catch (e: any) {
+    return { error: e.message || 'unlock premium failed' };
+  }
+}
+
 export async function getPlayerArchive(odID: string) {
   try {
     const row = await prisma.playerSave.findUnique({ where: { playerId: odID } });

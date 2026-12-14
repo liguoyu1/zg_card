@@ -110,10 +110,14 @@ func _header_card() -> Control:
 
 func _on_unlock_premium() -> void:
 	if Meta.gems >= PREMIUM_GEMS:
-		Meta.add_gems(-PREMIUM_GEMS)
-		Meta.unlock_premium()
-		toast(Locale.t("bp.premium", {}, "Premium"))
-		_rebuild()
+		# 扣钻由 unlock_premium 内部完成（走服务端事务）。
+		# 这里以前先自己 add_gems(-PREMIUM_GEMS)，再调 unlock_premium()，
+		# 而后者内部又扣一次 —— 一次点击扣了双倍钻石。
+		if await Meta.unlock_premium():
+			toast(Locale.t("bp.premium", {}, "Premium"))
+			_rebuild()
+		else:
+			toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
 	else:
 		toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
 

@@ -2080,7 +2080,15 @@ func _claim_double_reward(_overlay: Overlay, btn: Button) -> void:
 		return
 	var extra_gold := _last_reward_gold
 	if extra_gold > 0:
-		Meta.add_gold(extra_gold)
+		# 看广告拿的金币也要落到服务端账本，否则本地涨了、后台没有，
+		# 换设备就白看一次广告。服务端成功时用它给的权威余额，避免本地虚高。
+		var ad := await Api.add_gold(extra_gold, "看广告奖励")
+		if bool(ad.get("success", false)) and ad.has("gold"):
+			Meta.gold = int(ad.get("gold", Meta.gold))
+			Meta.currency_changed.emit(Meta.gold, Meta.gems, Meta.dust)
+			Meta.save_game()
+		else:
+			Meta.add_gold(extra_gold)
 	var pool: Array = []
 	for c in Database.all_cards():
 		if c.is_minion() and c.rarity == _last_reward_rarity:

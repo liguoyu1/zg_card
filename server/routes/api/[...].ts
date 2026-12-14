@@ -1,4 +1,4 @@
-import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
+import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken, isXsollaTestUserId, isDryRunNotification, XSOLLA_TEST_USER_ID } from '../../utils/xsolla';
@@ -240,14 +240,24 @@ export default defineEventHandler(async (event) => {
       return await savePlayerArchive(odID, save);
     }
 
-    if (method === 'POST' && (path === '/api/shop/buy-card' || path === '/api/shop/buy-hero')) {
+    if (method === 'POST' && (path === '/api/shop/buy-card' || path === '/api/shop/buy-hero' || path === '/api/shop/buy-cardback')) {
       const auth = getRequestHeader(event, 'authorization');
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
       const { assetId, cost, currency } = await readBody(event);
       if (!assetId || typeof assetId !== 'string') return { error: 'assetId required' };
-      return await purchasePlayerAsset(token.playerId, path.endsWith('/buy-hero') ? 'hero' : 'card', assetId, Number(cost) || 0, currency === 'gem' ? 'gem' : 'gold');
+      const kind = path.endsWith('/buy-hero') ? 'hero' : path.endsWith('/buy-cardback') ? 'cardback' : 'card';
+      return await purchasePlayerAsset(token.playerId, kind, assetId, Number(cost) || 0, currency === 'gem' ? 'gem' : 'gold');
+    }
+
+    if (method === 'POST' && path === '/api/shop/unlock-premium') {
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+      const { cost } = await readBody(event);
+      return await unlockBattlePassPremium(token.playerId, Number(cost) || 0);
     }
 
     if (method === 'GET' && path === '/api/save/version') {

@@ -231,7 +231,7 @@ func _test_battle_pass() -> void:
 	check(prem.is_empty(), "未解锁付费轨时不应能领付费奖励")
 
 	var gems_before := Meta.gems
-	check(Meta.unlock_premium(), "宝石解锁付费轨失败")
+	check(await Meta.unlock_premium(), "宝石解锁付费轨失败")
 	check(Meta.gems == gems_before - 300, "解锁付费轨应扣 300 宝石")
 	check(not Meta.bp_claim(1, false).is_empty(), "解锁后付费轨 1 级领取失败")
 
@@ -322,7 +322,7 @@ func _test_shop() -> void:
 		check(Meta.gold == g0 - MetaDefs.card_price(target), "买卡扣费与标价不一致")
 
 	var g1 := Meta.gold
-	check(Meta.exchange_gold(20, 1000), "宝石换金币失败")
+	check(await Meta.exchange_gold(20, 1000), "宝石换金币失败")
 	check(Meta.gold == g1 + 1000, "宝石换金币到账不对")
 
 
@@ -1177,9 +1177,18 @@ func _test_pending_payment() -> void:
 	# 数据库余额永不减少，重装或换设备又是满的，等于免费。
 	# 这里锁住「四个消费入口都接了同步」，以及服务端说不够时要回滚。
 	var ms_src := FileAccess.get_file_as_string("res://scripts/meta/meta_state.gd")
-	for entry in ["cardback:", "hero:", "card:", "pack"]:
+	# 购买资产（卡牌/英雄/卡背）必须走 /api/shop/buy-*：服务端在一个事务里
+	# 扣款 + 记流水 + 把 assetId 写进存档。只扣钱不记物的话，换设备登录
+	# 买过的东西全没了，客服也查不到玩家买了什么。
+	for kind in ["\"cardback\"", "\"hero\"", "\"card\""]:
+		check(ms_src.contains("_sync_purchase(%s" % kind),
+				"购买同步：%s 必须走 _sync_purchase，否则服务端不知道买了什么" % kind)
+	# 兑换金币是两个方向（扣钻 + 加金），服务端有专用原子接口
+	check(ms_src.contains("_exchange_remote"),
+			"消费同步：金币兑换必须走 /api/balance/exchange，否则后台余额不动")
+	for entry in ["pack"]:
 		check(ms_src.contains(entry),
-				"消费同步：入口 %s 必须接 _sync_spend，否则后台扣不到" % entry)
+				"消费同步：入口 %s 必须接同步，否则后台扣不到" % entry)
 	check(ms_src.contains("insufficient"),
 			"消费同步：必须处理服务端返回的余额不足（本地要回滚）")
 	check(ms_src.contains("spend_sync_enabled"),
@@ -1263,6 +1272,53 @@ func _test_pending_payment() -> void:
 	Meta.gems = gems_before
 	Meta.gold = gold_before
 
+	# ── 购买资产：必须把「买了什么」也交给服务端 ───────────────
+	# 真实事故：金币兑换只改本地，服务端余额纹丝不动；
+	# 卡背购买只扣了 18 钻，服务端存档里没有这个卡背。
+	# 这里锁死 /api/shop/buy-* 的四种返回各走哪条分支。
+	Meta.spend_sync_enabled = true
+	var g_before := Meta.gems
+	var au_before := Meta.gold
+
+	# 情形一：服务端成功 → 采用它给的权威余额，不再本地加减
+	Meta.gems = 1000
+	Meta.gold = 500
+	Meta.balance_transport = func() -> Dictionary: return {"gems": 900, "gold": 500}
+	Meta.asset_transport = func(_k: String, _id: String, _c: int, _cur: String) -> Dictionary:
+		return {"success": true, "gems": 880, "gold": 500}
+	var r_ok := await Meta._sync_purchase("hero", "H_T1", 120, "gem")
+	check(r_ok == "ok", "购买同步：服务端成功应返回 ok，实际 %s" % r_ok)
+	check(Meta.gems == 880, "购买同步：成功时本地余额必须等于服务端权威值，实际 %d" % Meta.gems)
+
+	# 情形二：服务端说已拥有 → 不扣钱，本地补上资产
+	Meta.gems = 1000
+	Meta.asset_transport = func(_k: String, _id: String, _c: int, _cur: String) -> Dictionary:
+		return {"error": "already owned", "gems": 1000, "gold": 500}
+	var r_owned := await Meta._sync_purchase("hero", "H_T1", 120, "gem")
+	check(r_owned == "owned", "购买同步：已拥有应返回 owned，实际 %s" % r_owned)
+	check(Meta.gems == 1000, "购买同步：已拥有不得扣钱，实际 %d" % Meta.gems)
+
+	# 情形三：余额不足 → poor，且本地余额拉回服务端真实值
+	Meta.gems = 9999
+	Meta.balance_transport = func() -> Dictionary: return {"gems": 3, "gold": 11}
+	Meta.asset_transport = func(_k: String, _id: String, _c: int, _cur: String) -> Dictionary:
+		return {"error": "insufficient gems"}
+	var r_poor := await Meta._sync_purchase("hero", "H_T1", 120, "gem")
+	check(r_poor == "poor", "购买同步：余额不足应返回 poor，实际 %s" % r_poor)
+	check(Meta.gems == 3, "购买同步：余额不足要拉回服务端真实值，实际 %d" % Meta.gems)
+
+	# 情形四：网络失败 → network，调用方回落本地记账，不该卡住玩家
+	Meta.gems = 1000
+	Meta.asset_transport = func(_k: String, _id: String, _c: int, _cur: String) -> Dictionary:
+		return {}
+	var r_net := await Meta._sync_purchase("hero", "H_T1", 120, "gem")
+	check(r_net == "network", "购买同步：网络失败应返回 network，实际 %s" % r_net)
+
+	# 收尾
+	Meta.asset_transport = Callable()
+	Meta.gems = gems_before
+	Meta.gold = gold_before
+
 	# ── 到账对齐：本地余额一律以服务端为准 ────────────────────
 	# 真实事故：玩家充 600 钻，界面显示到账 11321。
 	# 根因是拿「服务端余额 - 本地余额」当本次到账去补，本地越落后补得越离谱。
@@ -1285,30 +1341,30 @@ func _test_pending_payment() -> void:
 	check(d3 == -10523, "对齐：服务端更少时应回落到 300，实际变化 %d" % d3)
 	check(Meta.gems == 300, "对齐：回落后的本地余额应为 300，实际 %d" % Meta.gems)
 
-	# 每次真实变化都要留流水，便于事后对账。
-	# 三次调用里只有两次真的改了余额（100→10823、10823→300），
-	# 中间那次「余额相同」不该凭空造一条记录。
-	check(Meta.txns.size() == txn_snap + 2,
-			"对齐：两次真实变化各记一条流水、无变化不记，实际新增 %d 条" % (Meta.txns.size() - txn_snap))
+	# 本地不再造账。
+	#
+	# 以前余额一变就写一条本地流水（gem_correction / balance_sync），
+	# 但服务端账本里根本没有对应的钱 —— 交易记录页就会出现
+	# 「钻石调整 -10523」这种查无此账的行，玩家拿它跟余额永远对不上。
+	# 现在服务端是唯一账本：它自己有 earn_gems / spend_gems 全量流水，
+	# 本地只需要对齐余额，别再编第二条账。
+	check(Meta.txns.size() == txn_snap,
+			"对齐：余额校准不得在本地造流水，实际新增 %d 条" % (Meta.txns.size() - txn_snap))
 
-	# 流水分类：默认对齐只能记「余额校准」，只有服务端确认真实到账才可记「充值」。
-	# 这是「充 600 没到账，界面却显示 +320 钻石充值」的直接防线：
-	# 本地落后于服务端时的追赶差额，绝不能被当成玩家付的钱。
-	check(str(Meta.txns[0].get("kind", "")) == "gem_correction",
-			"分类：余额下降应记为 gem_correction，实际 %s" % str(Meta.txns[0].get("kind", "")))
-
+	# 未经服务端确认的余额上涨：只对齐，不记流水
 	var base := Meta.gems
 	Meta.sync_balance_from_server(base + 900, "test")
-	check(str(Meta.txns[0].get("kind", "")) == "balance_sync",
-			"分类：未经服务端确认的余额上涨必须记为 balance_sync，实际 %s" % str(Meta.txns[0].get("kind", "")))
-	check(int(Meta.txns[0].get("amount", 0)) == 900,
-			"分类：余额校准的金额应为差额 900，实际 %d" % int(Meta.txns[0].get("amount", 0)))
+	check(Meta.gems == base + 900, "对齐：上涨后本地应等于服务端值，实际 %d" % Meta.gems)
+	check(Meta.txns.size() == txn_snap,
+			"对齐：未经确认的上涨不得记成充值或校准流水，实际 %d 条" % (Meta.txns.size() - txn_snap))
 
-	# 回到原余额，再走「服务端确认到账」这条路，这次才允许记成充值
+	# 服务端确认到账（reason=payment）才允许记一条充值流水
 	Meta.gems = base
 	Meta.sync_balance_from_server(base + 900, "test", "payment")
 	check(str(Meta.txns[0].get("kind", "")) == "gem_purchase",
 			"分类：服务端确认的到账才可记为 gem_purchase，实际 %s" % str(Meta.txns[0].get("kind", "")))
+	check(int(Meta.txns[0].get("amount", 0)) == 900,
+			"分类：充值流水金额应为差额 900，实际 %d" % int(Meta.txns[0].get("amount", 0)))
 
 	# 归位，避免影响后续检查
 	Meta.gems = gems_snap

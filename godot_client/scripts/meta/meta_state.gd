@@ -246,13 +246,20 @@ func buy_cardback(id: String, currency: String) -> Dictionary:
 		return {"ok": false, "reason": "price"}
 	if not can_afford(currency, cost):
 		return {"ok": false, "reason": "poor", "cost": cost}
-	# 先让服务端扣，扣成功（或离线放行）才动本地，避免本地扣了服务端不认
-	if not await _sync_spend("gem" if currency == "gem" else "gold", cost, "cardback:" + id):
+	# 服务端一次做完「扣款 + 记流水 + 把卡背写进存档」，本地只跟随结果。
+	var st := await _sync_purchase("cardback", id, cost, "gem" if currency == "gem" else "gold")
+	if st == "poor":
 		return {"ok": false, "reason": "poor", "cost": cost}
-	if currency == "gem":
-		add_gems(-cost)
+	if st == "ok":
+		pass  # 余额已经由服务端权威值覆盖
+	elif st == "owned":
+		pass  # 服务端已记过这件，本地补上、不再扣钱
 	else:
-		add_gold(-cost, false)
+		# 离线：本地记账，欠账由下次对账拉平
+		if currency == "gem":
+			add_gems(-cost)
+		else:
+			add_gold(-cost, false)
 	unlock_cardback(id)
 	_log_txn("cardback_purchase", -cost, currency, id)
 	save_game()
@@ -363,6 +370,60 @@ func _fetch_balance() -> Dictionary:
 	if balance_transport.is_valid():
 		return await balance_transport.call()
 	return await Api.balance()
+
+## 商店购买的服务端同步：把「买了什么」和「花了多少钱」一起交给服务端。
+##
+## 以前这三条路径（卡牌/英雄/卡背）只调 _sync_spend，服务端只知道有人花了钱，
+## 不知道买的是哪件东西 —— PlayerSave 里永远没有 unlockedCards/unlockedHeroes，
+## 换个设备登录，买过的东西全没了，客服也查不到玩家到底买了啥。
+##
+## /api/shop/buy-* 是原子的：扣款、记流水、把 assetId 写进存档的
+## unlocked* 数组，三件事在同一个事务里，返回服务端权威余额。
+##
+## 返回 {ok, unauthorized, poor, owned, network, gems, gold}：
+##   ok=true     服务端已入账，本地直接采用它给的 gems/gold，不再自己加减
+##   owned=true  服务端说这个资产已经买过（换设备/重复提交），本地补上即可、不再扣钱
+##   poor=true   余额不足，调用方应按失败处理
+##   network=true 网络失败，调用方回落本地记账，保持离线可玩
+var asset_transport: Callable = Callable()
+
+
+func _buy_asset_remote(kind: String, asset_id: String, cost: int, currency: String) -> Dictionary:
+	if asset_transport.is_valid():
+		return await asset_transport.call(kind, asset_id, cost, currency)
+	if not Api.has_account():
+		return {"network": true}
+	return await Api.buy_asset(kind, asset_id, cost, currency)
+
+
+## 统一处理服务端购买结果。成功时把本地余额对齐服务端，失败时按原因分类。
+## 返回 "ok" | "owned" | "poor" | "network"。
+func _sync_purchase(kind: String, asset_id: String, cost: int, currency: String) -> String:
+	if not spend_sync_enabled:
+		return "network"  # 测试环境：当作离线，走本地记账
+	var r: Dictionary = await _buy_asset_remote(kind, asset_id, cost, currency)
+	if bool(r.get("success", false)):
+		if r.has("gems"):
+			gems = int(r.get("gems", gems))
+		if r.has("gold"):
+			gold = int(r.get("gold", gold))
+		currency_changed.emit(gold, gems, dust)
+		return "ok"
+	var err := str(r.get("error", ""))
+	if err == "already owned":
+		return "owned"
+	if err.begins_with("insufficient"):
+		# 服务端才是权威：本地余额虚高，拉回真实值
+		var b := await _fetch_balance()
+		if b.has("gems"):
+			gems = int(b.get("gems", gems))
+		if b.has("gold"):
+			gold = int(b.get("gold", gold))
+		currency_changed.emit(gold, gems, dust)
+		save_game()
+		return "poor"
+	return "network"
+
 
 func _sync_spend(currency: String, amount: int, detail: String) -> bool:
 	if amount <= 0:
@@ -588,16 +649,47 @@ func add_bp_xp(amount: int) -> void:
 	save_game()
 
 
+## 解锁高级战令。扣钻与 bpPremium 标记都由服务端事务完成，
+## 本地只跟随结果 —— 以前只 add_gems(-n)，服务端既没扣钱也不知道
+## 玩家买了通行证，重装后还能白嫖一次。
+var premium_transport: Callable = Callable()
+
+
 func unlock_premium() -> bool:
 	if bp_premium:
 		return false
-	if gems < MetaDefs.BP_PREMIUM_GEMS:
+	var cost := MetaDefs.BP_PREMIUM_GEMS
+	if gems < cost:
 		return false
-	add_gems(-MetaDefs.BP_PREMIUM_GEMS)
+	var st := "network"
+	if spend_sync_enabled and Api.has_account():
+		var r: Dictionary = await _premium_remote(cost)
+		if bool(r.get("success", false)):
+			if r.has("gems"):
+				gems = int(r.get("gems", gems))
+			st = "ok"
+		elif str(r.get("error", "")) == "already owned":
+			st = "ok"  # 服务端记过，本地补上标记、不再扣钱
+		elif str(r.get("error", "")).begins_with("insufficient"):
+			var b := await _fetch_balance()
+			if b.has("gems"):
+				gems = int(b.get("gems", gems))
+			currency_changed.emit(gold, gems, dust)
+			save_game()
+			return false
+	if st != "ok":
+		add_gems(-cost)  # 离线：本地记账
 	bp_premium = true
 	battle_pass_changed.emit()
+	changed.emit()
 	save_game()
 	return true
+
+
+func _premium_remote(cost: int) -> Dictionary:
+	if premium_transport.is_valid():
+		return await premium_transport.call(cost)
+	return await Api.unlock_premium(cost)
 
 
 func bp_claim(level: int, free: bool) -> Dictionary:
@@ -849,12 +941,14 @@ func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
 	var cost := price if currency == "gold" else ShopDefs.hero_gem_price(hero_id)
 	if not can_afford(currency, cost):
 		return {"ok": false, "reason": "poor", "cost": cost}
-	if not await _sync_spend(currency, cost, "hero:" + hero_id):
+	var st := await _sync_purchase("hero", hero_id, cost, currency)
+	if st == "poor":
 		return {"ok": false, "reason": "poor", "cost": cost}
-	if currency == "gem":
-		add_gems(-cost)
-	else:
-		add_gold(-cost, false)
+	if st == "network":
+		if currency == "gem":
+			add_gems(-cost)
+		else:
+			add_gold(-cost, false)
 	unlocked_heroes.append(hero_id)
 	_log_txn("hero_purchase", -cost, currency, hero_id)
 	check_achievements()
@@ -881,12 +975,14 @@ func buy_card(base_id: String, currency: String) -> Dictionary:
 	var cost := price if currency == "gold" else MetaDefs.gem_price(price)
 	if not can_afford(currency, cost):
 		return {"ok": false, "reason": "poor", "cost": cost}
-	if not await _sync_spend(currency, cost, "card:" + base_id):
+	var st := await _sync_purchase("card", base_id, cost, currency)
+	if st == "poor":
 		return {"ok": false, "reason": "poor", "cost": cost}
-	if currency == "gem":
-		add_gems(-cost)
-	else:
-		add_gold(-cost, false)
+	if st == "network":
+		if currency == "gem":
+			add_gems(-cost)
+		else:
+			add_gold(-cost, false)
 	_add_to_collection(base_id)
 	_refresh_collected_stat()
 	_log_txn("card_purchase", -cost, currency, base_id)
@@ -952,13 +1048,58 @@ func buy_pack() -> Array:
 	return open_pack()
 
 
+## 宝石换金币。
+##
+## 必须走服务端：这是真金白银换来的钻石在买东西，账必须落在服务端账本上。
+## 之前这里只改本地 gems/gold，服务端一无所知 —— 玩家在网页版换了金币，
+## 服务端余额还是原样，换台设备或重装就全没了，流水里也查不到。
+##
+## 服务端 /api/balance/exchange 是原子的：扣钻、加金、两条流水在一个事务里，
+## 带 balanceVersion 乐观锁，并发重复提交只有一次能成功。
+##
+## 只有「没登录」和「网络失败」才回落本地：前者本来就没有服务端账户，
+## 后者不该因为网络抖动让玩家换不了，欠账由下次对账（_fetch_balance）拉平。
 func exchange_gold(gems_cost: int, gold_gain: int) -> bool:
+	if gems_cost <= 0 or gold_gain <= 0:
+		return false
 	if gems < gems_cost:
 		return false
+	if Api.has_account() and spend_sync_enabled:
+		var r: Dictionary = await _exchange_remote(gems_cost, gold_gain)
+		if bool(r.get("success", false)):
+			# 服务端给了权威余额，直接采用，不做本地加减，避免两边算出不同结果
+			gems = int(r.get("gems", gems - gems_cost))
+			gold = int(r.get("gold", gold + gold_gain))
+			_log_txn("exchange", gold_gain, "gold", str(gems_cost))
+			currency_changed.emit(gold, gems, dust)
+			changed.emit()
+			save_game()
+			return true
+		if str(r.get("error", "")) == "insufficient gems":
+			# 服务端说钻不够：本地余额是虚高的，拉回真实值并让这次兑换失败
+			var b := await _fetch_balance()
+			if b.has("gems"):
+				gems = int(b.get("gems", gems))
+			if b.has("gold"):
+				gold = int(b.get("gold", gold))
+			currency_changed.emit(gold, gems, dust)
+			save_game()
+			return false
+	# 未登录 / 网络失败：本地记账，保持离线可玩
 	add_gems(-gems_cost)
 	add_gold(gold_gain)
 	_log_txn("exchange", gold_gain, "gold", str(gems_cost))
 	return true
+
+
+## 兑换请求的传输层，测试可注入。
+var exchange_transport: Callable = Callable()
+
+
+func _exchange_remote(gems_cost: int, gold_gain: int) -> Dictionary:
+	if exchange_transport.is_valid():
+		return await exchange_transport.call(gems_cost, gold_gain)
+	return await Api.exchange(gems_cost, gold_gain)
 
 
 # ── 冒险 ───────────────────────────────────────────────────
@@ -1122,12 +1263,14 @@ func sync_balance_from_server(
 	if delta == 0:
 		return 0
 	gems = server_gems
-	if delta < 0:
-		_log_txn("gem_correction", delta, "gem", channel)
-	elif reason == "payment":
+	# 只在「服务端确认到账」时记一条充值流水，其余情况一律不造账。
+	#
+	# 以前 delta<0 会写 "gem_correction"、其他情况写 "balance_sync"，
+	# 这两类都是本地凭空编的条目：服务端账本里根本没有对应的钱，
+	# 交易记录页就会出现「钻石调整 -1000」这种查无此账的行，
+	# 玩家拿它对余额永远对不上。差额本身已经通过上面 gems = server_gems 抹平了。
+	if reason == "payment" and delta > 0:
 		_log_txn("gem_purchase", delta, "gem", channel)
-	else:
-		_log_txn("balance_sync", delta, "gem", channel)
 	changed.emit()
 	save_game()
 	return delta
