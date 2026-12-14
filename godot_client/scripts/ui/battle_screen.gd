@@ -2005,6 +2005,18 @@ func _show_result() -> void:
 	# 换设备、重装就白打了。服务端只补正差，重复调用不会重复入账。
 	if Api.has_account():
 		Api.sync_balance(Meta.gems, Meta.gold)
+		# 把这一局写进服务端 matches 表。以前只报金币和（联机时的）ELO，
+		# 服务端一条对局记录都没有：客服收到「我明明赢了」查不到任何依据，
+		# 换设备后对局历史也全丢。
+		var mode := "online" if _online else ("training" if _training_id != "" \
+				else ("boss" if (not _mission_id.is_empty() and MetaDefs.mission(_mission_id).size() > 6 \
+				and bool(MetaDefs.mission(_mission_id)[6])) else ("mission" if not _mission_id.is_empty() else "ai")))
+		Api.record_match({
+			"won": won, "draw": draw, "heroId": my_hero_id,
+			"damage": _damage_dealt, "duration": _elapsed_seconds(),
+			"mode": mode,
+			"rewardGold": _last_reward_gold,
+		})
 
 	if _run_mode:
 		var remaining := 0

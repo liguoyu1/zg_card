@@ -1,4 +1,4 @@
-import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
+import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, recordMatch, listMatches, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken, isXsollaTestUserId, isDryRunNotification, XSOLLA_TEST_USER_ID } from '../../utils/xsolla';
@@ -125,10 +125,43 @@ export default defineEventHandler(async (event) => {
       return await getPlayerProfile(odID) || { error: 'Player not found' };
     }
     
-    if (path === '/api/player/update-stats' && method === 'POST') {
-      const { odID, won, opponentRating } = await readBody(event);
-      return await updatePlayerStats(odID, won, opponentRating);
+    if (path === '/api/match/record' && method === 'POST') {
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+      const b = await readBody(event);
+      return await recordMatch(token.playerId, b || {});
     }
+
+    if (path === '/api/match/list' && method === 'GET') {
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+      const limit = Number(getRequestHeader(event, 'x-limit') || 20) || 20;
+      return await listMatches(token.playerId, limit);
+    }
+
+    if (path === '/api/player/update-stats' && method === 'POST') {
+      // 必须用 token 里的 playerId，不能信 body 里的 odID。
+      // 之前这里直接 updatePlayerStats(odID) —— 任何人一条 curl 就能改任何人的
+      // 战绩和 ELO（实测未登录把沙盒号 wins 从 0 刷成 1）。
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+      const { won, opponentRating } = await readBody(event);
+      const updated = await updatePlayerStats(token.playerId, Boolean(won), Number(opponentRating) || undefined);
+      if (!updated) return { error: 'player not found' };
+      // 只回客户端需要的字段，别把整行 Player 甩出去
+      return {
+        id: updated.id, name: updated.name, won: Boolean(won),
+        wins: updated.wins, losses: updated.losses,
+        elo: updated.elo, rank: updated.rank,
+      };
+    }
+
     
     // 版本更新提醒：客户端拿它和自己的版本号比较，决定要不要弹「发现新版本」。
     // 发布时只需要把 APP_VERSION 环境变量改成新版本；APP_MIN_VERSION 用于强制更新。

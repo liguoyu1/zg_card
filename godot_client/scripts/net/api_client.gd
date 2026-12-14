@@ -307,14 +307,18 @@ func my_rank() -> int:
 	return int(res["data"].get("rank", 0))
 
 
-## 上报一局结果；服务端负责算 ELO 与段位，返回更新后的档案
+## 上报一局结果；服务端负责算 ELO 与段位，返回更新后的档案。
+##
+## 身份只认 Authorization: Bearer —— 服务端不再接受 body 里的 odID
+## （那等于允许任何人改任何人的战绩）。所以这里必须 auth=true，
+## 并且 body 里也不再带 player_id。
 func report_match(won: bool, opponent_rating: int = 0) -> Dictionary:
 	if player_id == "":
 		return {}
-	var body := {"odID": player_id, "won": won}
+	var body := {"won": won}
 	if opponent_rating > 0:
 		body["opponentRating"] = opponent_rating
-	var res := await post("/api/player/update-stats", body)
+	var res := await post("/api/player/update-stats", body, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
 
@@ -340,6 +344,26 @@ func match_check(hero_id: String, rating: int) -> Dictionary:
 		return {"matched": false}
 	return res["data"]
 
+
+## 上报一局对战事实到服务端 matches 表。
+## 必须带 token —— 身份只认服务端签发的玩家，不信 body 里的 odID。
+## 金币走 syncBalance、胜负走 report_match，这里只记「打了什么」，
+## 三条路径各管各的，不重复记账。
+func record_match(data: Dictionary) -> Dictionary:
+	if player_id == "":
+		return {}
+	var res := await post("/api/match/record", data, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+## 最近对局（换设备后从服务端恢复历史）
+func match_list(limit: int = 20) -> Array:
+	if player_id == "":
+		return []
+	var res := await request("GET", "/api/match/list", null, true)
+	if not _ok(res) or not res["data"] is Dictionary:
+		return []
+	var rows = res["data"].get("matches", [])
+	return rows if rows is Array else []
 
 func match_leave() -> void:
 	if player_id == "":

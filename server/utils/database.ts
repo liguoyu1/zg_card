@@ -393,9 +393,18 @@ export async function getPlayerProfile(playerId: string) {
   const cached = await cacheGet(cacheKey);
   if (cached) return cached;
   
-  const profile = await prisma.player.findUnique({ 
-    where: { id: playerId }, 
-    include: { decks: true, quests: true } 
+  // 显式 select，绝不返回 passwordHash / guestToken / xsollaSub。
+  // 这几个字段一旦出去就是账号被接管：passwordHash 可离线爆破，
+  // guestToken 直接就是免登录凭证。
+  const profile = await prisma.player.findUnique({
+    where: { id: playerId },
+    select: {
+      id: true, name: true, avatar: true, rank: true, elo: true,
+      wins: true, losses: true, gems: true, gold: true,
+      balanceVersion: true, sandboxPayment: true,
+      createdAt: true, updatedAt: true,
+      decks: true, quests: true,
+    },
   });
   
   if (profile) await cacheSet(cacheKey, profile, 300);
@@ -439,6 +448,98 @@ export async function updatePlayerStats(playerId: string, won: boolean, opponent
   await cacheDel(`player:${playerId}`);
   await cacheDel('leaderboard:top100');
   return updated;
+}
+
+/**
+ * 记录一局对战。
+ *
+ * matches 表一直在 schema 里但从来没人写过 —— 玩家打了几百局，服务端一条
+ * 记录都没有：客服收到「我明明赢了」查不到任何依据，成就/战绩也没法在
+ * 换设备后恢复。
+ *
+ * 只接收「这局发生了什么」的事实（胜负、英雄、伤害、时长、奖励），
+ * 不在这里改余额 —— 金币走 syncBalance、ELO 走 updatePlayerStats，
+ * 各管各的，避免同一笔钱被两条路径记两遍。
+ */
+export async function recordMatch(
+  odID: string,
+  data: {
+    won?: boolean; draw?: boolean; heroId?: string; opponentId?: string;
+    damage?: number; turns?: number; duration?: number; boss?: boolean;
+    mode?: string; rewardGold?: number; rewardCard?: string;
+    eloBefore?: number; eloAfter?: number;
+  },
+) {
+  try {
+    const player = await prisma.player.findUnique({ where: { id: odID } });
+    if (!player) return { error: 'player not found' };
+    const won = Boolean(data.won);
+    const draw = Boolean(data.draw);
+    const gameMode = String(data.mode || (data.boss ? 'boss' : 'ai')).slice(0, 24);
+    const row = await prisma.match.create({
+      data: {
+        playerId: odID,
+        opponentId: String(data.opponentId || (gameMode === 'ai' ? 'AI' : '')).slice(0, 64) || 'AI',
+        winnerId: draw ? '' : (won ? odID : (data.opponentId ? String(data.opponentId) : 'AI')),
+        playerDeck: [],
+        opponentDeck: [],
+        turns: Math.max(0, Math.floor(Number(data.turns) || 0)),
+        duration: Math.max(0, Math.floor(Number(data.duration) || 0)),
+        isRanked: gameMode === 'ranked' || gameMode === 'online',
+      },
+    });
+    // 额外事实字段存不下（schema 没有），用流水表附带记录，方便按局追溯
+    if (Number(data.rewardGold) > 0 || data.rewardCard) {
+      await prisma.transaction.create({
+        data: {
+          playerId: odID, type: 'earn_gold', currency: 'gold',
+          amount: Math.max(0, Math.floor(Number(data.rewardGold) || 0)),
+          balanceAfter: player.gold,
+          detail: `对局奖励 ${won ? '胜' : (draw ? '平' : '负')}`
+            + (data.heroId ? ` hero=${data.heroId}` : '')
+            + (data.rewardCard ? ` card=${data.rewardCard}` : '')
+            + ` match=${row.id}`,
+          platform: 'web',
+        },
+      }).catch(() => {});
+    }
+    return {
+      success: true, matchId: row.id,
+      won, draw, mode: gameMode,
+      wins: player.wins, losses: player.losses,
+    };
+  } catch (e: any) {
+    return { error: e.message || 'record match failed' };
+  }
+}
+
+/** 最近对局，新在前。换设备后客户端用它恢复历史。 */
+export async function listMatches(odID: string, limit: number = 20) {
+  try {
+    const rows = await prisma.match.findMany({
+      where: { playerId: odID },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(100, Math.max(1, Math.floor(Number(limit) || 20))),
+      select: {
+        id: true, opponentId: true, winnerId: true,
+        turns: true, duration: true, isRanked: true, createdAt: true,
+      },
+    });
+    return {
+      matches: rows.map((m) => ({
+        id: m.id,
+        won: m.winnerId === odID,
+        draw: m.winnerId === '',
+        opponent: m.opponentId,
+        turns: m.turns,
+        duration: m.duration,
+        ranked: m.isRanked,
+        at: m.createdAt,
+      })),
+    };
+  } catch (e: any) {
+    return { error: e.message || 'list matches failed' };
+  }
 }
 
 export async function getLeaderboard(limit: number = 100) {
