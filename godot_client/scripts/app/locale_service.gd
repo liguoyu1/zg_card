@@ -31,8 +31,12 @@ var _missing_keys: Dictionary = {}
 
 
 func _ready() -> void:
-	_load_all()
+	# 先定语言，再按语言加载词典。
+	# 反过来的话 _load_all() 读的是默认值（FALLBACK=en），随后 code 改成
+	# 系统语言（ja/de/…）时那份词典根本没读过，所有 t() 都回落到英文 ——
+	# 表现就是「新装 + 非英文系统」启动后整屏英文。
 	code = detect_system_locale()
+	_load_all()
 	# 玩家选过就以存档为准。SaveData 的 autoload 排在本服务之后，
 	# 它的 _ready 还没跑，所以这里延后一帧再读，否则永远读到默认值。
 	_apply_saved_locale.call_deferred()
@@ -42,6 +46,8 @@ func _apply_saved_locale() -> void:
 	var saved := str(SaveData.get_setting("locale", ""))
 	if saved != "" and SUPPORTED.has(saved) and saved != code:
 		code = saved
+		# 读存档这一步在 _ready 之后，切到的语言可能还没加载过
+		_ensure_loaded(code)
 		locale_changed.emit(code)
 
 
