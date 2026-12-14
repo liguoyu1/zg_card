@@ -256,7 +256,7 @@ func _merged_rows() -> Array:
 			"kind": _kind_from_type(str(d.get("type", "")), str(d.get("detail", ""))),
 			"amount": int(d.get("amount", 0)),
 			"currency": "gold" if str(d.get("currency", "gem")) == "gold" else "gem",
-			"item": str(d.get("sku", "")) if d.get("sku") != null else "",
+			"item": item_from_server_row(d),
 			"at": _iso_to_local(str(d.get("createdAt", ""))),
 		})
 	# 服务端账本是唯一权威。
@@ -280,6 +280,33 @@ func _merged_rows() -> Array:
 		return str(a.get("at", "")) > str(b.get("at", "")))
 	return out
 
+
+## 从服务端流水里认出「买了什么」。
+##
+## 新数据购买类流水带 sku（商品 ID），直接用；历史流水的商品 ID 只写在
+## detail 里，且有两种格式：'cardback:cb_bronze' 和 '购买卡背 cb_jade（钻石）'，
+## 都得认，否则交易明细页这一列一直是空的，玩家只看到「消耗钻石 -18」
+## 却不知道花在哪个商品上。
+static func item_from_server_row(d: Dictionary) -> String:
+	var sku := str(d.get("sku", ""))
+	if sku != "":
+		return sku
+	var detail := str(d.get("detail", ""))
+	# 旧格式：cardback:cb_bronze / hero:H_Z003 / card:B001
+	if detail.contains(":"):
+		var parts := detail.split(":", true, 1)
+		if parts.size() == 2 and str(parts[0]).length() <= 12:
+			return str(parts[1]).strip_edges()
+	# 新格式：购买卡牌 B008（钻石）/ 购买卡背 cb_jade（钻石）/ 分解卡牌 B001（+1金）
+	# 注意全角括号会和商品 ID 粘在一起（"cb_jade（钻石）"），不能按空格切。
+	for m in _ITEM_RE.search_all(detail):
+		var got := m.get_string(1)
+		if got != "":
+			return got
+	return ""
+
+## 商品 ID 白名单式匹配：cb_xxx / 字母+数字（B008、N031、H_Z003）
+static var _ITEM_RE := RegEx.create_from_string("(cb_[a-z0-9_]+|[A-Z][A-Z0-9_]*[0-9])")
 
 ## 服务端 type 形如 earn_gems / spend_gems / earn_gold / spend_gold，
 ## 直接映射回同名的文案键。之前一律当 earn，负数条目也写「Gems earned」。

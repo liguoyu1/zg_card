@@ -5,6 +5,8 @@
 ## 跑法要点：先把 user:// 下的真实存档挪开，跑完还原，避免测试污染玩家进度。
 extends Node
 
+const TxScreen := preload("res://scripts/ui/transactions_screen.gd")
+
 var _failures: Array[String] = []
 var _checks := 0
 var _meta_path := "user://meta.json"
@@ -1318,6 +1320,28 @@ func _test_pending_payment() -> void:
 	Meta.asset_transport = Callable()
 	Meta.gems = gems_before
 	Meta.gold = gold_before
+
+	# ── 交易明细：服务端流水的商品 ID 要能认出来 ──────────────
+	# 新数据靠 sku，旧数据只写在 detail 里（两种格式），
+	# 认不出的话这一列全是空的，玩家只看到「消耗钻石 -18」不知道买了啥。
+	check(TxScreen.item_from_server_row({"sku": "B008", "detail": "购买卡牌 B008（钻石）"}) == "B008",
+			"流水：新格式应从 sku 认出商品")
+	check(TxScreen.item_from_server_row({"detail": "cardback:cb_bronze"}) == "cb_bronze",
+			"流水：旧格式 cardback:cb_xxx 应认出商品")
+	check(TxScreen.item_from_server_row({"detail": "hero:H_Z003"}) == "H_Z003",
+			"流水：旧格式 hero:H_xxx 应认出商品")
+	check(TxScreen.item_from_server_row({"detail": "购买卡背 cb_jade（钻石）"}) == "cb_jade",
+			"流水：新格式「购买卡背 cb_jade（钻石）」应认出商品")
+	check(TxScreen.item_from_server_row({"detail": "分解卡牌 B001（+1金）"}) == "B001",
+			"流水：分解条目应认出被分解的卡")
+	check(TxScreen.item_from_server_row({"detail": "Xsolla购买"}) == "",
+			"流水：充值条目不该被误认成商品")
+	check(TxScreen.item_from_server_row({"detail": "分解卡牌 B001（+1金）"}) == "B001",
+			"流水：分解条目里的 +1 不该被当成商品 ID")
+	check(TxScreen.item_from_server_row({"detail": "兑换500金币"}) == "",
+			"流水：兑换条目没有商品，不该乱认")
+	check(TxScreen.item_from_server_row({"detail": "解锁高级战令（钻石）"}) == "",
+			"流水：战令条目不该被误认成卡牌")
 
 	# ── 登录权威对齐：双币种都以 players 表为准 ──────────────
 	var txn_before_align := Meta.txns.size()

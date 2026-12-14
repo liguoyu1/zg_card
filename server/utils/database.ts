@@ -1110,6 +1110,7 @@ export async function disenchantPlayerCard(
         data: {
           playerId: odID, type: 'card_disenchant', currency: 'gem',
           amount: gemReward, balanceAfter: newGems,
+          sku: id,
           detail: `分解卡牌 ${id}（+${goldReward}金）`, platform: 'web',
         },
       }),
@@ -1157,6 +1158,7 @@ export async function purchasePlayerAsset(
     pd[key] = list;
     const newSave = { ...data, playerData: pd };
 
+    const kindLabel = kind === 'card' ? '购买卡牌' : kind === 'cardback' ? '购买卡背' : '购买英雄';
     const newGold = isGem ? player.gold : player.gold - price;
     const newGems = isGem ? player.gems - price : player.gems;
     await prisma.$transaction([
@@ -1171,7 +1173,10 @@ export async function purchasePlayerAsset(
           currency: isGem ? 'gem' : 'gold',
           amount: -price,
           balanceAfter: isGem ? newGems : newGold,
-          detail: `${kind === 'card' ? '购买卡牌' : kind === 'cardback' ? '购买卡背' : '购买英雄'} ${assetId}${isGem ? '（钻石）' : ''}`,
+          // sku 存商品 ID，交易明细页和客服后台靠它显示「买了什么」。
+          // 以前只写在 detail 里，客户端读不出商品、客服也只能看字符串。
+          sku: assetId,
+          detail: `${kindLabel} ${assetId}（${isGem ? '钻石' : '金币'}）`,
           platform: 'web',
         },
       }),
@@ -1267,7 +1272,8 @@ export async function unlockBattlePassPremium(odID: string, cost: number) {
         data: {
           playerId: odID, type: 'spend_gems', currency: 'gem',
           amount: -price, balanceAfter: newGems,
-          detail: '解锁高级战令', platform: 'web',
+          sku: 'battle_pass_premium',
+          detail: '解锁高级战令（钻石）', platform: 'web',
         },
       }),
       prisma.playerSave.upsert({
