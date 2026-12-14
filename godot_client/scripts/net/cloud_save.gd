@@ -82,6 +82,20 @@ func _merge_server_assets(save: Dictionary) -> void:
 		if not merged.has(s2):
 			merged.append(s2)
 	save["unlockedCardbacks"] = merged
+	# 英雄同理：本地少了几位（换设备/清缓存后还没拉回来）不能把服务端的记录冲掉
+	var merged_heroes: Array = []
+	for x in save.get("unlockedHeroes", []):
+		if not merged_heroes.has(str(x)):
+			merged_heroes.append(str(x))
+	for x in rpd.get("unlockedHeroes", []):
+		var hid := str(x)
+		if hid != "" and not merged_heroes.has(hid):
+			merged_heroes.append(hid)
+	for hid in Meta.unlocked_heroes:
+		var h2 := str(hid)
+		if not merged_heroes.has(h2):
+			merged_heroes.append(h2)
+	save["unlockedHeroes"] = merged_heroes
 	# 高级战令：任一侧解锁即为解锁，不能因为本地没这个字段就回退成未解锁
 	save["bpPremium"] = bool(Meta.bp_premium) or bool(rpd.get("bpPremium", false))
 
@@ -93,11 +107,12 @@ func upload_now() -> bool:
 
 ## 本地元系统 → Flutter 版 PlayerData 结构
 func to_player_data() -> Dictionary:
-	# Godot 版没有「英雄逐个解锁」这一层（21 位英雄全开放），
-	# 因此上报全部 id，保证 Flutter 端读到的阵容与这里一致。
+	# 英雄是逐个买的（商店 /api/shop/buy-hero 卖的就是它），必须上报**真实归属**。
+	# 原来这里无脑上报全部 21 位：服务端存档里永远是「全英雄」，
+	# 既让购买记录失去意义，也会把免费英雄带给读同一份存档的 Flutter 端。
 	var heroes: Array = []
-	for h in Database.all_heroes():
-		heroes.append(h.id)
+	for hid in Meta.unlocked_heroes:
+		heroes.append(str(hid))
 	var cards: Array = []
 	for base_id in Meta.collection.keys():
 		cards.append(str(base_id))
@@ -129,33 +144,56 @@ func to_player_data() -> Dictionary:
 	}
 
 
-## 只有新装（本地还没有 meta.json）才从云端恢复，避免覆盖已经在玩的档
+## 登录时拉一次云端存档。
+##
+## 分两种口径：
+##   * 新装（本地没有 meta.json）：金币/钻石/段位/战绩 + 全部资产都按云端来；
+##   * 老档：只做「只增不减」的资产对账（卡牌/英雄/卡背/战令），
+##     金币钻石和战绩一律不动，避免把在玩的进度冲掉。
+##
+## 老档也要对账，是因为清理浏览器缓存、换设备之后本地资产会归零，
+## 而云端明明有购买记录 —— 老代码只在「没有 meta.json」时才恢复，
+## 结果这类玩家重登之后发现自己买的英雄和卡全没了。
 func restore_if_fresh() -> bool:
 	if not Api.has_account():
 		return false
-	if FileAccess.file_exists(Meta.SAVE_PATH):
-		return false
+	var fresh := not FileAccess.file_exists(Meta.SAVE_PATH)
 	var save: Dictionary = await Api.save_download()
 	var pd = save.get("playerData", null)
 	if not pd is Dictionary:
 		return false
-	Meta.gold = int(pd.get("gold", Meta.gold))
-	Meta.gems = int(pd.get("gems", Meta.gems))
-	Meta.rating = int(pd.get("rankScore", Meta.rating))
-	if pd.get("stats") is Dictionary:
-		for k in pd["stats"].keys():
-			Meta.stats[str(k)] = int(pd["stats"][k])
+	var changed := false
+	if fresh:
+		Meta.gold = int(pd.get("gold", Meta.gold))
+		Meta.gems = int(pd.get("gems", Meta.gems))
+		Meta.rating = int(pd.get("rankScore", Meta.rating))
+		if pd.get("stats") is Dictionary:
+			for k in pd["stats"].keys():
+				Meta.stats[str(k)] = int(pd["stats"][k])
 	if pd.get("unlockedCards") is Array:
 		for base_id in pd["unlockedCards"]:
-			Meta.collection[str(base_id)] = maxi(1, int(Meta.collection.get(str(base_id), 0)))
+			var cid := str(base_id)
+			if cid != "" and int(Meta.collection.get(cid, 0)) <= 0:
+				Meta.collection[cid] = 1
+				changed = true
+	# 英雄：这是商店卖的东西，重装/清缓存后必须能读回来。
+	# 之前这里完全没有 unlockedHeroes，购买记录只存在本地，一清缓存就没了。
+	if pd.get("unlockedHeroes") is Array:
+		for hid in pd["unlockedHeroes"]:
+			var sid_h := str(hid)
+			if sid_h != "" and not Meta.unlocked_heroes.has(sid_h):
+				Meta.unlocked_heroes.append(sid_h)
+				changed = true
 	# 服务端记录过的付费资产要能读回来，否则重装就白买了
 	if pd.get("unlockedCardbacks") is Array:
 		for cb in pd["unlockedCardbacks"]:
 			var sid := str(cb)
 			if sid != "" and not Meta.cardbacks.has(sid):
 				Meta.cardbacks.append(sid)
-	if bool(pd.get("bpPremium", false)):
+				changed = true
+	if bool(pd.get("bpPremium", false)) and not Meta.bp_premium:
 		Meta.bp_premium = true
-	Meta.save_game()
+		changed = true
+	Meta.mark_restored()
 	Meta.changed.emit()
-	return true
+	return fresh or changed

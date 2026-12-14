@@ -189,8 +189,12 @@ func _connect_backend() -> void:
 	var ok: bool = await Api.ensure_account()
 	if not ok:
 		print("[net] 后台不可达，按离线模式启动")
+		# 离线也要放行落盘，否则新装的玩家这一局白打
+		Meta.mark_boot_settled()
 		return
 	await Cloud.restore_if_fresh()
+	# 不论拉到没拉到，启动流程到此为止：之后允许把本地状态写进 meta.json
+	Meta.mark_boot_settled()
 	# 云存档里的 gold/gems 是客户端自己上传的旧值，不是账本。
 	# 登录成功后一律再拉一次 players 表的权威余额覆盖，
 	# 否则本地和后台会长期各报各的数（实测差 1874 金 / 189 钻）。

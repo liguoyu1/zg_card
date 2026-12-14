@@ -40,6 +40,7 @@ func _ready() -> void:
 	_test_ui_text()
 	_test_decks()
 	_test_training()
+	_test_fresh_install_save()
 	_test_ledger()
 	_test_hero_stats()
 	_test_analytics()
@@ -685,6 +686,55 @@ func _test_training() -> void:
 	check(Meta.record_training("no_such", true, 1).is_empty(), "未知训练关不应写入")
 
 
+# ── 新装落盘 / 云端资产对账 ────────────────────────────────
+func _test_fresh_install_save() -> void:
+	print("[cloud.fresh]")
+	# 真实事故：清浏览器缓存后重登，买的英雄和卡全没了。
+	# 根因是启动时 daily_check() 先把默认档写进 meta.json，
+	# Cloud 那边「本地没有 meta.json = 新装」的判定就永远为假，云端存档拉不回来。
+	# 这里锁住「拉云端之前不许落盘」这条。
+	var path := Meta.SAVE_PATH
+	var backup := ""
+	var had := FileAccess.file_exists(path)
+	if had:
+		var f := FileAccess.open(path, FileAccess.READ)
+		backup = f.get_as_text()
+		f.close()
+
+	Meta._fresh_install = true
+	Meta._boot_settled = false
+	Meta._pending_save = false
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	Meta.gold = 123
+	Meta.save_game()
+	check(not FileAccess.file_exists(path), "新装未拉云端前不能落盘，否则云端存档永远恢复不了")
+	check(Meta._pending_save, "被拦下的落盘要记成待写，启动完成后补写")
+
+	Meta.mark_boot_settled()
+	check(FileAccess.file_exists(path), "启动流程走完后必须能落盘（离线玩家也要存进度）")
+	check(not Meta._pending_save, "落盘后待写标记要清掉")
+	var raw := FileAccess.get_file_as_string(path)
+	var parsed = JSON.parse_string(raw)
+	check(parsed is Dictionary and int(parsed.get("gold", -1)) == 123,
+			"补写的档里应是启动完成时的状态")
+
+	# 上传只带真实拥有的英雄（原来无脑上报全部 21 位）
+	var keep := Meta.unlocked_heroes.duplicate()
+	Meta.unlocked_heroes = ["H_B001", "H_Z003"]
+	var pd: Dictionary = Cloud.to_player_data()
+	check((pd.get("unlockedHeroes", []) as Array).size() == 2,
+			"上报的 unloockedHeroes 应只含真实拥有的 2 位，实际 %d" % (pd.get("unlockedHeroes", []) as Array).size())
+	check((pd.get("unlockedHeroes", []) as Array).has("H_Z003"),
+			"上报应包含已购买的英雄")
+	Meta.unlocked_heroes = keep
+
+	if had:
+		var w := FileAccess.open(path, FileAccess.WRITE)
+		w.store_string(backup)
+		w.close()
+	Meta._fresh_install = false
+	Meta._boot_settled = true
+
 # ── 本地账本 ───────────────────────────────────────────────
 
 func _test_ledger() -> void:
@@ -988,8 +1038,16 @@ func _test_font() -> void:
 	print("[cloud]")
 	var pd := Cloud.to_player_data()
 	check(pd.has("gold") and pd.has("rankScore") and pd.has("unlockedCards"), "云存档缺少 PlayerData 字段")
-	check(pd.get("unlockedHeroes") is Array and pd["unlockedHeroes"].size() == Database.all_heroes().size(),
-			"云存档英雄列表数量不对")
+	# 英雄是逐个买的，上报的必须是真实归属，不能无脑塞满 21 位：
+	# 塞满会让服务端存档永远「全英雄」，购买记录失去意义，
+	# 也会把免费英雄带给读同一份存档的 Flutter 端。
+	check(pd.get("unlockedHeroes") is Array, "云存档缺少 unlockedHeroes")
+	var uploaded: Array = pd.get("unlockedHeroes", [])
+	var expect := Meta.unlocked_heroes.size()
+	check(uploaded.size() == expect,
+			"云存档英雄数应等于本地已解锁数 %d，实际 %d" % [expect, uploaded.size()])
+	for hid in Meta.unlocked_heroes:
+		check(uploaded.has(str(hid)), "云存档缺少已解锁英雄 %s" % str(hid))
 
 	print("[font]")
 	check(ResourceLoader.exists("res://assets/fonts/ui_regular.ttf"), "正文中文字体缺失")

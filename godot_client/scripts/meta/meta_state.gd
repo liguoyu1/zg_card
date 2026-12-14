@@ -15,6 +15,13 @@ signal toast(text: String)
 
 const SAVE_PATH := "user://meta.json"
 
+## 本地没有任何存档文件 = 真正的新装。
+## 拉云端存档之前不许落盘：一旦提前写出默认档，Cloud 那边「本地没有 meta.json」
+## 的判定就失效，云端存档永远拉不回来 —— 实测表现是清缓存重登后卡牌/英雄全空。
+var _fresh_install := false
+var _boot_settled := false
+var _pending_save := false
+
 var gold: int = ShopDefs.STARTER_GOLD
 var gems: int = ShopDefs.STARTER_GEMS
 var dust: int = 0
@@ -86,21 +93,41 @@ func _ready() -> void:
 
 # ── 存档 ───────────────────────────────────────────────────
 
+## 启动流程走完（已尝试拉云端存档）→ 允许落盘。
+## 离线/后台不可达时也要调用，否则新装的玩家永远存不了进度。
+func mark_boot_settled() -> void:
+	_fresh_install = false
+	_boot_settled = true
+	if _pending_save:
+		_pending_save = false
+		save_game()
+
+
+## 云端存档已经灌进内存 → 立刻可以落盘（这一份就是权威内容）
+func mark_restored() -> void:
+	_fresh_install = false
+	_pending_save = false
+	save_game()
+
+
 func load_game() -> void:
 	stats = {
 		"winCount": 0, "totalMatches": 0, "totalDamage": 0, "totalGoldEarned": 0,
 		"maxWinStreak": 0, "heroAnyWins": 0, "cardsCollected": 0, "chaptersCleared": 0,
 	}
 	if not FileAccess.file_exists(SAVE_PATH):
+		_fresh_install = true
 		_roll_quests()
 		return
 	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if f == null:
+		_fresh_install = true
 		_roll_quests()
 		return
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	f.close()
 	if typeof(parsed) != TYPE_DICTIONARY:
+		_fresh_install = true
 		_roll_quests()
 		return
 	var d: Dictionary = parsed
@@ -181,6 +208,10 @@ func reset_local() -> void:
 
 
 func save_game() -> void:
+	if _fresh_install and not _boot_settled:
+		# 先把要落盘这件事记下来，等启动流程决定完（拉没拉到云端）再写
+		_pending_save = true
+		return
 	var d := {
 		"gold": gold, "gems": gems, "dust": dust, "stats": stats,
 		"unlocked_heroes": unlocked_heroes,
