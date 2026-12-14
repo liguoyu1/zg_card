@@ -527,6 +527,17 @@ func payment_recent(after: int) -> Dictionary:
 
 ## 付款跳回后按订单号问结果。比 payment_recent 准：那条只看「有没有新流水」，
 ## 这条直接回答这笔单子是 pending / paid / failed，玩家和客服都能对上号。
+## 玩家自己的充值订单（全字段账本）。
+## 与「流水」的区别：流水只记到账成功的钱；订单包含 pending / failed 的单，
+## 付了钱没到账时恰恰要靠它定位卡在哪一步。
+func my_orders(limit: int = 50) -> Array:
+	if player_id == "":
+		return []
+	var res := await fetch("/api/payment/my-orders?limit=%d" % limit, true)
+	var data: Dictionary = res["data"] if _ok(res) and res["data"] is Dictionary else {}
+	var rows = data.get("orders", [])
+	return rows if rows is Array else []
+
 func payment_order_status(invoice_id: String, order_id: String = "") -> Dictionary:
 	if not has_account():
 		return {}

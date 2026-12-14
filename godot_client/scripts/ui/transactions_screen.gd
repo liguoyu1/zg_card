@@ -20,6 +20,14 @@ var _days: int = 3
 var _list_box: VBoxContainer
 ## 服务端流水缓存。非空时优先用它，本地 Meta.txns 只补充服务端没有的本地事件。
 var _server_rows: Array = []
+## 充值订单缓存（含 pending / failed），全字段来自 /api/payment/my-orders。
+var _orders: Array = []
+## 服务端权威余额，只用于这一页显示。绝不调用 Meta.sync_balance_from_server：
+## 那个函数会写一条 balance_sync 流水，把「换设备/旧存档」的陈年差额记成
+## 一笔假的收支（界面上出现过 gem_correction -10288），正是要消除的假数字。
+var _server_gold: int = -1
+var _server_gems: int = -1
+var _balance_label: Label
 
 
 ## 源端 transactions_screen.dart:118 有 AdBannerSlot。
@@ -31,13 +39,11 @@ func _build() -> void:
 	content.add_child(topbar(Locale.t("txn.title", {}, "Transactions"), "shop"))
 
 	var head := UI.hbox(10)
-	var balance := UI.label("%s %d · %s %d" % [
-			Locale.t("common.gold", {}, "Gold"), Meta.gold,
-			Locale.t("shop.gem", {}, "Gems"), Meta.gems],
-			UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
-	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(balance)
+	_balance_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_balance_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_balance_label)
 	content.add_child(head)
+	_refresh_balance_label()
 
 	var chips := UI.hbox(8)
 	for p in PERIODS:
@@ -63,8 +69,10 @@ func _build() -> void:
 	content.add_child(scroll)
 
 	_fill()
-	# 服务端流水异步拉取，回来后只重填列表，不重建整页（避免滚动位置丢失）。
+	# 服务端流水与订单异步拉取，回来后只重填列表，不重建整页（避免滚动位置丢失）。
 	_load_server_rows()
+	_load_orders()
+	_load_server_balance()
 
 
 func _fill() -> void:
@@ -75,9 +83,118 @@ func _fill() -> void:
 		_list_box.add_child(UI.empty_state("records",
 				Locale.t("txn.empty", {}, "No transactions yet"),
 				Locale.t("txn.empty_hint", {}, "Purchases and rewards will show up here")))
+	else:
+		for t in rows:
+			_list_box.add_child(_row(t))
+	_fill_orders()
+
+
+## 充值订单区块。
+##
+## 为什么要在流水之外单列一块：流水只记「到账成功」的钱，订单才是完整的账本，
+## 包含 pending（已付款通知还没到）和 failed（没这个商品 / 下单失败）的单。
+## 玩家报「充了钱没到账」时，能查到的正是这一块。
+## 字段按「尽可能全面」的要求给全：订单号、SKU、金额、状态、创建时间、
+## Xsolla 交易号、失败原因，另外附上发票号和是否沙盒环境。
+func _fill_orders() -> void:
+	if _orders.is_empty():
 		return
-	for t in rows:
-		_list_box.add_child(_row(t))
+	_list_box.add_child(UI.vspace(12))
+	_list_box.add_child(UI.hsep(1, UI.LINE))
+	_list_box.add_child(UI.vspace(8))
+	var head := UI.hbox(8)
+	var title := UI.label(Locale.t("txn.orders", {}, "Top-up orders"), UI.FS_SMALL, UI.GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(UI.label(Locale.t("txn.order_count", {}, "%d orders") % _orders.size(),
+			UI.FS_TINY, UI.TEXT_DIM))
+	_list_box.add_child(head)
+	for o in _orders:
+		_list_box.add_child(_order_card(o))
+
+
+func _order_card(o: Dictionary) -> Control:
+	var panel := UI.panel(UI.SIDE, 8, UI.LINE)
+	var box := UI.vbox(4)
+	panel.add_child(box)
+
+	# 第一行：状态 + SKU + 金额
+	var line1 := UI.hbox(10)
+	var status := str(o.get("status", ""))
+	var badge_text := _status_text(status)
+	var badge := UI.label(badge_text, UI.FS_TINY, _status_color(status))
+	badge.custom_minimum_size = Vector2(64, 0)
+	line1.add_child(badge)
+
+	var sku := str(o.get("sku", ""))
+	if sku == "":
+		sku = "-"
+	var sku_label := UI.label(sku, UI.FS_SMALL, UI.TEXT)
+	sku_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line1.add_child(sku_label)
+
+	var amount := float(o.get("amount", 0.0))
+	var currency := str(o.get("currency", "USD"))
+	var amount_label := UI.label("$%s %s · %d %s" % [
+			"%.2f" % amount, currency,
+			int(o.get("gems", 0)), Locale.t("shop.gem", {}, "Gems")],
+			UI.FS_SMALL, UI.TEXT)
+	amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	line1.add_child(amount_label)
+	box.add_child(line1)
+
+	# 第二行：创建时间 + 沙盒标记
+	var line2 := UI.hbox(10)
+	var at := UI.label(_iso_to_local(str(o.get("createdAt", ""))), UI.FS_TINY, UI.TEXT_DIM)
+	line2.add_child(at)
+	if bool(o.get("sandbox", false)):
+		var sb := UI.label(Locale.t("txn.sandbox", {}, "Sandbox"), UI.FS_TINY, UI.GOLD_DIM)
+		sb.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		line2.add_child(sb)
+	box.add_child(line2)
+
+	# 第三行起：逐条列出标识信息，全量可查
+	var order_id := str(o.get("id", ""))
+	if order_id != "":
+		box.add_child(_kv(Locale.t("txn.order_id", {}, "Order ID"), order_id))
+	var invoice := str(o.get("invoiceId", ""))
+	if invoice != "":
+		box.add_child(_kv(Locale.t("txn.invoice_id", {}, "Invoice ID"), invoice))
+	var txn := str(o.get("transactionId", ""))
+	if txn != "":
+		box.add_child(_kv(Locale.t("txn.transaction_id", {}, "Transaction ID"), txn))
+	var note := str(o.get("note", ""))
+	if note != "":
+		box.add_child(_kv(Locale.t("txn.fail_reason", {}, "Reason"), note, UI.BLOOD))
+	return panel
+
+
+func _kv(k: String, v: String, color: Color = UI.TEXT_DIM) -> Control:
+	var row := UI.hbox(10)
+	var key := UI.label(k, UI.FS_TINY, UI.TEXT_DIM)
+	key.custom_minimum_size = Vector2(110, 0)
+	row.add_child(key)
+	var val := UI.label(v, UI.FS_TINY, color)
+	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(val)
+	return row
+
+
+func _status_text(status: String) -> String:
+	match status:
+		"paid": return Locale.t("txn.status_paid", {}, "Paid")
+		"pending": return Locale.t("txn.status_pending", {}, "Pending")
+		"failed": return Locale.t("txn.status_failed", {}, "Failed")
+		_: return status
+
+
+func _status_color(status: String) -> Color:
+	match status:
+		"paid": return UI.OK_GREEN
+		"pending": return UI.GOLD
+		"failed": return UI.BLOOD
+		_: return UI.TEXT_DIM
 
 ## 拉服务端流水后刷新列表。服务端是充值金额的唯一真相，拉不到时退回本地记录，
 ## 但绝不推算金额。
@@ -88,6 +205,38 @@ func _load_server_rows() -> void:
 	_server_rows = res
 	if is_inside_tree():
 		_fill()
+
+
+## 订单数量少、变动慢，一次拉 50 条即可覆盖对账需要。
+func _load_orders() -> void:
+	var res: Array = []
+	if Api.player_id != "":
+		res = await Api.my_orders(50)
+	_orders = res
+	if is_inside_tree():
+		_fill()
+
+
+## 余额优先显示服务端权威值；拉不到（离线/未登录）才退回本地存档，
+## 退回时也不写任何账本，页面只负责显示。
+func _load_server_balance() -> void:
+	if Api.player_id != "":
+		var res := await Api.balance()
+		if res is Dictionary and not res.is_empty():
+			_server_gold = int(res.get("gold", -1))
+			_server_gems = int(res.get("gems", -1))
+	if is_inside_tree():
+		_refresh_balance_label()
+
+
+func _refresh_balance_label() -> void:
+	if _balance_label == null or not is_instance_valid(_balance_label):
+		return
+	var gold := _server_gold if _server_gold >= 0 else Meta.gold
+	var gems := _server_gems if _server_gems >= 0 else Meta.gems
+	_balance_label.text = "%s %d · %s %d" % [
+		Locale.t("common.gold", {}, "Gold"), gold,
+		Locale.t("shop.gem", {}, "Gems"), gems]
 
 ## 服务端流水（充值等平台事件）+ 本地流水（对局奖励、任务、开包等本地事件）。
 ## reason：服务端流水里充值条目的 detail 就是 "Xsolla购买"，
@@ -123,12 +272,15 @@ func _merged_rows() -> Array:
 		return str(a.get("at", "")) > str(b.get("at", "")))
 	return out
 
+## 服务端 type 形如 earn_gems / spend_gems / earn_gold / spend_gold，
+## 直接映射回同名的文案键。之前一律当 earn，负数条目也写「Gems earned」。
 func _kind_from_type(txn_type: String, detail: String) -> String:
-	if txn_type.contains("gem"):
-		return "earn_gems"
-	if txn_type.contains("gold"):
-		return "earn_gold"
-	return "earn_gems" if detail.contains("钻石") else "earn_gold"
+	var currency := "gold" if txn_type.contains("gold") else "gem"
+	if txn_type.contains("spend"):
+		return "spend_gold" if currency == "gold" else "spend_gems"
+	if txn_type.contains("earn"):
+		return "earn_gold" if currency == "gold" else "earn_gems"
+	return ("earn_gold" if detail.contains("金币") else "earn_gems")
 
 ## 服务端时间戳是 UTC ISO（...Z），本地记录用系统本地时间字符串，
 ## 两者要能放在一起排序和显示。
