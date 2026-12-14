@@ -370,7 +370,7 @@ func _relayout() -> void:
 
 ## 分解一张已拥有的普通卡：源端返 5 钻 + 1 金，然后刷新页面
 func _disenchant(c: CardData) -> void:
-	var res: Dictionary = Meta.disenchant_card(c.base_id)
+	var res: Dictionary = await Meta.disenchant_card(c.base_id)
 	if not bool(res.get("ok", false)):
 		toast(Locale.t("card_library.dust_failed", {}, "Can't disenchant this card"))
 		return

@@ -301,21 +301,45 @@ func card_count(base_id: String) -> int:
 	return int(collection.get(base_id, 0))
 
 
+var disenchant_transport: Callable = Callable()
+
+
 func disenchant_card(base_id: String) -> Dictionary:
 	if card_count(base_id) <= 0:
 		return {"ok": false, "reason": "not_owned"}
+	var gems_gain := DISENCHANT_GEMS
+	var gold_gain := DISENCHANT_GOLD
+	var st := "network"
+	if spend_sync_enabled and Api.has_account():
+		var r: Dictionary = await _disenchant_remote(base_id, gems_gain, gold_gain)
+		if bool(r.get("success", false)):
+			if r.has("gems"):
+				gems = int(r.get("gems", gems))
+			if r.has("gold"):
+				gold = int(r.get("gold", gold))
+			st = "ok"
+		elif str(r.get("error", "")) == "card not owned":
+			# 服务端存档里没有这张卡：本地这份是脏数据，不该再发钻
+			return {"ok": false, "reason": "not_owned"}
 	var left := card_count(base_id) - 1
 	if left > 0:
 		collection[base_id] = left
 	else:
 		collection.erase(base_id)
-	gems += DISENCHANT_GEMS
-	gold += DISENCHANT_GOLD
+	if st != "ok":
+		# 离线：本地记账，钻石靠下次重装从服务端覆盖回来
+		gems += gems_gain
+		gold += gold_gain
 	currency_changed.emit(gold, gems, dust)
-	_log_txn("card_disenchant", DISENCHANT_GEMS, "gem", base_id)
+	_log_txn("card_disenchant", gems_gain, "gem", base_id)
 	save_game()
-	return {"ok": true, "gems": DISENCHANT_GEMS, "gold": DISENCHANT_GOLD,
-			"left": left}
+	return {"ok": true, "gems": gems_gain, "gold": gold_gain, "left": left}
+
+
+func _disenchant_remote(base_id: String, gems_gain: int, gold_gain: int) -> Dictionary:
+	if disenchant_transport.is_valid():
+		return await disenchant_transport.call(base_id, gems_gain, gold_gain)
+	return await Api.disenchant_card(base_id, gems_gain, gold_gain)
 
 
 # ── 心愿单（源 Collection.favoriteCards）──────────────────
@@ -1275,6 +1299,22 @@ func sync_balance_from_server(
 	save_game()
 	return delta
 
+
+## 登录成功后用服务端账本（players 表）对齐本地双币种余额。
+##
+## 为什么必须有这一步：本地余额平时是「本地改 + 顺带报服务端」，
+## 一旦某条路径漏报、网络抖一下、或者换台设备，两边就永久分叉；
+## 而 Cloud.restore_if_fresh() 只在本地没有 meta.json 时才拉云端，
+## 老玩家永远拿不到服务端的权威值。实测沙盒号 players 表
+## gold=701 / gems=8763，而 playerSave 存档里是 gold=2575 / gems=8574。
+##
+## players 表是所有消费、充值、流水的唯一账本，所以以它为准；
+## 只抹平余额，不造任何本地流水（差额不是一笔真实交易）。
+func align_balance_from_server(server_gems: int, server_gold: int) -> void:
+	gems = maxi(0, server_gems)
+	gold = maxi(0, server_gold)
+	currency_changed.emit(gold, gems, dust)
+	save_game()
 
 ## 交易记录：days = 0 表示全部历史
 func transactions(days: int = 0) -> Array:

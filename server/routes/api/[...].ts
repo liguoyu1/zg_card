@@ -1,4 +1,4 @@
-import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, recordMatch, listMatches, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
+import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, recordMatch, listMatches, disenchantPlayerCard, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken, isXsollaTestUserId, isDryRunNotification, XSOLLA_TEST_USER_ID } from '../../utils/xsolla';
@@ -125,6 +125,15 @@ export default defineEventHandler(async (event) => {
       return await getPlayerProfile(odID) || { error: 'Player not found' };
     }
     
+    if (path === '/api/card/disenchant' && method === 'POST') {
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+      const { baseId, gems, gold } = await readBody(event);
+      return await disenchantPlayerCard(token.playerId, String(baseId || ''), Number(gems) || 0, Number(gold) || 0);
+    }
+
     if (path === '/api/match/record' && method === 'POST') {
       const auth = getRequestHeader(event, 'authorization');
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };

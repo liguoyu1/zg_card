@@ -191,6 +191,12 @@ func _connect_backend() -> void:
 		print("[net] 后台不可达，按离线模式启动")
 		return
 	await Cloud.restore_if_fresh()
+	# 云存档里的 gold/gems 是客户端自己上传的旧值，不是账本。
+	# 登录成功后一律再拉一次 players 表的权威余额覆盖，
+	# 否则本地和后台会长期各报各的数（实测差 1874 金 / 189 钻）。
+	var bal: Dictionary = await Api.balance()
+	if bal.has("gems") and bal.has("gold"):
+		Meta.align_balance_from_server(int(bal.get("gems", 0)), int(bal.get("gold", 0)))
 	Cloud.activate()
 	print("[net] 已连接正式后台：id=%s name=%s" % [Api.player_id, Api.player_name])
 

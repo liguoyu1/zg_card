@@ -1066,6 +1066,69 @@ export async function syncBalance(odID: string, gems?: number, gold?: number) {
   }
 }
 
+/**
+ * 分解（回收）一张卡：从存档里移除一张，按规则发钻石 + 金币。
+ *
+ * 为什么必须有这个接口：客户端 disenchant_card 只在本地 +5 钻 +1 金，
+ * 而 syncBalance 明确拒绝客户端上报的钻石（防刷），所以本地钻石一涨，
+ * 服务端和本地就永久分叉 —— 玩家换个设备，分解出来的钻全消失。
+ *
+ * 服务端先校验存档里确实有这张卡才发钻，且一次只拆一张，
+ * 收起卡数量也要能对上，不能让客户端凭一个 base_id 空手套钻。
+ */
+export async function disenchantPlayerCard(
+  odID: string,
+  baseId: string,
+  gems: number,
+  gold: number,
+) {
+  try {
+    const player = await prisma.player.findUnique({ where: { id: odID } });
+    if (!player) return { error: 'player not found' };
+    const id = String(baseId || '').trim();
+    if (!id) return { error: 'invalid card' };
+    const gemReward = Math.max(0, Math.floor(Number(gems) || 0));
+    const goldReward = Math.max(0, Math.floor(Number(gold) || 0));
+
+    const save = await prisma.playerSave.findUnique({ where: { playerId: odID } });
+    const data = (save?.data as any) || {};
+    const pd = data.playerData && typeof data.playerData === 'object' ? { ...data.playerData } : {};
+    const cards: string[] = Array.isArray(pd.unlockedCards) ? [...(pd.unlockedCards as string[])] : [];
+    const at = cards.indexOf(id);
+    if (at < 0) return { error: 'card not owned', gems: player.gems, gold: player.gold };
+    cards.splice(at, 1);
+    pd.unlockedCards = cards;
+
+    const newGems = player.gems + gemReward;
+    const newGold = player.gold + goldReward;
+    await prisma.$transaction([
+      prisma.player.update({
+        where: { id: odID, balanceVersion: player.balanceVersion },
+        data: { gems: newGems, gold: newGold, balanceVersion: { increment: 1 } },
+      }),
+      prisma.transaction.create({
+        data: {
+          playerId: odID, type: 'card_disenchant', currency: 'gem',
+          amount: gemReward, balanceAfter: newGems,
+          detail: `分解卡牌 ${id}（+${goldReward}金）`, platform: 'web',
+        },
+      }),
+      prisma.playerSave.upsert({
+        where: { playerId: odID },
+        update: { data: { ...data, playerData: pd } },
+        create: { playerId: odID, data: { ...data, playerData: pd } },
+      }),
+    ]);
+    return {
+      success: true, gems: newGems, gold: newGold,
+      left: cards.filter((c) => c === id).length,
+      balanceVersion: player.balanceVersion + 1,
+    };
+  } catch (e: any) {
+    return { error: e.message || 'disenchant failed' };
+  }
+}
+
 /** 购买卡牌/英雄：服务端事务处理（扣款+入档），返回权威状态供客户端落存
  * currency: 'gold' 扣金币；'gem' 扣钻石 */
 export async function purchasePlayerAsset(

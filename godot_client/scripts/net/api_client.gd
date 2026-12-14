@@ -436,6 +436,15 @@ func spend_gems(amount: int, detail: String = "") -> Dictionary:
 func spend_gold(amount: int, detail: String = "") -> Dictionary:
 	return await _spend("spend-gold", "gold", amount, detail)
 
+## 分解卡牌：服务端校验「确实拥有」后扣卡 + 发钻发金 + 记流水。
+## 不接这个接口的话，本地 +5 钻是凭空造的 —— syncBalance 明确拒绝客户端
+## 上报的钻石，所以本地和服务端会永久分叉，换设备分解出来的钻就没了。
+func disenchant_card(base_id: String, gems: int, gold: int) -> Dictionary:
+	if player_id == "":
+		return {}
+	var res := await post("/api/card/disenchant", {"baseId": base_id, "gems": gems, "gold": gold}, true)
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
 ## 服务端直接发金币（原子加钱 + 记流水）。
 ## 用于「看广告拿金币」这类奖励：以前只在本地 add_gold，服务端账上根本没有这笔钱。
 ## 返回 {success, gold} 或 {error}。

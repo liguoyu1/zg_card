@@ -1319,6 +1319,47 @@ func _test_pending_payment() -> void:
 	Meta.gems = gems_before
 	Meta.gold = gold_before
 
+	# ── 登录权威对齐：双币种都以 players 表为准 ──────────────
+	var txn_before_align := Meta.txns.size()
+	Meta.gems = 12345
+	Meta.gold = 67890
+	Meta.align_balance_from_server(8763, 701)
+	check(Meta.gems == 8763, "对齐：钻石应等于服务端 8763，实际 %d" % Meta.gems)
+	check(Meta.gold == 701, "对齐：金币应等于服务端 701，实际 %d" % Meta.gold)
+	check(Meta.txns.size() == txn_before_align,
+			"对齐：抹平差额不能造流水，流水数应从 %d 保持不变，实际 %d" % [txn_before_align, Meta.txns.size()])
+
+	# ── 卡牌分解：必须走服务端，本地不能凭空造钻 ──────────────
+	var dc := "B001"
+	Meta.collection[dc] = 2
+	Meta.disenchant_transport = func(_id: String, _g: int, _go: int) -> Dictionary:
+		return {"success": true, "gems": 500, "gold": 900}
+	var before_n := Meta.card_count(dc)
+	var dres := await Meta.disenchant_card(dc)
+	check(bool(dres.get("ok", false)), "分解：服务端成功时应返回 ok")
+	check(Meta.card_count(dc) == before_n - 1, "分解：本地卡数应减 1")
+	check(Meta.gems == 500, "分解：钻石应采用服务端权威值 500，实际 %d" % Meta.gems)
+	check(Meta.gold == 900, "分解：金币应采用服务端权威值 900，实际 %d" % Meta.gold)
+
+	# 服务端说没有这张卡 → 本地不该发钻（脏数据不能变现）
+	var gems_before_bad := Meta.gems
+	Meta.disenchant_transport = func(_id: String, _g: int, _go: int) -> Dictionary:
+		return {"error": "card not owned"}
+	var bad := await Meta.disenchant_card(dc)
+	check(not bool(bad.get("ok", false)), "分解：服务端说未拥有时必须失败")
+	check(Meta.gems == gems_before_bad, "分解：服务端拒绝时不能加钻，实际 %d" % Meta.gems)
+
+	# 网络失败 → 回落本地记账（不该让玩家拆不了卡）
+	Meta.disenchant_transport = func(_id: String, _g: int, _go: int) -> Dictionary:
+		return {}
+	var gems_before_net := Meta.gems
+	var net := await Meta.disenchant_card(dc)
+	check(bool(net.get("ok", false)), "分解：网络失败应回落本地并成功")
+	check(Meta.gems == gems_before_net + Meta.DISENCHANT_GEMS,
+			"分解：网络失败应回落本地加 %d 钻，实际 %d" % [Meta.DISENCHANT_GEMS, Meta.gems])
+	Meta.disenchant_transport = Callable()
+	Meta.collection.erase(dc)
+
 	# ── 到账对齐：本地余额一律以服务端为准 ────────────────────
 	# 真实事故：玩家充 600 钻，界面显示到账 11321。
 	# 根因是拿「服务端余额 - 本地余额」当本次到账去补，本地越落后补得越离谱。
