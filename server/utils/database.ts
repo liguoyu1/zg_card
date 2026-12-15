@@ -407,8 +407,26 @@ export async function getPlayerProfile(playerId: string) {
     },
   });
   
-  if (profile) await cacheSet(cacheKey, profile, 300);
-  return profile;
+  // 同时给两套字段名：Flutter 线上客户端读的是 odID/odName/rating/
+  // totalMatches/winCount/winRate（online_game_service.dart:239-247），
+  // 只返回 id/name/elo/wins/losses 会让它拿到全默认值（空名字、段位恒 bronze）。
+  // 加别名不动安全面：仍是显式白名单，没有 passwordHash / guestToken。
+  const out = profile
+    ? {
+        ...profile,
+        odID: profile.id,
+        odName: profile.name,
+        rating: profile.elo,
+        totalMatches: profile.wins + profile.losses,
+        winCount: profile.wins,
+        winRate:
+          profile.wins + profile.losses > 0
+            ? Number((profile.wins / (profile.wins + profile.losses)).toFixed(4))
+            : 0,
+      }
+    : profile;
+  if (out) await cacheSet(cacheKey, out, 300);
+  return out;
 }
 
 /** 设置账号的支付环境（沙盒/生产）。测试账号打开沙盒后付款不扣真钱，
@@ -1130,6 +1148,15 @@ export async function disenchantPlayerCard(
   }
 }
 
+/** 全英雄目录（21 位）。只用来识别「旧客户端把全部英雄塞进存档上传」这种脏数据，
+ *  不参与业务判断 —— 英雄归属仍以服务端记录与客户端列表的并集为准。 */
+const ALL_HERO_IDS = [
+  'H_B001', 'H_B002', 'H_B003', 'H_D001', 'H_D002', 'H_D003',
+  'H_F001', 'H_F002', 'H_F003', 'H_M001', 'H_M002', 'H_M003',
+  'H_R001', 'H_R002', 'H_R003', 'H_Y001', 'H_Y002', 'H_Y003',
+  'H_Z001', 'H_Z002', 'H_Z003',
+];
+
 /** 购买卡牌/英雄：服务端事务处理（扣款+入档），返回权威状态供客户端落存
  * currency: 'gold' 扣金币；'gem' 扣钻石 */
 export async function purchasePlayerAsset(
@@ -1221,18 +1248,40 @@ export async function savePlayerArchive(odID: string, data: any) {
     if (isEmpty) {
       return { success: true, skipped: true };
     }
-    // 英雄归属是服务端独占字段：只能由 /api/shop/buy-hero 写入。
+    // 英雄归属：服务端记的那份是权威（/api/shop/buy-hero 写入），
+    // 但客户端那份也要采纳 —— Flutter 线上客户端在本地买、靠整包上传落库，
+    // 一律忽略等于把 Flutter 玩家买的英雄吞掉。
     //
-    // 旧版客户端把「全部 21 位英雄」无脑塞进整包存档上传（当时客户端没有逐个
-    // 解锁的概念），结果所有人的存档都变成「全英雄」——商店的购买记录失去意义，
-    // 玩家重装后还会看到自己没买过的英雄全解锁。
-    // 这里一律沿用库里已有的列表，忽略上传值；新账号才接受客户端那份。
+    // 只挡一种脏数据：旧版 Godot 客户端把全部 21 位英雄无脑塞进上传，
+    // 会把所有人写成全英雄。识别方式很直接 —— 上传列表恰好等于全英雄目录
+    // 就判定为旧客户端，保留库里那份；其余情况取并集（只增不减）。
     const existing = await prisma.playerSave.findUnique({ where: { playerId: odID } });
     const existingPd = (existing?.data as any)?.playerData;
-    if (existing && existingPd && Array.isArray(existingPd.unlockedHeroes)) {
+    const stored: string[] = Array.isArray(existingPd?.unlockedHeroes)
+      ? (existingPd.unlockedHeroes as string[])
+      : [];
+    const incomingRaw = (data.playerData as any)?.unlockedHeroes;
+    if (Array.isArray(incomingRaw)) {
+      const incoming = (incomingRaw as any[]).map((x) => String(x)).filter((x) => x !== '');
+      const looksLikeLegacyFullRoster =
+        incoming.length >= ALL_HERO_IDS.length && ALL_HERO_IDS.every((id) => incoming.includes(id));
+      const merged = looksLikeLegacyFullRoster ? stored : Array.from(new Set([...stored, ...incoming]));
       if (!data.playerData || typeof data.playerData !== 'object') data.playerData = {};
-      data.playerData.unlockedHeroes = existingPd.unlockedHeroes;
+      data.playerData.unlockedHeroes = merged;
     }
+    // 卡牌列表不能取并集：分解卡牌要靠「客户端上传少了那张」来删。
+    // 但「传了一张空卡表」几乎一定是本地还没恢复完就上传了
+    // （今天实测：一次 PUT 把云端 22 张卡冲成 2 张），
+    // 这种情况保留库里那份，避免已购卡被静默抹掉。
+    if (
+      Array.isArray(existingPd?.unlockedCards) &&
+      (existingPd.unlockedCards as any[]).length > 0 &&
+      Array.isArray((data.playerData as any)?.unlockedCards) &&
+      ((data.playerData as any).unlockedCards as any[]).length === 0
+    ) {
+      (data.playerData as any).unlockedCards = existingPd.unlockedCards;
+    }
+
     const saved = await prisma.playerSave.upsert({
       where: { playerId: odID },
       update: { data },

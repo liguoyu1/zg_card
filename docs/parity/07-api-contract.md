@@ -55,3 +55,21 @@ Flutter 判断 `body['success'] != true`，Godot 判断 `error` 字段是否存�
 4. **P1**：Flutter 联机用 guest 身份 → 战绩/ELO 归属与 Godot 不同，需统一到账号身份。
 5. **P2**：`match/record` 字段集统一（`heroClass/opponentHero/goldEarned/isPk` 要么服务端落库，要么两端都别发）。
 6. **P2**：错误约定统一（真 4xx + `{error}`），两端解析同步改。
+
+## G. 兼容红线（不改 Flutter 代码与行为）
+
+Godot 是新版本，服务端两版共用 —— 任何服务端加严都等于改 Flutter 的运行行为。
+审计出三处我自己踩过的，已全部改回兼容：
+
+| 改动 | 对 Flutter 的影响 | 处置 |
+|---|---|---|
+| `match/record` 只认 token | Flutter 不带 Authorization → 401，对局表断流 | token 优先 + 无 token 回落 `body.odID` |
+| `profile` 只返回 `id/name/elo` | Flutter 读 `odID/odName/rating/totalMatches/winCount/winRate` → 全默认值 | 新增旧字段别名（仍是白名单，无 `passwordHash/guestToken`） |
+| 存档忽略 `unlockedHeroes` | Flutter 买的英雄上传后不落库，重装即丢 | 改为并集；只把「恰好等于全 21 位」判定为旧 Godot 脏数据并忽略 |
+| 云端 `unlockedCards` 可被空表覆盖 | 一次空上传抹掉全部已购卡（实测发生） | 空表 + 库里非空 → 保留库里那份（不做并集，否则分解删卡失效） |
+
+实测（新建 guest 账号，避免污染玩家数据，测完已删除）：
+- profile 同时返回 `odID/odName/rating/totalMatches/winCount/winRate`，无敏感字段
+- 上传 `[H_B001,H_B002]` → 库里 `[H_B001,H_B002]`
+- 上传全 21 位（旧 Godot 脏数据）→ 库里不变
+- 再上传 `[H_B003]` → 并集 `[H_B001,H_B002,H_B003]`
