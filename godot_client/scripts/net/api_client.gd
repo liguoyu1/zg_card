@@ -418,7 +418,12 @@ func save_version() -> int:
 	var res := await fetch("/api/save/version", true)
 	if not _ok(res) or not res["data"] is Dictionary:
 		return -1
-	return int(res["data"].get("version", -1))
+	# 服务端返回的是 { success, updatedAt: ISO字符串 }，不是 version 数字。
+	# 以前读 "version" 恒得 -1，等于没有版本号（服务端也没有这个字段）。
+	var iso := str(res["data"].get("updatedAt", ""))
+	if iso == "":
+		return 0
+	return int(Time.get_unix_time_from_datetime_string(iso.replace("Z", "")))
 
 
 ## 扣费要真的写到服务端。

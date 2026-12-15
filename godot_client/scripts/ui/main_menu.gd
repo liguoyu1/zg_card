@@ -994,7 +994,11 @@ func _confirm_dialog(title_text: String, body_text: String, ok_text: String,
 
 ## 系统公告（/api/announcements）：写进副行，不占布局高度，点 ▸ 展开全文
 func _load_news() -> void:
-	_news_items = await Api.announcements(Locale.code)
+	# 服务端公告表只有 zh / en 两种语言，按 locale 精确匹配。
+	# 直接传完整 locale 的话，ja/de/th 等 8 种语言一律查不到 → 公告区永久空白。
+	# 与 Flutter 版一致：zh / zh_TW 用简体中文，其余一律落到英文。
+	var news_lang: String = "zh" if Locale.code.begins_with("zh") else "en"
+	_news_items = await Api.announcements(news_lang)
 	if _news_items.is_empty() or not is_instance_valid(_news_label):
 		return
 	var first: Dictionary = _news_items[0]

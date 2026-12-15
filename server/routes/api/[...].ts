@@ -135,12 +135,24 @@ export default defineEventHandler(async (event) => {
     }
 
     if (path === '/api/match/record' && method === 'POST') {
+      // 兼容两种客户端：
+      //   * Godot（新）：带 Bearer token，身份只认 token；
+      //   * Flutter（线上）：不带 Authorization，只在 body 里传 odID。
+      // 加严鉴权时只认 token，会把线上 Flutter 的对局上报打成 401，
+      // 而它是 fire-and-forget，玩家侧完全无感，服务端 matches 表直接断流。
+      // 这里 token 优先，没有 token 才回落到 body.odID。
       const auth = getRequestHeader(event, 'authorization');
-      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
-      const token = verifyToken(auth.slice(7));
-      if (!token) return { error: 'Invalid token' };
       const b = await readBody(event);
-      return await recordMatch(token.playerId, b || {});
+      let playerId = '';
+      if (auth?.startsWith('Bearer ')) {
+        const token = verifyToken(auth.slice(7));
+        if (!token) return { error: 'Invalid token' };
+        playerId = token.playerId;
+      } else {
+        playerId = String((b && b.odID) || '');
+      }
+      if (!playerId) return { error: 'Unauthorized' };
+      return await recordMatch(playerId, b || {});
     }
 
     if (path === '/api/match/list' && method === 'GET') {
