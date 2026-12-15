@@ -281,16 +281,18 @@ func buy_cardback(id: String, currency: String) -> Dictionary:
 	var st := await _sync_purchase("cardback", id, cost, "gem" if currency == "gem" else "gold")
 	if st == "poor":
 		return {"ok": false, "reason": "poor", "cost": cost}
-	if st == "ok":
-		pass  # 余额已经由服务端权威值覆盖
-	elif st == "owned":
-		pass  # 服务端已记过这件，本地补上、不再扣钱
-	else:
-		# 离线：本地记账，欠账由下次对账拉平
+	if st == "network":
+		# 真断网（同步开着但服务端没记账）不能发货：以前本地先扣钱再发货，
+		# 下次登录余额被服务端覆盖回去 —— 等于白拿。
+		# spend_sync_enabled=false 是测试/离线模拟模式，没有服务端参与，
+		# 仍按本地记账，否则无头测试里所有购买都会失败。
+		if spend_sync_enabled:
+			return {"ok": false, "reason": "network", "cost": cost}
 		if currency == "gem":
 			add_gems(-cost)
 		else:
 			add_gold(-cost, false)
+	# st == "ok" 时余额已由服务端权威值覆盖；st == "owned" 表示服务端已记过
 	unlock_cardback(id)
 	_log_txn("cardback_purchase", -cost, currency, id)
 	save_game()
@@ -732,8 +734,11 @@ func unlock_premium() -> bool:
 			currency_changed.emit(gold, gems, dust)
 			save_game()
 			return false
-	if st != "ok":
-		add_gems(-cost)  # 离线：本地记账
+	if st == "network":
+		# 真断网时服务端没扣钱也没记 bpPremium，本地解锁等于白拿一次
+		if spend_sync_enabled:
+			return false
+		add_gems(-cost)  # 测试/离线模拟：本地记账
 	bp_premium = true
 	battle_pass_changed.emit()
 	changed.emit()
@@ -1007,6 +1012,9 @@ func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
 		save_game()
 		return {"ok": false, "reason": "owned"}
 	if st == "network":
+		# 同上：真断网不发货；测试/离线模拟模式仍本地记账
+		if spend_sync_enabled:
+			return {"ok": false, "reason": "network", "cost": cost}
 		if currency == "gem":
 			add_gems(-cost)
 		else:
@@ -1053,6 +1061,9 @@ func buy_card(base_id: String, currency: String) -> Dictionary:
 		save_game()
 		return {"ok": false, "reason": "owned"}
 	if st == "network":
+		# 同上：真断网不发货；测试/离线模拟模式仍本地记账
+		if spend_sync_enabled:
+			return {"ok": false, "reason": "network", "cost": cost}
 		if currency == "gem":
 			add_gems(-cost)
 		else:
@@ -1192,12 +1203,17 @@ func clear_mission(mission_id: String) -> Dictionary:
 	var m := MetaDefs.mission(mission_id)
 	if m.is_empty():
 		return {}
-	if not cleared_missions.has(mission_id):
+	# 首通才发关卡奖励。
+	# 以前每次通关都发：56 关累计 6330 金 + 59 张卡可以无限循环刷，
+	# 把冒险变成刷钱机器（Flutter 版干脆从不发关卡奖励，只在训练页当文案）。
+	# 这里保留「有意义的奖励」，但限首通一次。
+	var first_clear := not cleared_missions.has(mission_id)
+	if first_clear:
 		cleared_missions.append(mission_id)
-	add_gold(int(m[4]))
-	_log_txn("earn_gold", int(m[4]), "gold", mission_id)
-	for cid in m[5]:
-		_add_to_collection(str(cid))
+		add_gold(int(m[4]))
+		_log_txn("earn_gold", int(m[4]), "gold", mission_id)
+		for cid in m[5]:
+			_add_to_collection(str(cid))
 	_refresh_collected_stat()
 	stats["chaptersCleared"] = _chapters_cleared()
 	check_achievements()

@@ -297,7 +297,7 @@ func _buy_cardback(id: String, currency: String) -> void:
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": CardBackDefs.display_name(id)}, "Purchased"))
 	else:
-		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+		_toast_purchase_failure(res)
 	_refresh_currency()
 	_rebuild_body()
 
@@ -607,6 +607,19 @@ func _build_heroes() -> void:
 	_list_box.add_child(grid)
 
 
+## 购买失败时的提示：网络失败不能被说成「余额不足」。
+## 真断网时 Meta 已经改成不发货，这里必须给出对的原因，
+## 否则玩家以为钱不够，反复点还是买不到。
+func _toast_purchase_failure(res: Dictionary) -> void:
+	match str(res.get("reason", "")):
+		"network":
+			toast(Locale.t("shop.buy_failed", {}, "Purchase failed"))
+		"owned":
+			toast(Locale.t("shop.owned", {}, "Owned"))
+		_:
+			toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+
+
 func _do_buy_hero(hero_id: String, currency: String) -> void:
 	var res: Dictionary = await Meta.buy_hero(hero_id, currency)
 	if bool(res.get("ok", false)):
@@ -616,7 +629,7 @@ func _do_buy_hero(hero_id: String, currency: String) -> void:
 				"Purchased"))
 		check_achievements_safe()
 	else:
-		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+		_toast_purchase_failure(res)
 	_refresh_currency()
 	_rebuild_body()
 
@@ -703,10 +716,8 @@ func _do_buy_card(card: CardData, currency: String) -> void:
 	if bool(res.get("ok", false)):
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": Locale.card_name(card)}, "Purchased"))
-	elif str(res.get("reason", "")) == "owned":
-		toast(Locale.t("shop.owned", {}, "Owned"))
 	else:
-		toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
+		_toast_purchase_failure(res)
 	_refresh_currency()
 	_rebuild_body()
 

@@ -1150,6 +1150,14 @@ export async function disenchantPlayerCard(
 
 /** 全英雄目录（21 位）。只用来识别「旧客户端把全部英雄塞进存档上传」这种脏数据，
  *  不参与业务判断 —— 英雄归属仍以服务端记录与客户端列表的并集为准。 */
+/** 高级战令服务端定价（钻石）。客户端报价一律不采信。 */
+const BP_PREMIUM_GEMS = 300;
+
+/** 购买类接口的最低价下限：低于这个数的报价一律拒绝。
+ *  只为挡住「1 钻买 16000 金币的英雄」这类明显伪造，
+ *  不做逐件精确校验（服务端没有卡牌/英雄目录，精确校验会误伤合法价格）。 */
+const MIN_PURCHASE_COST: Record<string, number> = { card: 100, hero: 16000, cardback: 18 };
+
 const ALL_HERO_IDS = [
   'H_B001', 'H_B002', 'H_B003', 'H_D001', 'H_D002', 'H_D003',
   'H_F001', 'H_F002', 'H_F003', 'H_M001', 'H_M002', 'H_M003',
@@ -1170,6 +1178,10 @@ export async function purchasePlayerAsset(
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
     const price = Math.max(0, Math.floor(Number(cost) || 0));
+    const floor = MIN_PURCHASE_COST[kind] || 1;
+    if (price < floor) {
+      return { error: `invalid cost (min ${floor})`, gold: player.gold, gems: player.gems };
+    }
     const isGem = currency === 'gem';
     if (isGem ? player.gems < price : player.gold < price) {
       return { error: isGem ? 'insufficient gems' : 'insufficient gold', gold: player.gold, gems: player.gems };
@@ -1318,8 +1330,10 @@ export async function unlockBattlePassPremium(odID: string, cost: number) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
-    const price = Math.max(0, Math.floor(Number(cost) || 0));
-    if (price <= 0) return { error: 'invalid amount' };
+    // 价格由服务端给定，不采信客户端传的 cost ——
+    // 以前这里 `Math.floor(Number(cost))`，实测 1 钻就能解锁 300 钻的战令。
+    // Flutter 版不调用本接口（它免费解锁），改成服务端定价不影响线上版本。
+    const price = BP_PREMIUM_GEMS;
     if (player.gems < price) return { error: 'insufficient gems', gems: player.gems };
 
     const save = await prisma.playerSave.findUnique({ where: { playerId: odID } });
