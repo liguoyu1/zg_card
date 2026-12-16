@@ -900,8 +900,21 @@ export default defineEventHandler(async (event) => {
     // 记录每次广告触发的结果，用于分离「流量小」与「广告没展示」两种零收益原因。
     if (path === '/api/ad-event' && method === 'POST') {
       const b = await readBody(event);
-      const placement = String(b?.placement || '').slice(0, 32);
-      const outcome = String(b?.outcome || '').slice(0, 32);
+      // 把 Godot 旧版的命名归一到 Flutter 口径，避免同一张报表被撕成两半：
+      //   placement: gold_bonus → ad_gold_bonus，interstitial → ad_interstitial
+      //   outcome:   shown → opened，unavailable → blocked
+      const LEGACY_PLACEMENT: Record<string, string> = {
+        gold_bonus: 'ad_gold_bonus',
+        interstitial: 'ad_interstitial',
+      };
+      const LEGACY_OUTCOME: Record<string, string> = {
+        shown: 'opened',
+        unavailable: 'blocked',
+      };
+      const rawPlacement = String(b?.placement || '').slice(0, 32);
+      const rawOutcome = String(b?.outcome || '').slice(0, 32);
+      const placement = LEGACY_PLACEMENT[rawPlacement] || rawPlacement;
+      const outcome = LEGACY_OUTCOME[rawOutcome] || rawOutcome;
       if (!placement || !outcome) return { error: 'placement/outcome required' };
       await prisma.adEvent.create({
         data: {
@@ -917,14 +930,26 @@ export default defineEventHandler(async (event) => {
     // 汇总：按 位置 × 结果 计数，最近 N 天（默认 30）
     if (path === '/api/ad-stats' && method === 'GET') {
       const days = Math.min(parseInt(getQuery(event).days as string) || 30, 365);
+      // 历史行里还有旧命名（改口径前写入的），读的时候一并归到同一组，
+      // 否则 2026-12-15 之前的报表数据还是分裂的。
       const rows = await prisma.$queryRaw`
-        SELECT placement, outcome,
-               COUNT(*)::int AS count,
-               COUNT(DISTINCT device_id)::int AS devices,
-               MAX(created_at) AS last_at
+        SELECT
+          CASE placement
+            WHEN 'gold_bonus' THEN 'ad_gold_bonus'
+            WHEN 'interstitial' THEN 'ad_interstitial'
+            ELSE placement
+          END AS placement,
+          CASE outcome
+            WHEN 'shown' THEN 'opened'
+            WHEN 'unavailable' THEN 'blocked'
+            ELSE outcome
+          END AS outcome,
+          COUNT(*)::int AS count,
+          COUNT(DISTINCT device_id)::int AS devices,
+          MAX(created_at) AS last_at
         FROM ad_events
         WHERE created_at > NOW() - (${days} || ' days')::interval
-        GROUP BY placement, outcome
+        GROUP BY 1, 2
         ORDER BY placement, count DESC`;
       return { days, rows };
     }

@@ -18,8 +18,8 @@ extends RefCounted
 const StoreKitBridge = preload("res://scripts/net/storekit_bridge.gd")
 
 ## 广告位（源端 AdPlacement）
-const PLACEMENT_GOLD_BONUS := "gold_bonus"
-const PLACEMENT_INTERSTITIAL := "interstitial"
+const PLACEMENT_GOLD_BONUS := "ad_gold_bonus"
+const PLACEMENT_INTERSTITIAL := "ad_interstitial"
 
 ## iOS 文件 IPC 目录（与 AdMobBridge.m 的 kWSAdDir 必须一致）
 const IOS_DIR_NAME := "zg_ads"
@@ -51,14 +51,23 @@ static func show_rewarded(placement: String = PLACEMENT_GOLD_BONUS) -> bool:
 	# 后台分不清是「没流量」还是「根本没展示」，只能瞎猜。上报后能直接看
 	# 位置 × 结果的分布，拦截率、无填充率一目了然。
 	var ok := false
+	_last_outcome = ""
 	if OS.has_feature("ios"):
 		ok = await _ios_show("rewarded")
 	elif OS.has_feature("web"):
 		ok = await _web_rewarded(placement)
 	elif OS.has_feature("android"):
 		ok = await _android_show("rewarded")
-	_report(placement, "shown" if ok else "unavailable")
+	# 口径与 Flutter 版一致（ad_service_web.dart:65-99）：
+	# opened / blocked / no_hook / adblocked 四态。
+	# 以前写的是 shown / unavailable 两态，和 Flutter 的数据混在同一张表里
+	# 却分不到一组，/api/ad-stats 报表被撕成两半，也分不清「被拦截」「没钩子」。
+	var outcome := _last_outcome if _last_outcome != "" else ("opened" if ok else "blocked")
+	_report(placement, outcome)
 	return ok
+
+## Web 侧最近一次失败的原因（供四态上报用）；空串表示平台没给细分原因
+static var _last_outcome := ""
 
 ## 广告结果上报。静默失败：埋点不能影响发奖链路。
 static func _report(placement: String, outcome: String) -> void:
@@ -178,10 +187,13 @@ static func _web_rewarded(_placement: String) -> bool:
 	var blocked: Variant = JavaScriptBridge.eval(
 		"!!(window.__zgAdUnavailable && window.__zgAdUnavailable())", true)
 	if blocked != null and bool(blocked):
+		_last_outcome = "adblocked"
 		return false
 	if not _web_has("__adOpenSmartLink"):
+		_last_outcome = "no_hook"
 		return false
 	if not _web_call("__adOpenSmartLink"):
+		_last_outcome = "blocked"
 		return false
 	# 智能链接无完播回调：成功打开 + 最短展示时长保护，与源端一致
 	await Engine.get_main_loop().create_timer(WEB_MIN_SECONDS).timeout
