@@ -22,6 +22,8 @@ var _hero: HeroData = null
 var _news_label: Label = null
 var _announce_bar: PanelContainer = null
 var _news_items: Array = []
+var _news_index: int = 0
+var _news_timer: Timer = null
 var _gold_label: Label = null
 var _gems_label: Label = null
 var _dust_label: Label = null
@@ -1001,11 +1003,36 @@ func _load_news() -> void:
 	_news_items = await Api.announcements(news_lang)
 	if _news_items.is_empty() or not is_instance_valid(_news_label):
 		return
-	var first: Dictionary = _news_items[0]
+	# 多条公告轮换：Flutter 是每 4 秒切下一条（announcement_bar.dart:90-100），
+	# 之前 Godot 只显示第 1 条，管理员发 2 条以上后面的永远没人看见。
+	_news_index = 0
+	_show_news_item()
+	if _news_items.size() > 1:
+		if _news_timer == null:
+			_news_timer = Timer.new()
+			_news_timer.wait_time = 4.0
+			_news_timer.timeout.connect(_on_news_tick)
+			add_child(_news_timer)
+		_news_timer.start()
+	elif _news_timer != null:
+		_news_timer.stop()
+
+
+func _on_news_tick() -> void:
+	if _news_items.is_empty():
+		return
+	_news_index = (_news_index + 1) % _news_items.size()
+	_show_news_item()
+
+
+func _show_news_item() -> void:
+	if not is_instance_valid(_news_label) or _news_items.is_empty():
+		return
+	var item: Dictionary = _news_items[_news_index % _news_items.size()]
 	# 服务端标题带 emoji，随包字体没有这些字形，不清洗就是一排方框
-	var title := TextSanitizer.clean(str(first.get("title", "")))
+	var title := TextSanitizer.clean(str(item.get("title", "")))
 	if title == "":
-		title = TextSanitizer.clean(str(first.get("content", ""))).replace("\n", " ")
+		title = TextSanitizer.clean(str(item.get("content", ""))).replace("\n", " ")
 	if title == "":
 		return
 	_news_label.text = title

@@ -12,8 +12,10 @@ static var _fonts: Array[Font] = []
 static func _load_fonts() -> Array[Font]:
 	if not _fonts.is_empty():
 		return _fonts
+	# 必须包含随包的全部字体，否则该语言的字符会被当成「缺字形」清掉：
+	# 之前漏了 ui_thai.ttf，泰语的公告被整段删空（泰语是正式支持语言）。
 	for path in ["res://assets/fonts/ui_regular.ttf", "res://assets/fonts/ui_title.ttf",
-			"res://assets/fonts/ui_symbols.ttf"]:
+			"res://assets/fonts/ui_symbols.ttf", "res://assets/fonts/ui_thai.ttf"]:
 		if ResourceLoader.exists(path):
 			var f := load(path) as Font
 			if f != null:
