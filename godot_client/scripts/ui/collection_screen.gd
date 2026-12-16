@@ -18,8 +18,8 @@ var _selected: CardData = null
 var _count_label: Label
 ## 同屏渲染上限：196 张卡全部实例化时 draw calls 634、单帧 26ms，
 ## 手机上直接掉帧。先渲染 48 张，其余按需追加（不改任何筛选/排序规则）。
-const PAGE_SIZE_WIDE := 42
-const PAGE_SIZE_NARROW := 24
+const PAGE_SIZE_WIDE := 35
+const PAGE_SIZE_NARROW := 16
 var _render_limit: int = PAGE_SIZE_WIDE
 
 ## 首屏张数按方向取：桌面一行 7 列，42 张正好铺满可视区；
@@ -93,6 +93,8 @@ func _build() -> void:
 	_grid.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(_grid)
 	body.add_child(scroll)
+	# 滚到底自动追加：不再靠「加载更多」按钮，也不会一次把全部卡实例化
+	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _maybe_extend())
 
 	var side := UI.panel(UI.SIDE, 14, UI.LINE)
 	_side = side
@@ -467,8 +469,20 @@ func _update_load_more(total: int) -> void:
 			_render_limit += _page_size()
 			_fill_grid())
 		content.add_child(_more_btn)
-	var left := total - _render_limit
-	_more_btn.visible = left > 0
-	if left > 0:
-		_more_btn.text = Locale.t("card_library.load_more", {"count": str(left)},
-				"Load more (%d left)" % left)
+	# 改为滚动自动加载，按钮常隐
+	_more_btn.visible = false
+
+## 距底部不足半屏时自动补下一页（自动折叠，无按钮）
+func _maybe_extend() -> void:
+	var sc = get("_scroll")
+	if sc == null or not is_instance_valid(sc):
+		return
+	var bar: VScrollBar = (sc as ScrollContainer).get_v_scroll_bar()
+	if bar == null:
+		return
+	if bar.value + bar.page < bar.max_value - bar.page * 0.5:
+		return
+	if _render_limit >= _visible_cards().size():
+		return
+	_render_limit += _page_size()
+	_fill_grid()

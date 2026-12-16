@@ -24,7 +24,7 @@ func _default() -> Dictionary:
 		"settings": {
 			"locale": "",
 			"sfx": 0.8,
-			"music": 0.5,
+			"music": 0.35,
 			"animations": true,
 			"difficulty": 1,
 		},

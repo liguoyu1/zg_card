@@ -156,6 +156,9 @@ func _current_title() -> String:
 
 func _build_category_bar() -> void:
 	var bar := HFlowContainer.new()
+	# 居中：7 个 chip 一行排满时最右一个原本紧贴屏幕边缘，
+	# 视觉上像被裁掉；居中后两侧留白对称。
+	bar.alignment = FlowContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("h_separation", 8)
 	bar.add_theme_constant_override("v_separation", 6)
 	_body.add_child(bar)

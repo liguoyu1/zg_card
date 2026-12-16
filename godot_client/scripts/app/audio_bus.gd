@@ -47,7 +47,7 @@ func _scan(dir_path: String, into: Dictionary) -> void:
 
 
 func music_enabled() -> bool:
-	return float(SaveData.get_setting("music", 0.5)) > 0.001
+	return float(SaveData.get_setting("music", 0.35)) > 0.001
 
 
 func stop_music() -> void:
@@ -60,7 +60,7 @@ func apply_settings() -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"),
 			linear_to_db(maxf(0.0001, float(SaveData.get_setting("sfx", 0.8)))))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"),
-			linear_to_db(maxf(0.0001, float(SaveData.get_setting("music", 0.5)))))
+			linear_to_db(maxf(0.0001, float(SaveData.get_setting("music", 0.35)))))
 
 
 ## 一次性音效的播放器池。早先每次点击都 new 一个 AudioStreamPlayer 再 load()
