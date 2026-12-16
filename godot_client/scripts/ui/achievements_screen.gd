@@ -44,7 +44,19 @@ func _init() -> void:
 
 
 func _build() -> void:
-	content.add_child(topbar(Locale.t("achievement.title", {}, "Achievements"), "menu"))
+	var bar := topbar(Locale.t("achievement.title", {}, "Achievements"), "menu")
+	# 顶栏右侧两个入口，对齐 Flutter achievement_screen.dart:70-82：
+	# 排行榜 + 英雄统计。之前 hero_stats 只有路由映射、全仓库没有调用点，
+	# 这页成了孤岛 —— 玩家根本进不去。
+	var rank_btn := UI.button(Locale.t("leaderboard.title", {}, "Leaderboard"), UI.FS_SMALL)
+	rank_btn.custom_minimum_size = Vector2(0, 42)
+	rank_btn.pressed.connect(func() -> void: Router.go("rank"))
+	bar.add_child(rank_btn)
+	var hs_btn := UI.button(Locale.t("hero_stats.title", {}, "Hero Stats"), UI.FS_SMALL)
+	hs_btn.custom_minimum_size = Vector2(0, 42)
+	hs_btn.pressed.connect(func() -> void: Router.go("hero_stats"))
+	bar.add_child(hs_btn)
+	content.add_child(bar)
 
 	_tabs = UI.hbox(8)
 	content.add_child(_tabs)
