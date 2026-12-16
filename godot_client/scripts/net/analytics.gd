@@ -26,7 +26,9 @@ var _miss_keys: Array[String] = []
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_boot_msec = Time.get_ticks_msec()
+	_install_web_unload_hook()
 	track("app_boot", {})
+	_log_returning_visitor.call_deferred()
 
 ## 上报一个事件。params 只放 String / int / float / bool。
 func track(event: String, params: Dictionary = {}) -> void:
@@ -41,6 +43,8 @@ func track(event: String, params: Dictionary = {}) -> void:
 		_queue.pop_front()
 	if CRITICAL.has(event):
 		_flush()
+	else:
+		_mirror_pending()
 
 ## 开屏到首屏可交互的毫秒数（home_ready 的 boot_ms 参数）
 func boot_ms() -> int:
@@ -82,6 +86,7 @@ func _flush() -> void:
 		body["accountId"] = pid
 	await api.post(ENDPOINT, body)
 	_flushing = false
+	_mirror_pending()
 
 func _platform_name() -> String:
 	# 加 godot_ 前缀：platform 字段原本只有 web/android/ios，
@@ -108,3 +113,85 @@ func _sanitize(params: Dictionary) -> Dictionary:
 		else:
 			out[str(k)] = str(v)
 	return out
+
+
+# ── 留存基线（day_return）────────────────────────────────────
+## 与 Flutter analytics.dart:64-81 同口径：
+##   首次访问不算回访；同日内刷新不算；隔 >=1 天才报 day_return，
+##   params: day = 间隔天数，reason = first_return（第 2 次访问）/ repeat。
+## Godot 之前完全没实现，重构版上线后 D1/D7 留存断档。
+const _VISIT_FILE := "user://analytics.json"
+
+func _log_returning_visitor() -> void:
+	if not enabled:
+		return
+	var d := {}
+	if FileAccess.file_exists(_VISIT_FILE):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(_VISIT_FILE))
+		if parsed is Dictionary:
+			d = parsed
+	var last := int(d.get("last_visit_ms", 0))
+	var count := int(d.get("visit_count", 0)) + 1
+	var now := int(Time.get_unix_time_from_system() * 1000.0)
+	d["last_visit_ms"] = now
+	d["visit_count"] = count
+	var f := FileAccess.open(_VISIT_FILE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(d))
+		f.close()
+	if last == 0:
+		return
+	var gap_days := (now - last) / 86400000
+	if gap_days < 1:
+		return
+	track("day_return", {"day": gap_days, "reason": "first_return" if count == 2 else "repeat"})
+	_mirror_pending()
+
+
+# ── Web 关页兜底（sendBeacon）────────────────────────────────
+## Godot 之前只用 HTTPRequest POST，关标签页/切后台时队列里最多 120 条直接丢，
+## 首局漏斗后半段大量缺失。对齐 Flutter analytics_sink_web.dart 的
+## pagehide + visibilitychange 处理：把待发队列镜像到 window.__gdPendingBody，
+## 页面隐藏时用 navigator.sendBeacon 发出去（浏览器保证关页也会发）。
+func _install_web_unload_hook() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+if (!window.__gdAnalyticsHooked) {
+  window.__gdAnalyticsHooked = true;
+  var sendPending = function() {
+    var b = window.__gdPendingBody;
+    if (!b) return;
+    try {
+      var ok = navigator.sendBeacon('/api/analytics/event', new Blob([b], {type: 'application/json'}));
+      if (ok) window.__gdPendingBody = null;
+    } catch (e) {}
+  };
+  window.addEventListener('pagehide', sendPending);
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'hidden') sendPending();
+  });
+}
+""", true)
+
+
+func _mirror_pending() -> void:
+	if not OS.has_feature("web"):
+		return
+	if _queue.is_empty():
+		JavaScriptBridge.eval("window.__gdPendingBody = null;", true)
+		return
+	var api := get_node_or_null("/root/Api")
+	if api == null:
+		return
+	var body := {
+		"clientId": str(api.device_id),
+		"platform": _platform_name(),
+		"locale": Locale.code if Locale != null else "",
+		"events": _queue.duplicate(),
+	}
+	var pid := str(api.player_id)
+	if pid != "":
+		body["accountId"] = pid
+	var js := "window.__gdPendingBody = " + JSON.stringify(body) + ";"
+	JavaScriptBridge.eval(js, true)
