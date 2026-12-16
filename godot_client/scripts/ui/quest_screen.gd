@@ -95,6 +95,8 @@ func _row(index: int, q: Dictionary) -> Control:
 		claim.pressed.connect(func() -> void:
 			var got := Meta.claim_quest(index)
 			if not got.is_empty():
+				# 领取奖励是唯一的现金流入动作，之前只有 toast 没有声音
+				Audio.play_sfx("gold", 0.04)
 				toast("+%d %s" % [int(got.get("gold", 0)), Locale.t("common.gold", {}, "Gold")])
 			_rebuild())
 		foot.add_child(claim)

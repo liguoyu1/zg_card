@@ -18,9 +18,12 @@ func portrait_base() -> bool:
 
 
 ## 窄屏判定：按逻辑画布宽度判断（竖屏基准 540，横屏 1280）。
-## 700 以下一律走紧凑排版：顶栏入口换第二行、网格降列数。
+##
+## 阈值 760：平板竖屏（768x1024 物理）在 540 基准 + EXPAND 下画布宽约 720，
+## 用 700 会被判成「宽屏」走单行顶栏，而顶栏三个固定宽按钮要 690+，
+## 「每日打卡」正好被切出屏幕。760 让这类尺寸走紧凑排版。
 func narrow() -> bool:
-	return get_viewport_rect().size.x < 700.0
+	return get_viewport_rect().size.x < 760.0
 
 
 func _ready() -> void:
@@ -40,6 +43,10 @@ func _ready() -> void:
 	# 数据库明明已经加了，界面上还是旧数字。统一在基类接，
 	# 子类只要实现 _on_currency_changed 就能跟上，漏掉也不会静默不同步。
 	Meta.currency_changed.connect(_on_currency_changed)
+	# 成就解锁的听觉反馈：解锁可能发生在任何页面（对局结算、购买、冒险），
+	# 统一在基类接信号，避免每个页面各接一遍还漏接。
+	Meta.achievement_unlocked.connect(func(_id: String, _gold: int) -> void:
+		Audio.play_sfx("power", 0.03))
 
 	# 主 Tab 屏要给常驻导航让位，边距在容器建好时就算准（运行中改 override 不会立刻重排）
 	_nav_index = MainNav.tab_index_for(Router.current)

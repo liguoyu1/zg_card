@@ -717,16 +717,31 @@ static func auto_grid(min_col_w: int, max_cols: int, sep: int = 12) -> GridConta
 	g.add_theme_constant_override("v_separation", sep)
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var recalc := func() -> void:
-		var avail := g.size.x
-		var vp := g.get_viewport_rect().size.x
-		# 内容被别的控件撑宽时，g.size.x 会大于可视宽度 —— 取小值，
-		# 否则列数按溢出后的宽度算，网格依旧跑出屏幕。
-		if avail <= 0.0 or (vp > 0.0 and avail > vp):
-			avail = vp
+		# 用「视口宽 - 左右边距」做基准，而不是网格自身宽：
+		# GridContainer 的最小宽是「列数 × 每列最小宽」的累加，
+		# 先按自身宽算列数会自我强化——列多了最小宽更大，永远溢出屏幕。
+		var vp := g.get_viewport_rect().size.x - 72.0
+		if vp <= 0.0:
+			vp = g.size.x
+		var avail := vp
+		if g.size.x > 0.0:
+			avail = minf(g.size.x, vp)
 		var cols := int(maxf(1.0, floorf((avail + float(sep)) / float(maxi(40, min_col_w) + sep))))
 		g.columns = clampi(cols, 1, maxi(1, max_cols))
+		# 估算的 min_col_w 只是提示：卡片内边距/按钮文字会让实际最小宽更大。
+		# 这里按真实最小宽回退列数，保证网格本身不会把父容器顶出屏幕。
+		var guard := 0
+		while g.columns > 1 and g.get_combined_minimum_size().x > avail and guard < 8:
+			g.columns -= 1
+			guard += 1
+		if g.columns <= 1:
+			# 单列时清掉子项的最小宽约束，避免窄屏下仍被单个卡片顶出去
+			g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g.resized.connect(recalc)
 	g.tree_entered.connect(recalc.call_deferred)
+	var vpw := g.get_viewport()
+	if vpw != null:
+		vpw.size_changed.connect(recalc)
 	return g
 
 

@@ -326,7 +326,7 @@ func _build_gems() -> void:
 	# 自适应列数：宽屏 5 列等分，窄屏自动落成 2 列。
 	# 原来用 HBox 横排 5 档，在 720 逻辑宽的手机基准下总宽超过一屏，
 	# 右侧 1500/3000 两档直接被切掉、点不到。
-	var grid := UI.auto_grid(150, 5, 12)
+	var grid := UI.auto_grid(170, 5, 12)
 	var chan := Iap.channel()
 	for tier in ShopDefs.GEM_TIERS:
 		var gems := int(tier["gems"])
