@@ -504,6 +504,9 @@ export async function recordMatch(
         turns: Math.max(0, Math.floor(Number(data.turns) || 0)),
         duration: Math.max(0, Math.floor(Number(data.duration) || 0)),
         isRanked: gameMode === 'ranked' || gameMode === 'online',
+        heroId: data.heroId ? String(data.heroId).slice(0, 16) : null,
+        damage: data.damage != null ? Math.max(0, Math.floor(Number(data.damage) || 0)) : null,
+        mode: gameMode,
       },
     });
     // 额外事实字段存不下（schema 没有），用流水表附带记录，方便按局追溯

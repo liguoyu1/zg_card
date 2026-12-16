@@ -896,6 +896,88 @@ export default defineEventHandler(async (event) => {
       return await pollGameActions(body.matchId, body.after || 0);
     }
 
+    // ---- 英雄战绩统计（Flutter hero_stats_screen 调 GET /api/hero-stats）----
+    // 之前没有这条路由，该页永远显示「加载失败 HTTP 404」。
+    // 玩家身份不入参（Flutter 没带鉴权）：按时间窗统计全服对局。
+    if (path === '/api/hero-stats' && method === 'GET') {
+      const scope = String(getQuery(event).scope || 'all');
+      const sinceMs = scope === 'day' ? 1 : scope === 'week' ? 7 : scope === 'month' ? 30 : 0;
+      const since = sinceMs > 0 ? new Date(Date.now() - sinceMs * 86400000) : null;
+      const rows = await prisma.match.findMany({
+        where: { heroId: { not: null }, ...(since ? { createdAt: { gte: since } } : {}) },
+        select: { heroId: true, winnerId: true, playerId: true, damage: true },
+        take: 200000,
+      });
+      const CLASS_BY_PREFIX: Record<string, string> = {
+        B: 'bingjia', D: 'daojia', F: 'fajia', M: 'mojia',
+        R: 'rujia', Y: 'yinyangjia', Z: 'zonghengjia',
+      };
+      const classOf = (hid: string) => {
+        const seg = hid.split('_')[1] || '';
+        return CLASS_BY_PREFIX[seg[0] || ''] || 'neutral';
+      };
+      const heroes = new Map<string, any>();
+      const classes = new Map<string, any>();
+      for (const r of rows) {
+        const hid = String(r.heroId);
+        const cls = classOf(hid);
+        const won = r.winnerId === r.playerId;
+        const dmg = Number(r.damage) || 0;
+        const h = heroes.get(hid) || { heroId: hid, heroClass: cls, matches: 0, wins: 0, losses: 0, totalDamage: 0 };
+        h.matches += 1; if (won) h.wins += 1; else h.losses += 1; h.totalDamage += dmg;
+        heroes.set(hid, h);
+        const c = classes.get(cls) || { heroClass: cls, matches: 0, wins: 0, totalDamage: 0 };
+        c.matches += 1; if (won) c.wins += 1; c.totalDamage += dmg;
+        classes.set(cls, c);
+      }
+      const pct = (w: number, n: number) => (n > 0 ? Number(((w / n) * 100).toFixed(1)) : 0);
+      const heroList = Array.from(heroes.values())
+        .map((h: any) => ({ ...h, winRate: pct(h.wins, h.matches) }))
+        .sort((a: any, b: any) => b.matches - a.matches);
+      const classList = Array.from(classes.values())
+        .map((c: any) => ({ heroClass: c.heroClass, matches: c.matches, winRate: pct(c.wins, c.matches), totalDamage: c.totalDamage }))
+        .sort((a: any, b: any) => b.matches - a.matches);
+      return { scope, heroes: heroList, classes: classList };
+    }
+
+    // ---- 设备信息上报（Flutter 启动/登录/支付回跳各调一次）------------
+    // 之前没有这条路由，三次全是 404；匿名设备 → 账号的关联只能靠埋点里的 clientId。
+    // 这里按 deviceId upsert，带 playerId 的补报覆盖匿名那次。
+    if (path === '/api/device-report' && method === 'POST') {
+      const b = await readBody(event);
+      const deviceId = String(b?.deviceId || '').trim().slice(0, 64);
+      if (!deviceId) return { error: 'deviceId required' };
+      const ctx = reqCtx(event);
+      const playerId = String(b?.playerId || '').trim();
+      const row = await prisma.deviceReport.upsert({
+        where: { deviceId },
+        update: {
+          ...(playerId ? { playerId, playerName: String(b?.playerName || '').slice(0, 64), isGuest: false } : {}),
+          deviceModel: String(b?.deviceModel || '').slice(0, 64),
+          screen: String(b?.screen || '').slice(0, 32),
+          lang: String(b?.lang || '').slice(0, 16),
+          tz: String(b?.tz || '').slice(0, 32),
+          userAgent: ctx.userAgent || null,
+          platform: ctx.platform || null,
+          ip: ctx.ipAddress || null,
+        },
+        create: {
+          deviceId,
+          playerId: playerId || null,
+          playerName: String(b?.playerName || '').slice(0, 64) || null,
+          isGuest: b?.isGuest === undefined ? !playerId : Boolean(b.isGuest),
+          deviceModel: String(b?.deviceModel || '').slice(0, 64),
+          screen: String(b?.screen || '').slice(0, 32),
+          lang: String(b?.lang || '').slice(0, 16),
+          tz: String(b?.tz || '').slice(0, 32),
+          userAgent: ctx.userAgent || null,
+          platform: ctx.platform || null,
+          ip: ctx.ipAddress || null,
+        },
+      });
+      return { status: 'ok', deviceId: row.deviceId };
+    }
+
     // ---- 广告事件埋点（Web 端收益诊断）-------------------------------
     // 记录每次广告触发的结果，用于分离「流量小」与「广告没展示」两种零收益原因。
     if (path === '/api/ad-event' && method === 'POST') {

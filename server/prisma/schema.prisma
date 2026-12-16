@@ -158,6 +158,12 @@ model Match {
   turns       Int      @default(0)
   duration    Int      @default(0)          // 秒
   isRanked    Boolean  @default(false) @map("is_ranked")
+  /// 出场英雄（H_xxx）。/api/hero-stats 按英雄/学派聚合要用，之前存不下。
+  heroId      String?  @map("hero_id")
+  /// 该局造成伤害，同上。
+  damage      Int?
+  /// 对局模式（ai / online / ranked / boss / adventure …）
+  mode        String?
   createdAt   DateTime @default(now()) @map("created_at")
 
   // 关系
@@ -248,6 +254,29 @@ model Checkin {
   @@unique([playerId, date])
   @@map("checkins")
   @@index([playerId])
+}
+
+// 设备信息上报（匿名设备 ID、屏幕、语言、时区、机型）。
+// Flutter 线上版在启动 / 登录后 / 支付回跳时各 POST 一次 /api/device-report，
+// 服务端一直没有这个路由，三次都是静默 404。按 deviceId upsert，
+// 登录后带 playerId 补报会更新同一条记录。
+model DeviceReport {
+  id          String   @id @default(cuid())
+  deviceId    String   @unique @map("device_id")
+  playerId    String?  @map("player_id")
+  playerName  String?  @map("player_name")
+  isGuest     Boolean  @default(true) @map("is_guest")
+  deviceModel String?  @map("device_model")
+  screen      String?
+  lang        String?
+  tz          String?
+  userAgent   String?  @map("user_agent")
+  platform    String?
+  ip          String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("device_reports")
 }
 
 // 广告事件埋点：区分「广告真的打开了」与「被弹窗拦截 / 钩子缺失」。
