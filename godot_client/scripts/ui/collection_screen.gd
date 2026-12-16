@@ -26,14 +26,14 @@ func _init() -> void:
 func _build() -> void:
 	content.add_child(topbar(Locale.t("card_library.title", {}, "Card Library")))
 
-	var filters := UI.hbox(6)
+	var filters := UI.auto_grid(76, 8, 6)
 	_add_filter_button(filters, "all", Locale.t("card_library.all", {}, "All"))
 	for owner in Enums.OWNERS:
 		_add_filter_button(filters, owner, Locale.class_name_of(owner))
 	content.add_child(filters)
 
 	# 拥有状态：卡池是「初始卡 + 每周试用 8 张 + 商店购买」，其余只能看不能用
-	var status_row := UI.hbox(6)
+	var status_row := UI.auto_grid(88, 8, 6)
 	_add_status_button(status_row, "all", Locale.t("card_library.all", {}, "All"))
 	_add_status_button(status_row, "owned", Locale.t("card_library.owned", {}, "Owned"))
 	_add_status_button(status_row, "trial", Locale.t("card_library.trial", {}, "Trial"))
@@ -43,7 +43,7 @@ func _build() -> void:
 			"Wishlist (%d)" % Meta.favorites.size()))
 	content.add_child(status_row)
 
-	var type_row := UI.hbox(6)
+	var type_row := UI.auto_grid(84, 8, 6)
 	_add_type_button(type_row, -1, Locale.t("card_library.all_cards", {}, "All Cards"))
 	_add_type_button(type_row, Enums.MINION, Locale.t("card_library.type_minion", {}, "Minion"))
 	_add_type_button(type_row, Enums.SPELL, Locale.t("card_library.type_spell", {}, "Spell"))
@@ -52,12 +52,17 @@ func _build() -> void:
 	deck_btn.custom_minimum_size = Vector2(112, 32)
 	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
 	type_row.add_child(deck_btn)
+	# 数量文案不放进网格：网格按列宽均分，它会占掉一格把「编辑卡组」挤出行，
+	# 而且窄屏下这段文字会被截断（只剩一个「已」字）。单独一行右对齐。
 	_count_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	type_row.add_child(_count_label)
 	content.add_child(type_row)
 
-	var body := UI.hbox(18)
+	# 窄屏改上下排：网格占上半屏，详情面板在下半屏。
+	# 原来固定左右双栏（网格 + 352 宽的详情），竖屏 540 逻辑宽里
+	# 网格被压到 3 列小卡、详情面板半截跑出屏幕，两边都不可用。
+	var stacked := narrow()
+	var body: BoxContainer = UI.vbox(12) if stacked else UI.hbox(18)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var scroll := ScrollContainer.new()
@@ -66,7 +71,9 @@ func _build() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid = GridContainer.new()
-	_grid.columns = 7
+	# 首帧就按方向给定列数：默认 7 列在窄屏第一帧会画到屏幕外，
+	# 之后靠 resized 才纠正是「先闪一下五列被切」的来源。
+	_grid.columns = 4 if narrow() else 7
 	get_viewport().size_changed.connect(_relayout)
 	# 列数必须按网格实际可用宽度算：viewport 宽减掉导航栏和边距只是估算，
 	# iOS 横屏（1560 逻辑宽）下会多算 108px，最后整列卡被右侧详情面板压掉一半
@@ -79,10 +86,13 @@ func _build() -> void:
 	var side := UI.panel(UI.SIDE, 14, UI.LINE)
 	_side = side
 	side.resized.connect(func() -> void: _fit_preview())
-	side.custom_minimum_size = Vector2(352, 0)
+	side.custom_minimum_size = Vector2(0 if stacked else 352, 0)
+	if stacked:
+		# 上下排时详情不能吃满剩余高度，给网格留出可视区
+		side.custom_minimum_size.y = 300
 	# 必须显式撑满：HBox 里默认只按内容高度撑开，侧栏会变成 396 高的
 	# 一块矮板，底下露出网格背景；卡面也因为这个错误的高度被压到最小。
-	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.size_flags_vertical = Control.SIZE_EXPAND_FILL if not stacked else Control.SIZE_FILL
 	# 详情里塞了大卡面，矮窗口要能滚，否则卡底被裁（又一次"显示不全"）
 	var side_scroll := ScrollContainer.new()
 	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -97,9 +107,12 @@ func _build() -> void:
 	_relayout()
 	_fill_grid()
 	_fill_detail()
+	# 布局在首帧还没定量宽度，补一次延迟重排，保证列数与可视宽一致
+	_relayout.call_deferred()
+	_relayout_soon()
 
 
-func _add_filter_button(row: HBoxContainer, owner: String, text: String) -> void:
+func _add_filter_button(row: GridContainer, owner: String, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
 	b.custom_minimum_size = Vector2(80, 32)
 	if _owner_filter == owner:
@@ -111,7 +124,7 @@ func _add_filter_button(row: HBoxContainer, owner: String, text: String) -> void
 	row.add_child(b)
 
 
-func _add_status_button(row: HBoxContainer, status: String, text: String) -> void:
+func _add_status_button(row: GridContainer, status: String, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
 	b.custom_minimum_size = Vector2(88, 32)
 	if _status_filter == status:
@@ -122,7 +135,7 @@ func _add_status_button(row: HBoxContainer, status: String, text: String) -> voi
 	row.add_child(b)
 
 
-func _add_type_button(row: HBoxContainer, type_id: int, text: String) -> void:
+func _add_type_button(row: GridContainer, type_id: int, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
 	b.custom_minimum_size = Vector2(88, 32)
 	if _type_filter == type_id:
@@ -257,16 +270,21 @@ func _fill_detail() -> void:
 		avail_w = _detail.size.x
 	elif _side != null and _side.size.x > 1.0:
 		avail_w = _side.size.x - 36.0
-	var cw := clampf(avail_w - 4.0, 150.0, 300.0)
-	_preview = CardView.new()
+	# 窄屏预览压到 140 宽：上下排版时详情面板只有 300 高，
+	# 300 宽的大卡面（424 高）必然被裁掉下半张
+	var cw := clampf(avail_w - 4.0, 120.0, 300.0 if not narrow() else 140.0)
+	# 窄屏（上下排版）不画大卡面：详情面板只有 300 高，
+	# 300 宽卡面 424 高必然裁掉下半张；卡名/身材/描述上面都已给出。
+	if not narrow():
+		_preview = CardView.new()
 	# 卡面内不再重复画规则描述：详情面板上方已用文字完整给出，
 	# 卡面再画一遍既重复又放不下（170 宽只有 2 行，末尾被切）。
 	# 关掉后卡面只需容纳插画与攻防，才能整张放进首屏而不裁底。
-	_preview.setup(c, "preview", false)
-	_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_detail.add_child(_preview)
-	_fit_preview()
-	_fit_preview_soon()
+		_preview.setup(c, "preview", false)
+		_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_detail.add_child(_preview)
+		_fit_preview()
+		_fit_preview_soon()
 
 	# 规则描述：卡面已不画，这里是唯一的完整文本来源，必须可换行、不截断
 	var desc_text := UI.label(Locale.card_desc(c), UI.FS_SMALL, UI.TEXT)
@@ -356,13 +374,32 @@ func _fit_preview() -> void:
 
 
 ## 列数按可用宽度算，宽屏不留大片空白，窄屏也不挤出横条
+func _relayout_soon() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_relayout()
+
+
 func _relayout() -> void:
 	# 页面重建后旧网格可能已释放，size_changed 还会回调到旧实例上
 	if _grid == null or not is_instance_valid(_grid):
 		return
-	var avail := get_viewport_rect().size.x - 352.0 - 18.0 - 168.0
+	var vw := get_viewport_rect().size.x
+	var avail := vw - 352.0 - 18.0 - 168.0
 	if _scroll != null and is_instance_valid(_scroll) and _scroll.size.x > 0.0:
 		avail = _scroll.size.x
+	# 网格自身宽度可能已经包含「被内容撑出去」的部分，超过视口时按视口算，
+	# 否则列数会按溢出后的宽度算，最后一列永远被屏幕切掉
+	if vw > 0.0 and avail > vw:
+		avail = vw
+	# 窄屏直接用视口宽算列数：_scroll.size.x 可能已被内容撑到画布外，
+	# 按它算会多出一列、最后一列永远被屏幕切掉。
+	if narrow():
+		var usable := get_viewport_rect().size.x - 44.0
+		var nc := clampi(int((usable + 12.0) / (GRID_CARD.x + 12.0)), 2, 6)
+		if _grid.columns != nc:
+			_grid.columns = nc
+		return
 	var cols := clampi(int((avail + 12.0) / (GRID_CARD.x + 12.0)), 3, 12)
 	if _grid.columns != cols:
 		_grid.columns = cols

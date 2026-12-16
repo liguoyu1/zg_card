@@ -30,16 +30,29 @@ func _build() -> void:
 	var bp := UI.button(Locale.t("bp.title", {}, "Battle Pass"), UI.FS_SMALL)
 	bp.custom_minimum_size = Vector2(130, 40)
 	bp.pressed.connect(func() -> void: Router.go("battle_pass"))
-	bar.add_child(bp)
 	var ledger := UI.button(Locale.t("txn.title", {}, "Transactions"), UI.FS_SMALL)
 	ledger.custom_minimum_size = Vector2(130, 40)
 	ledger.pressed.connect(func() -> void: Router.go("transactions"))
-	bar.add_child(ledger)
 	var checkin := UI.button(Locale.t("shop.checkin", {}, "Daily Check-in"), UI.FS_SMALL)
 	checkin.custom_minimum_size = Vector2(150, 40)
 	checkin.pressed.connect(func() -> void: _claim_checkin(checkin))
-	bar.add_child(checkin)
-	content.add_child(bar)
+	if narrow():
+		# 窄屏：返回+标题单独一行，三个入口均分第二行。
+		# 挤在标题行里时，130+130+150 的固定最小宽把整页内容撑到 688，
+		# 而竖屏画布只有 540 —— 顶栏右侧按钮和右边一列商品全部跑到屏幕外。
+		content.add_child(bar)
+		var entries := UI.hbox(8)
+		for b in [bp, ledger, checkin]:
+			var btn: Button = b
+			btn.custom_minimum_size = Vector2(0, 40)
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			entries.add_child(btn)
+		content.add_child(entries)
+	else:
+		bar.add_child(bp)
+		bar.add_child(ledger)
+		bar.add_child(checkin)
+		content.add_child(bar)
 
 	var head := UI.hbox(12)
 	_currency = UI.label("", UI.FS_H2, UI.GOLD)
@@ -240,7 +253,7 @@ func _build_cardbacks() -> void:
 			UI.FS_TINY, UI.TEXT_DIM))
 	# GridContainer 的列宽随内容走，8 个卡背会宽窄不齐、还挤成 6+2 两行。
 	# 改成等分一行：铺满内容宽度，每格同宽。
-	var grid := UI.hbox(12)
+	var grid := UI.auto_grid(120, 8, 12)
 	for id in CardBackDefs.ids():
 		var item := _cardback_item(str(id))
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -293,6 +306,7 @@ func _cardback_item(id: String) -> Control:
 func _buy_cardback(id: String, currency: String) -> void:
 	var res: Dictionary = await Meta.buy_cardback(id, currency)
 	if bool(res.get("ok", false)):
+		_reward_sfx()
 		Meta.equip_cardback(id)
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": CardBackDefs.display_name(id)}, "Purchased"))
@@ -309,9 +323,10 @@ func _build_gems() -> void:
 			Locale.t("shop.gems_title", {}, "Gems"),
 			Iap.channel_name()]))
 
-	# 用等分列容器而不是 GridContainer(columns=5)：GridContainer 的列宽由内容
-	# 决定，价格文字一短，五张卡就缩成窄长条，右侧留下半个屏幕的空白。
-	var grid := UI.hbox(12)
+	# 自适应列数：宽屏 5 列等分，窄屏自动落成 2 列。
+	# 原来用 HBox 横排 5 档，在 720 逻辑宽的手机基准下总宽超过一屏，
+	# 右侧 1500/3000 两档直接被切掉、点不到。
+	var grid := UI.auto_grid(150, 5, 12)
 	var chan := Iap.channel()
 	for tier in ShopDefs.GEM_TIERS:
 		var gems := int(tier["gems"])
@@ -514,7 +529,7 @@ func _support_dialog(category: String) -> void:
 
 func _build_gold_exchange() -> void:
 	_list_box.add_child(UI.section(Locale.t("shop.gold_title", {}, "Gold")))
-	var row := UI.hbox(12)
+	var row := UI.auto_grid(190, 3, 12)
 	for tier in ShopDefs.GOLD_EXCHANGE:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
@@ -558,8 +573,8 @@ func _build_heroes() -> void:
 			Locale.t("shop.hero_shop_refresh", {"code": ShopDefs.cycle_code()},
 					"Refreshes every cycle · batch %s" % ShopDefs.cycle_code()),
 			UI.FS_TINY, UI.TEXT_DIM))
-	# 每批固定 4 个英雄，直接横向等分，不依赖内容宽度
-	var grid := UI.hbox(12)
+	# 每批固定 4 个英雄：宽屏 4 列，窄屏自动 2 列
+	var grid := UI.auto_grid(170, ShopDefs.CYCLE_HERO_COUNT, 12)
 	var heroes := ShopDefs.cycle_pick(Database.all_heroes(),
 			ShopDefs.CYCLE_HERO_COUNT, ShopDefs.cycle_seed() + 1)
 	for h in heroes:
@@ -610,6 +625,13 @@ func _build_heroes() -> void:
 ## 购买失败时的提示：网络失败不能被说成「余额不足」。
 ## 真断网时 Meta 已经改成不发货，这里必须给出对的原因，
 ## 否则玩家以为钱不够，反复点还是买不到。
+## 购买成功的统一反馈：声音 + 文案。
+## assets/audio/sfx/gold.wav 打包在包里却从没被调用过 —— 花钱的瞬间静悄悄，
+## 只有一行 toast，缺少「交易完成」的听觉确认。
+func _reward_sfx() -> void:
+	Audio.play_sfx("gold", 0.04)
+
+
 func _toast_purchase_failure(res: Dictionary) -> void:
 	match str(res.get("reason", "")):
 		"network":
@@ -623,6 +645,7 @@ func _toast_purchase_failure(res: Dictionary) -> void:
 func _do_buy_hero(hero_id: String, currency: String) -> void:
 	var res: Dictionary = await Meta.buy_hero(hero_id, currency)
 	if bool(res.get("ok", false)):
+		_reward_sfx()
 		var h := Database.hero(hero_id)
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": Locale.hero_name(h) if h != null else hero_id},
@@ -668,7 +691,7 @@ func _build_cards() -> void:
 
 	# 与钻石/英雄区一致改成横向等分：卡面尺寸保持 132×186，
 	# 但整行铺满内容宽度，不再在右侧空出半屏。
-	var grid := UI.hbox(12)
+	var grid := UI.auto_grid(150, ShopDefs.CYCLE_CARD_COUNT, 12)
 	if batch.is_empty():
 		_list_box.add_child(UI.label(Locale.t("shop.no_recommend", {}, "No cards this batch"),
 				UI.FS_SMALL, UI.TEXT_DIM))
@@ -714,6 +737,7 @@ func _confirm_buy(card: CardData) -> void:
 func _do_buy_card(card: CardData, currency: String) -> void:
 	var res: Dictionary = await Meta.buy_card(card.base_id, currency)
 	if bool(res.get("ok", false)):
+		_reward_sfx()
 		toast(Locale.t("shop.purchase_success_name",
 				{"name": Locale.card_name(card)}, "Purchased"))
 	else:
@@ -769,6 +793,7 @@ func _claim_checkin(btn: Button) -> void:
 	btn.disabled = true
 	var res: Dictionary = await Api.checkin()
 	if bool(res.get("success", false)):
+		_reward_sfx()
 		var gained := int(res.get("gold", 0)) + int(res.get("bonus", 0))
 		# 服务端已经在 /api/checkin 里加了金币并写了流水，这里绝不能再
 		# Meta.add_gold(gained) —— 那会把同一笔奖励发两遍，本地金币虚高。

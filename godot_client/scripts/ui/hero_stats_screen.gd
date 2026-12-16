@@ -47,18 +47,32 @@ func _build() -> void:
 
 
 func _fill() -> void:
-	for child in _list_box.get_children():
-		child.queue_free()
-	# 先取服务端全服统计（与 Flutter 版同一数据源 /api/hero-stats）；
-	# 拿不到（离线 / 新库没数据）再回落到本地战绩，页面不会空。
+	# 先用本地战绩把页面画出来，再去请求服务端补全。
+	# 原来直接 await 服务端：断网/未登录时要等请求超时才渲染，
+	# 这段时间整页是空白的（截图审计里就是一片空）。
+	_render_local()
+	_fill_remote()
+
+
+func _fill_remote() -> void:
+	# 服务端全服统计（与 Flutter 版同一数据源 /api/hero-stats）。
+	# 请求失败或没数据就保留上面已经渲染好的本地内容。
+	if not Api.has_account():
+		return
 	var remote: Dictionary = await Api.hero_stats(_scope)
 	if not is_inside_tree():
 		return
 	var r_heroes = remote.get("heroes", [])
 	var r_classes = remote.get("classes", [])
 	if r_heroes is Array and not (r_heroes as Array).is_empty():
+		for child in _list_box.get_children():
+			child.queue_free()
 		_render_remote(r_classes, r_heroes)
-		return
+
+
+func _render_local() -> void:
+	for child in _list_box.get_children():
+		child.queue_free()
 	var per_hero := Meta.hero_scope_records(_scope)
 	if per_hero.is_empty():
 		_list_box.add_child(UI.vbox(6))

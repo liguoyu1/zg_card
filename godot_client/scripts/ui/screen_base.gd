@@ -17,6 +17,12 @@ func portrait_base() -> bool:
 	return false
 
 
+## 窄屏判定：按逻辑画布宽度判断（竖屏基准 540，横屏 1280）。
+## 700 以下一律走紧凑排版：顶栏入口换第二行、网格降列数。
+func narrow() -> bool:
+	return get_viewport_rect().size.x < 700.0
+
+
 func _ready() -> void:
 	theme = UI.theme()
 	_apply_base_size()

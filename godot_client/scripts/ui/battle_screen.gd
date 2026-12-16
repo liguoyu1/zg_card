@@ -1164,9 +1164,12 @@ func _refresh_hand() -> void:
 		return
 	var hand_size := _hand_size_for(me.hand.size())
 	_sync_hand_height(hand_size.y)
+	# 牌窄到 110 以下时不再画规则描述：手机上那行字实际只有 4~5px，
+	# 既看不清又挤掉卡名与身材。场上牌同样是这个理由关掉描述。
+	var show_desc := hand_size.x >= 110.0
 	for c in me.hand:
 		var view := CardView.new()
-		view.setup(c, "hand")
+		view.setup(c, "hand", show_desc)
 		view.resize_to(hand_size)
 		view.mana_available = me.mana if engine.is_my_turn(_my_pid) else -1
 		view.playable = engine.can_play(_my_pid, c) or _selected_card_uid == c.uid

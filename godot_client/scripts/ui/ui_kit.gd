@@ -704,6 +704,32 @@ static func hbox(sep: int = 12) -> HBoxContainer:
 	return b
 
 
+## 自适应网格：按自身实际宽度自动决定列数。
+##
+## 为什么不是 GridContainer(columns=5) 或 HBox：HBox 里 N 个 EXPAND 子项在
+## 窄屏（720 逻辑宽的手机基准）会超出可用宽度，右侧商品直接被切掉不可达；
+## 固定 columns 又会让宽屏留白。这里在 resized 时按最小列宽重算列数。
+##
+## min_col_w：单列最小宽度（含卡片内边距）；max_cols：宽屏上限。
+static func auto_grid(min_col_w: int, max_cols: int, sep: int = 12) -> GridContainer:
+	var g := GridContainer.new()
+	g.add_theme_constant_override("h_separation", sep)
+	g.add_theme_constant_override("v_separation", sep)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var recalc := func() -> void:
+		var avail := g.size.x
+		var vp := g.get_viewport_rect().size.x
+		# 内容被别的控件撑宽时，g.size.x 会大于可视宽度 —— 取小值，
+		# 否则列数按溢出后的宽度算，网格依旧跑出屏幕。
+		if avail <= 0.0 or (vp > 0.0 and avail > vp):
+			avail = vp
+		var cols := int(maxf(1.0, floorf((avail + float(sep)) / float(maxi(40, min_col_w) + sep))))
+		g.columns = clampi(cols, 1, maxi(1, max_cols))
+	g.resized.connect(recalc)
+	g.tree_entered.connect(recalc.call_deferred)
+	return g
+
+
 static func vbox(sep: int = 10) -> VBoxContainer:
 	var b := VBoxContainer.new()
 	b.add_theme_constant_override("separation", sep)

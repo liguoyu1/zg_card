@@ -43,29 +43,37 @@ func _build() -> void:
 	head.add_child(head_v)
 
 	# 源端只有一套卡组（deck_editor_screen 存完即 pop，不落盘多套），这里不提供多套切换
-	var name_row := UI.hbox(10)
+	# 窄屏：命名框独占一行，计数与按钮放第二行。
+	# 原来一行里塞 320 宽输入框 + 计数 + 4 个按钮，竖屏 540 逻辑宽下
+	# 总宽超过一屏，「保存/自动填充/清空」直接被切到屏幕外点不到。
+	var narrow_mode := narrow()
+	var name_row: BoxContainer = UI.vbox(8) if narrow_mode else UI.hbox(10)
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = Locale.t("deck_editor.name_hint", {}, "Deck name")
 	_name_edit.text = str(existing.get("name", ""))
-	_name_edit.custom_minimum_size = Vector2(320, 42)
+	_name_edit.custom_minimum_size = Vector2(0 if narrow_mode else 320, 42)
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_edit.add_theme_font_size_override("font_size", UI.FS_BODY)
 	_name_edit.add_theme_color_override("font_color", UI.TEXT)
 	_name_edit.add_theme_color_override("font_placeholder_color", UI.TEXT_DIM)
 	_name_edit.add_theme_stylebox_override("normal", UI.stylebox(UI.SUNKEN, 8, UI.LINE, 1, 10))
 	_name_edit.add_theme_stylebox_override("focus", UI.stylebox(UI.SUNKEN, 8, UI.GOLD, 1, 10))
+	var btn_row: BoxContainer = UI.hbox(10) if narrow_mode else name_row
 	name_row.add_child(_name_edit)
 
 	_count_label = UI.label("", UI.FS_BODY, UI.TEXT)
 	_count_label.custom_minimum_size = Vector2(90, 0)
-	name_row.add_child(_count_label)
+	btn_row.add_child(_count_label)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_row.add_child(spacer)
+	btn_row.add_child(spacer)
 
-	name_row.add_child(_action(Locale.t("deck_editor.save", {}, "Save"), _on_save, true))
-	name_row.add_child(_action(Locale.t("deck_editor.auto_fill", {}, "Auto fill"), _on_auto_fill))
-	name_row.add_child(_action(Locale.t("deck_editor.clear", {}, "Clear"), _on_clear))
+	btn_row.add_child(_action(Locale.t("deck_editor.save", {}, "Save"), _on_save, true))
+	btn_row.add_child(_action(Locale.t("deck_editor.auto_fill", {}, "Auto fill"), _on_auto_fill))
+	btn_row.add_child(_action(Locale.t("deck_editor.clear", {}, "Clear"), _on_clear))
+	if narrow_mode:
+		name_row.add_child(btn_row)
 	head_v.add_child(name_row)
 
 	_curve_box = UI.hbox(2)
@@ -76,12 +84,17 @@ func _build() -> void:
 	head_v.add_child(_hint)
 	content.add_child(head)
 
-	# 中部：卡池 | 卡组
-	var body := UI.hbox(14)
+	# 中部：卡池 | 卡组。窄屏改上下排（卡池在上、卡组在下），
+	# 左右并排时两栏各只有 250 逻辑宽，卡名与按钮全被压没。
+	var body: BoxContainer = UI.vbox(14) if narrow_mode else UI.hbox(14)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var pool_panel := UI.panel(UI.SIDE, 14, UI.LINE)
 	pool_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 上下排时卡池必须吃掉剩余高度：否则 VBox 只给它内容最小高，
+	# 列表被压成 0 高 —— 屏幕上只剩一个搜索框，一张牌都看不见。
+	pool_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pool_panel.custom_minimum_size = Vector2(0, 260)
 	var pool_v := UI.vbox(6)
 	pool_panel.add_child(pool_v)
 	pool_v.add_child(UI.label(Locale.t("deck_editor.pool_title", {}, "Card pool"), UI.FS_SMALL, UI.GOLD))
@@ -103,6 +116,10 @@ func _build() -> void:
 
 	var deck_panel := UI.panel(UI.SIDE, 14, UI.LINE)
 	deck_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if narrow_mode:
+		# 上下排时卡组面板不能抢走全部高度，给卡池留可视区
+		deck_panel.custom_minimum_size = Vector2(0, 240)
+		deck_panel.size_flags_vertical = Control.SIZE_FILL
 	var deck_v := UI.vbox(6)
 	deck_panel.add_child(deck_v)
 	deck_v.add_child(UI.label(Locale.t("deck_editor.deck_title", {}, "My deck"), UI.FS_SMALL, UI.GOLD))
