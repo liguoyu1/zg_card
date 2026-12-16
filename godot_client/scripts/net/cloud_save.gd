@@ -87,7 +87,12 @@ func _flush() -> void:
 		return
 	var save := to_player_data()
 	await _merge_server_assets(save)
-	var ok: bool = await Api.save_upload({"playerData": save, "client": "godot", "version": AppConfig.GAME_VERSION})
+	var ok: bool = await Api.save_upload({
+		"playerData": save,
+		"collection": to_collection(),
+		"client": "godot",
+		"version": AppConfig.GAME_VERSION,
+	})
 	last_upload_ok = ok
 	if ok:
 		# 自己这一笔也会推进 updatedAt，记下来，免得下一轮轮询把它当成别端改动
@@ -187,6 +192,23 @@ func to_player_data() -> Dictionary:
 	}
 
 
+## 本地收藏 → Flutter 的 Collection 结构（save_manager.dart:342-352）。
+## 之前只发 unlockedCards 数组，重复卡数量、收藏夹全丢，
+## Flutter 端读到的每张卡都是 1 张。
+func to_collection() -> Dictionary:
+	var cards: Dictionary = {}
+	for base_id in Meta.collection.keys():
+		var n := int(Meta.collection[base_id])
+		if n > 0:
+			cards[str(base_id)] = n
+	var fav: Array = []
+	for f in Meta.favorites:
+		var sid := str(f)
+		if sid != "" and not fav.has(sid):
+			fav.append(sid)
+	return {"cards": cards, "cardCopies": cards.duplicate(), "favoriteCards": fav}
+
+
 ## 登录时拉一次云端存档。
 ##
 ## 分两种口径：
@@ -213,6 +235,25 @@ func restore_if_fresh() -> bool:
 		if pd.get("stats") is Dictionary:
 			for k in pd["stats"].keys():
 				Meta.stats[str(k)] = int(pd["stats"][k])
+	# 优先用 collection 里的数量（Flutter 存了每张卡的重复张数）；
+	# 老存档只有 unlockedCards 数组时按每张 1 张补。
+	var coll = save.get("collection", null)
+	if coll is Dictionary:
+		for key in ["cards", "cardCopies"]:
+			var m = coll.get(key, null)
+			if m is Dictionary:
+				for base_id in m.keys():
+					var cid2 := str(base_id)
+					var cnt := int(m[base_id])
+					if cid2 != "" and cnt > int(Meta.collection.get(cid2, 0)):
+						Meta.collection[cid2] = cnt
+						changed = true
+		if coll.get("favoriteCards") is Array:
+			for fv in coll["favoriteCards"]:
+				var fid := str(fv)
+				if fid != "" and not Meta.favorites.has(fid):
+					Meta.favorites.append(fid)
+					changed = true
 	if pd.get("unlockedCards") is Array:
 		for base_id in pd["unlockedCards"]:
 			var cid := str(base_id)
