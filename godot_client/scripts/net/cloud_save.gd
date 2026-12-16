@@ -11,12 +11,20 @@
 extends Node
 
 const THROTTLE := 6.0
+## 轮询云存档版本的间隔（秒）。Flutter 版是 5s 轮询 + 回前台立即拉一次；
+## Godot 之前只有「本地变了就上传」的单向同步，别的设备（或 Flutter 版）
+## 改了档，这边要重启才看得到 —— 多端长期分叉。
+const POLL_INTERVAL := 5.0
 
 var enabled: bool = false
 var last_upload_ok: bool = false
 var last_error: String = ""
 
 var _timer: Timer = null
+var _poll_timer: Timer = null
+## 最后一次见过的服务端版本（updatedAt 转 unix 秒）；0=还没对齐过
+var _last_seen_version: int = 0
+var _polling: bool = false
 
 
 func _ready() -> void:
@@ -26,6 +34,36 @@ func _ready() -> void:
 	_timer.wait_time = THROTTLE
 	_timer.timeout.connect(_flush)
 	add_child(_timer)
+	_poll_timer = Timer.new()
+	_poll_timer.one_shot = false
+	_poll_timer.wait_time = POLL_INTERVAL
+	_poll_timer.timeout.connect(_poll)
+	add_child(_poll_timer)
+
+
+## 轮询：服务端版本比我们见过的更新 → 拉下来做「只增不减」的资产对账。
+## 余额/战绩不在这里覆盖（由 players 表对齐与对局流程各自负责）。
+func _poll() -> void:
+	if _polling or not enabled or not Api.has_account():
+		return
+	_polling = true
+	var ver: int = await Api.save_version()
+	if ver > 0:
+		if _last_seen_version == 0:
+			# 首次轮询：先把云端的资产对一遍账，再记住版本号
+			await restore_if_fresh()
+			_last_seen_version = ver
+		elif ver > _last_seen_version:
+			await restore_if_fresh()
+			_last_seen_version = ver
+	_polling = false
+
+
+func _notification(what: int) -> void:
+	# 回到前台立刻拉一次，不用等下一个 5 秒
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
+		if enabled and Api.has_account():
+			_poll()
 
 
 ## 由启动页在账号就绪后调用
@@ -34,6 +72,8 @@ func activate() -> void:
 		return
 	enabled = true
 	Meta.changed.connect(_schedule)
+	if _poll_timer != null:
+		_poll_timer.start()
 
 
 func _schedule() -> void:
@@ -49,7 +89,10 @@ func _flush() -> void:
 	await _merge_server_assets(save)
 	var ok: bool = await Api.save_upload({"playerData": save, "client": "godot", "version": AppConfig.GAME_VERSION})
 	last_upload_ok = ok
-	if not ok:
+	if ok:
+		# 自己这一笔也会推进 updatedAt，记下来，免得下一轮轮询把它当成别端改动
+		_last_seen_version = await Api.save_version()
+	else:
 		last_error = Api.last_error
 
 

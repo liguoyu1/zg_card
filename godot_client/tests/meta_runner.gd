@@ -1365,8 +1365,15 @@ func _test_pending_payment() -> void:
 	var ad_src := FileAccess.get_file_as_string("res://scripts/net/ad_service.gd")
 	check(ad_src.contains("/api/ad-event"),
 			"接口对齐：广告结果必须上报，否则零收益无法归因")
-	check(ad_src.contains("\"shown\"") and ad_src.contains("\"unavailable\""),
-			"接口对齐：广告要区分展示成功与不可用两种结果")
+	# 口径与 Flutter 对齐：四态 opened / blocked / no_hook / adblocked，
+	# placement 也必须是 Flutter 的 ad_gold_bonus / ad_interstitial。
+	for state in ["opened", "blocked", "no_hook", "adblocked"]:
+		check(ad_src.contains("\"%s\"" % state),
+				"接口对齐：广告结果要能上报 %s（与 Flutter 四态口径一致）" % state)
+	check(not ad_src.contains("\"shown\"") and not ad_src.contains("\"unavailable\""),
+			"接口对齐：不能再用旧的 shown/unavailable 两态")
+	check(ad_src.contains("\"ad_gold_bonus\"") and ad_src.contains("\"ad_interstitial\""),
+			"接口对齐：广告位命名要与 Flutter 的 ad_gold_bonus / ad_interstitial 一致")
 
 	var an_src := FileAccess.get_file_as_string("res://scripts/net/analytics.gd")
 	check(an_src.contains("godot_web"),
