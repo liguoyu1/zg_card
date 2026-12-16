@@ -682,6 +682,12 @@ func _platform_name() -> String:
 	return "other"
 
 
+## 英雄战绩（全服，按时间窗）：Flutter hero_stats_screen 调同一个接口。
+func hero_stats(scope: String = "all") -> Dictionary:
+	var res := await fetch("/api/hero-stats?scope=%s" % scope.uri_encode())
+	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+
+
 func announcements(lang: String = "zh") -> Array:
 	var res := await fetch("/api/announcements?lang=%s" % lang.uri_encode())
 	var items = res["data"] if _ok(res) else []

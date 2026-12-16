@@ -49,6 +49,16 @@ func _build() -> void:
 func _fill() -> void:
 	for child in _list_box.get_children():
 		child.queue_free()
+	# 先取服务端全服统计（与 Flutter 版同一数据源 /api/hero-stats）；
+	# 拿不到（离线 / 新库没数据）再回落到本地战绩，页面不会空。
+	var remote: Dictionary = await Api.hero_stats(_scope)
+	if not is_inside_tree():
+		return
+	var r_heroes = remote.get("heroes", [])
+	var r_classes = remote.get("classes", [])
+	if r_heroes is Array and not (r_heroes as Array).is_empty():
+		_render_remote(r_classes, r_heroes)
+		return
 	var per_hero := Meta.hero_scope_records(_scope)
 	if per_hero.is_empty():
 		_list_box.add_child(UI.vbox(6))
@@ -86,6 +96,41 @@ func _fill() -> void:
 		var cls_color := UI.class_color(hero.class_id if hero != null else "neutral")
 		_list_box.add_child(_row(title, cls_color, "%d/%d" % [wins, matches - wins],
 				"%d%%" % rate, str(int(rec[2])), 15, str(hid)))
+
+
+## 服务端 /api/hero-stats 的返回结构：
+## classes:[{heroClass, matches, winRate, totalDamage}]
+## heroes:[{heroId, heroClass, matches, wins, losses, winRate, totalDamage}]
+func _render_remote(classes_in: Array, heroes_in: Array) -> void:
+	_list_box.add_child(UI.label(Locale.t("hero_stats.by_school", {}, "By school"),
+			UI.FS_SMALL, UI.GOLD))
+	for c in classes_in:
+		var cd: Dictionary = c
+		var cls := str(cd.get("heroClass", ""))
+		var matches := int(cd.get("matches", 0))
+		var rate := int(round(float(cd.get("winRate", 0.0))))
+		_list_box.add_child(_row(Locale.class_name_of(cls), UI.class_color(cls),
+				"", "%d · %d%%" % [matches, rate], str(int(cd.get("totalDamage", 0))), 18))
+
+	_list_box.add_child(UI.vspace(6))
+	_list_box.add_child(UI.label(Locale.t("hero_stats.by_hero", {}, "By hero"),
+			UI.FS_SMALL, UI.GOLD))
+	var heroes: Array = (heroes_in as Array).duplicate()
+	heroes.sort_custom(func(a, b) -> bool:
+		return int(a.get("matches", 0)) > int(b.get("matches", 0)))
+	for h in heroes:
+		var hd: Dictionary = h
+		var hid := str(hd.get("heroId", ""))
+		var hero := Database.hero(hid)
+		var title := Locale.hero_name(hero) if hero != null else hid
+		var cls2 := str(hd.get("heroClass", ""))
+		var cls_color := UI.class_color(hero.class_id if hero != null else cls2)
+		var matches2 := int(hd.get("matches", 0))
+		var wins := int(hd.get("wins", 0))
+		var losses := int(hd.get("losses", matches2 - wins))
+		var rate2 := int(round(float(hd.get("winRate", 0.0))))
+		_list_box.add_child(_row(title, cls_color, "%d/%d" % [wins, losses],
+				"%d%%" % rate2, str(int(hd.get("totalDamage", 0))), 15, hid))
 
 
 func _row(title: String, tint: Color, wl: String, rate: String, damage: String, font_size: int,
