@@ -487,7 +487,7 @@ func _hero_info(narrow_info: bool = false) -> Control:
 		return info
 
 	var name_row := UI.hbox(10)
-	var hero_name := UI.title(Locale.hero_name(_hero), 24, UI.TEXT)
+	var hero_name := UI.title(Locale.hero_name(_hero), UI.FS_DISPLAY, UI.TEXT)
 	hero_name.add_theme_constant_override("line_spacing", -6)
 	name_row.add_child(hero_name)
 	name_row.add_child(_stretch())

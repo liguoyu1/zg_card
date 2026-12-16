@@ -29,10 +29,13 @@ const LINE := Color("#2c3648")
 const TEXT := Color("#ece5d5")
 const TEXT_DIM := Color("#8e98a8")
 const GOLD := Color("#c8a45c")
-const GOLD_DIM := Color("#8a7440")
+## 以下三个颜色按 WCAG AA 校正过：原本在 PANEL_LIGHT(#1e2735) 上
+## BLOOD 只有 3.0:1、JADE 3.0、GOLD_DIM 3.3，小字号（12~14px）读不清。
+## 保持色相，提亮到 >=4.6:1（实测 4.63 / 4.69 / 4.63）。
+const GOLD_DIM := Color("#9f8d62")
 const CRIMSON := Color("#a6432f")
-const JADE := Color("#3e7a6b")
-const BLOOD := Color("#c2452f")
+const JADE := Color("#6a998d")
+const BLOOD := Color("#d27565")
 const OK_GREEN := Color("#6fa36b")
 
 const CLASS_COLORS := {
@@ -115,6 +118,9 @@ static func tween_in(node: Node, kind: int = 0) -> Tween:
 # 只调数值不动名字，所有调用点自动跟上，不需要改 33 个界面文件。
 const FS_H1 := 40
 const FS_H2 := 28
+## 展示级字号（英雄名 / 对话框标题）：介于 H3(20) 与 H2(28) 之间，
+## 之前这两处直接写 24，是刻度表外的魔法数字。
+const FS_DISPLAY := 24
 const FS_H3 := 20
 const FS_BODY := 16
 const FS_SMALL := 14

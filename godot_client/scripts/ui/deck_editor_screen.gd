@@ -200,7 +200,7 @@ func _card_row(c: CardData, in_deck: bool) -> Control:
 	h.add_child(school)
 
 	# 卡名走标题字体（衬线），比正文字体更像古战棋的牌
-	var name_label := UI.title(Locale.card_name(c), 17, UI.TEXT)
+	var name_label := UI.title(Locale.card_name(c), UI.FS_BODY, UI.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	name_label.add_theme_constant_override("line_spacing", -4)

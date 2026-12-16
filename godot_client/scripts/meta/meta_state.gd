@@ -696,10 +696,14 @@ func bp_xp_to_next() -> int:
 func add_bp_xp(amount: int) -> void:
 	if amount <= 0 or bp_level >= MetaDefs.BP_MAX_LEVEL:
 		return
+	var level_before := bp_level
 	bp_xp += amount
 	while bp_xp >= bp_xp_to_next() and bp_level < MetaDefs.BP_MAX_LEVEL:
 		bp_xp -= bp_xp_to_next()
 		bp_level += 1
+	if bp_level > level_before:
+		# 战令升级此前只有数字变化，没有听觉提示
+		Audio.play_sfx("power", 0.03)
 	if bp_level >= MetaDefs.BP_MAX_LEVEL:
 		bp_xp = mini(bp_xp, bp_xp_to_next())
 	battle_pass_changed.emit()
@@ -1099,6 +1103,8 @@ func _random_pack_card(force_rarity: String = "") -> String:
 
 
 func open_pack(count_stat: bool = true) -> Array:
+	# 开包是唯一「抽出新卡」的动作，之前没有任何声音
+	Audio.play_sfx("draw", 0.05)
 	var out := []
 	for i in MetaDefs.PACK_SIZE:
 		var id := _random_pack_card()
