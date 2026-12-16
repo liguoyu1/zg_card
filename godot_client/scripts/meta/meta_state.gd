@@ -938,7 +938,6 @@ func record_match(result: Dictionary) -> Array:
 		add_bp_xp(MetaDefs.BP_XP_WIN)
 
 	_refresh_collected_stat()
-	stats["chaptersCleared"] = _chapters_cleared()
 	var unlocked := check_achievements()
 	changed.emit()
 	save_game()
@@ -946,17 +945,12 @@ func record_match(result: Dictionary) -> Array:
 
 
 func _chapters_cleared() -> int:
-	var per := {}
-	for mid in cleared_missions:
-		var ch := MetaDefs.chapter_of_mission(str(mid))
-		if ch != "":
-			per[ch] = int(per.get(ch, 0)) + 1
-	var done := 0
-	for c in MetaDefs.CHAPTERS:
-		var cid := str(c["id"])
-		if int(per.get(cid, 0)) >= c["missions"].size():
-			done += 1
-	return done
+	# 与 Flutter 完全一致（adventure_screen.dart:55-64）：
+	# chaptersCleared 只由「征途通关章节」按序号置位，和单关 cleared_missions 无关。
+	# 之前这里从单关任务推算「整章全清」，和 record_run_victory 的按序号置位
+	# 两套口径并存：打完第 1 章征途却因没清 56 个单关被判成 0，成就忽早忽晚。
+	# stats 是唯一真相，这里不再自行重算。
+	return clampi(int(stats.get("chaptersCleared", 0)), 0, MetaDefs.CHAPTERS.size())
 
 
 func current_rank() -> Dictionary:
@@ -1215,7 +1209,6 @@ func clear_mission(mission_id: String) -> Dictionary:
 		for cid in m[5]:
 			_add_to_collection(str(cid))
 	_refresh_collected_stat()
-	stats["chaptersCleared"] = _chapters_cleared()
 	check_achievements()
 	changed.emit()
 	save_game()
