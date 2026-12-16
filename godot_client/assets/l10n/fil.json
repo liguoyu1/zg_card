@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "Dahilan",
   "txn.status_paid": "Bayad na",
   "txn.status_pending": "Nakabinbin",
-  "txn.status_failed": "Nabigo"
+  "txn.status_failed": "Nabigo",
+  "roguelite.history_title": "Kasaysayan",
+  "roguelite.chapters_cleared": "Natapos na kabanata",
+  "roguelite.gold_earned_total": "Kabuuang ginto",
+  "roguelite.last_run": "Huling paglalakbay",
+  "roguelite.hp_short": "HP {hp}",
+  "roguelite.gold_short": "Ginto {gold}"
 }

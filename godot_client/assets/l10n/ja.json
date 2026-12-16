@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "理由",
   "txn.status_paid": "支払済",
   "txn.status_pending": "処理中",
-  "txn.status_failed": "失敗"
+  "txn.status_failed": "失敗",
+  "roguelite.history_title": "遠征の戦績",
+  "roguelite.chapters_cleared": "クリア章",
+  "roguelite.gold_earned_total": "累計ゴールド",
+  "roguelite.last_run": "前回の遠征",
+  "roguelite.hp_short": "HP {hp}",
+  "roguelite.gold_short": "ゴールド {gold}"
 }

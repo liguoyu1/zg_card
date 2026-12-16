@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "Reason",
   "txn.status_paid": "Paid",
   "txn.status_pending": "Pending",
-  "txn.status_failed": "Failed"
+  "txn.status_failed": "Failed",
+  "roguelite.history_title": "Run history",
+  "roguelite.chapters_cleared": "Chapters cleared",
+  "roguelite.gold_earned_total": "Gold earned (total)",
+  "roguelite.last_run": "Last run",
+  "roguelite.hp_short": "HP {hp}",
+  "roguelite.gold_short": "Gold {gold}"
 }

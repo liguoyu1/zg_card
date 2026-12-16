@@ -51,8 +51,11 @@ func _ready() -> void:
 	# 主 Tab 屏要给常驻导航让位，边距在容器建好时就算准（运行中改 override 不会立刻重排）
 	_nav_index = MainNav.tab_index_for(Router.current)
 	_nav_rail = MainNav.wants_rail()
-	var pad_left := 30
-	var pad_bottom := 22
+	# 安全边距：固定 30 在电视/某些移动端会贴边（overscan 会切掉 3~10%）。
+	# 按视口宽的 4% 与 30 取大值，等价于 92% 标题安全区；窄屏仍是 30 不变。
+	var safe := maxi(30, int(round(get_viewport_rect().size.x * 0.04)))
+	var pad_left := safe
+	var pad_bottom := maxi(22, int(round(get_viewport_rect().size.y * 0.02)))
 	if _nav_index >= 0:
 		if _nav_rail:
 			pad_left += int(MainNav.RAIL_W) + 12
@@ -62,7 +65,7 @@ func _ready() -> void:
 	_margin = MarginContainer.new()
 	_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_margin.add_theme_constant_override("margin_left", pad_left)
-	_margin.add_theme_constant_override("margin_right", 30)
+	_margin.add_theme_constant_override("margin_right", safe)
 	_margin.add_theme_constant_override("margin_top", 22)
 	_margin.add_theme_constant_override("margin_bottom", pad_bottom)
 	add_child(_margin)

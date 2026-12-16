@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "失敗原因",
   "txn.status_paid": "已付款",
   "txn.status_pending": "處理中",
-  "txn.status_failed": "失敗"
+  "txn.status_failed": "失敗",
+  "roguelite.history_title": "征途戰績",
+  "roguelite.chapters_cleared": "已通關章節",
+  "roguelite.gold_earned_total": "累計金幣",
+  "roguelite.last_run": "上輪征途",
+  "roguelite.hp_short": "血量 {hp}",
+  "roguelite.gold_short": "金幣 {gold}"
 }

@@ -190,9 +190,9 @@ func _audio_panel() -> Control:
 	panel.add_child(box)
 	box.add_child(UI.section(Locale.t("general.audio", {}, "Audio")))
 	box.add_child(_slider_row("sfx", Locale.t("general.sfx", {}, "SFX")))
+	# 音乐素材已接入（menu / battle 两条 BGM），这句「后续上线」的提示不再成立，
+	# 留着会让玩家以为拖了没用。
 	box.add_child(_slider_row("music", Locale.t("general.music", {}, "Music")))
-	box.add_child(UI.label(Locale.t("general.music_hint", {},
-			"Background music is coming in a later update."), UI.FS_TINY, UI.TEXT_DIM))
 	return panel
 
 

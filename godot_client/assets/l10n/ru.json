@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "Причина",
   "txn.status_paid": "Оплачено",
   "txn.status_pending": "Ожидает",
-  "txn.status_failed": "Ошибка"
+  "txn.status_failed": "Ошибка",
+  "roguelite.history_title": "Статистика",
+  "roguelite.chapters_cleared": "Пройдено глав",
+  "roguelite.gold_earned_total": "Всего золота",
+  "roguelite.last_run": "Прошлый поход",
+  "roguelite.hp_short": "HP {hp}",
+  "roguelite.gold_short": "Золото {gold}"
 }

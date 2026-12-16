@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "Sebab",
   "txn.status_paid": "Dibayar",
   "txn.status_pending": "Menunggu",
-  "txn.status_failed": "Gagal"
+  "txn.status_failed": "Gagal",
+  "roguelite.history_title": "Sejarah jelajah",
+  "roguelite.chapters_cleared": "Bab selesai",
+  "roguelite.gold_earned_total": "Jumlah emas",
+  "roguelite.last_run": "Jelajah lepas",
+  "roguelite.hp_short": "HP {hp}",
+  "roguelite.gold_short": "Emas {gold}"
 }

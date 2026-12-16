@@ -118,7 +118,7 @@ const FS_H2 := 28
 const FS_H3 := 20
 const FS_BODY := 16
 const FS_SMALL := 14
-const FS_TINY := 12
+const FS_TINY := 13
 
 # 行距倍数：中日韩文字比拉丁字母更「方」，行距过紧会糊成一片。
 # 拉丁 1.35 可读，CJK 需要 1.5 才不压抑。

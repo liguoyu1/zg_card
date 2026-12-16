@@ -46,6 +46,7 @@ func _init() -> void:
 ## 首启欢迎卡：源端在 home_screen 的 _init 里读 SharedPreferences 的 tutorial_done，
 ## 未完成就叠一层 TutorialOverlay。这里用 Meta.tutorial_done 等价实现。
 func _ready() -> void:
+	Audio.play_music("menu")
 	super._ready()
 	Analytics.track("home_ready", {
 		"boot_ms": Analytics.boot_ms(),

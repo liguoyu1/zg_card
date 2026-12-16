@@ -1909,5 +1909,11 @@
   "txn.fail_reason": "Raison",
   "txn.status_paid": "Payé",
   "txn.status_pending": "En attente",
-  "txn.status_failed": "Échoué"
+  "txn.status_failed": "Échoué",
+  "roguelite.history_title": "Historique",
+  "roguelite.chapters_cleared": "Chapitres terminés",
+  "roguelite.gold_earned_total": "Or total",
+  "roguelite.last_run": "Dernière expédition",
+  "roguelite.hp_short": "PV {hp}",
+  "roguelite.gold_short": "Or {gold}"
 }

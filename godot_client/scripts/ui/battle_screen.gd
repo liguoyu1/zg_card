@@ -93,7 +93,9 @@ var _sync_label: Label = null
 
 
 func _ready() -> void:
+	Audio.play_music("battle")
 	_started_msec = Time.get_ticks_msec()
+	_gold_at_start = Meta.gold
 	UI.apply_base_size(get_window(), portrait_base())
 	theme = UI.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1933,6 +1935,8 @@ func _elapsed_seconds() -> int:
 	return maxi(0, int((Time.get_ticks_msec() - _started_msec) / 1000))
 
 
+var _gold_at_start: int = 0
+
 func _show_result() -> void:
 	_result_shown = true
 	var won := engine.state.winner_id == _my_pid
@@ -2053,6 +2057,10 @@ func _show_result() -> void:
 	for line in reward_lines:
 		overlay.body.add_child(UI.label(line, UI.FS_SMALL, UI.GOLD,
 				HORIZONTAL_ALIGNMENT_CENTER))
+	# 金币入袋的声音：之前结算只有 win/lose 一个音，拿没拿到钱听不出来。
+	# 只有真的增加了金币才播，避免失败局也响。
+	if Meta.gold > _gold_at_start:
+		Audio.play_sfx("gold", 0.05)
 
 	var row := UI.hbox(14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

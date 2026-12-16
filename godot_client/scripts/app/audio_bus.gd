@@ -125,8 +125,17 @@ func play_music(name: String) -> void:
 	if stream == null:
 		return
 	_current_music = name
+	# 循环播放：BGM 是环境音，播完就静音会显得「音乐没了」
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	elif stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
 	_music_player.stream = stream
+	# 淡入 0.4s：直接 full volume 起步会「啪」一下，切换场景时尤其明显
+	_music_player.volume_db = -18.0
 	_music_player.play()
+	var tw := create_tween()
+	tw.tween_property(_music_player, "volume_db", 0.0, 0.4).set_trans(Tween.TRANS_SINE)
 
 
 

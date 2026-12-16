@@ -199,11 +199,44 @@ func _build_overview() -> void:
 		UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	_body.add_child(UI.vspace(24))
 
+	# 历史战绩：未开始征途时页面只有描述+进度+按钮，信息量太少。
+	# 这里展示三项目前已记录的数据，不改任何规则与数值：
+	# 已通关章节（stats.chaptersCleared）、累计金币（stats.totalGoldEarned）、
+	# 上一轮征途结果（上一次存档的 roguelite 剩余血量/金币）。
+	var hist := UI.panel(UI.PANEL_LIGHT, 12, UI.LINE)
+	var hv := UI.vbox(6)
+	hist.add_child(hv)
+	hv.add_child(UI.label(Locale.t("roguelite.history_title", {}, "Run history"),
+			UI.FS_SMALL, UI.GOLD))
+	hv.add_child(_history_row(Locale.t("roguelite.chapters_cleared", {}, "Chapters cleared"),
+			"%d / %d" % [int(Meta.stats.get("chaptersCleared", 0)), MetaDefs.CHAPTERS.size()]))
+	hv.add_child(_history_row(Locale.t("roguelite.gold_earned_total", {}, "Gold earned (total)"),
+			str(int(Meta.stats.get("totalGoldEarned", 0)))))
+	var last_run := Meta.saved_run()
+	if last_run != null:
+		hv.add_child(_history_row(Locale.t("roguelite.last_run", {}, "Last run"),
+				"%s · %s" % [
+					Locale.t("roguelite.hp_short", {"hp": str(last_run.current_hp)}, "HP %d" % last_run.current_hp),
+					Locale.t("roguelite.gold_short", {"gold": str(last_run.gold)}, "Gold %d" % last_run.gold)]))
+	_body.add_child(UI.vspace(10))
+	_body.add_child(hist)
+	_body.add_child(UI.vspace(14))
+
 	var start := UI.primary_button(Locale.t("roguelite.start_run", {}, "Start Run"))
 	start.custom_minimum_size = Vector2(0, 54)
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	start.pressed.connect(_pick_hero_for_run)
 	_body.add_child(start)
+
+
+## 历史战绩的一行：左侧标签、右侧值
+func _history_row(label: String, value: String) -> Control:
+	var row := UI.hbox(8)
+	var l := UI.label(label, UI.FS_SMALL, UI.TEXT_DIM)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	row.add_child(UI.label(value, UI.FS_SMALL, UI.TEXT))
+	return row
 
 
 func _pick_hero_for_run() -> void:
