@@ -164,6 +164,11 @@ model Match {
   damage      Int?
   /// 对局模式（ai / online / ranked / boss / adventure …）
   mode        String?
+  /// Flutter 客户端上报的额外事实（之前服务端丢掉）：英雄学派、对手英雄、金币奖励、是否 PK
+  heroClass   String?  @map("hero_class")
+  opponentHero String? @map("opponent_hero")
+  goldEarned  Int?     @map("gold_earned")
+  isPk        Boolean  @default(false) @map("is_pk")
   createdAt   DateTime @default(now()) @map("created_at")
 
   // 关系

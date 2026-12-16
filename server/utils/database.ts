@@ -486,6 +486,7 @@ export async function recordMatch(
     damage?: number; turns?: number; duration?: number; boss?: boolean;
     mode?: string; rewardGold?: number; rewardCard?: string;
     eloBefore?: number; eloAfter?: number;
+    heroClass?: string; opponentHero?: string; goldEarned?: number; isPk?: boolean;
   },
 ) {
   try {
@@ -507,6 +508,10 @@ export async function recordMatch(
         heroId: data.heroId ? String(data.heroId).slice(0, 16) : null,
         damage: data.damage != null ? Math.max(0, Math.floor(Number(data.damage) || 0)) : null,
         mode: gameMode,
+        heroClass: data.heroClass ? String(data.heroClass).slice(0, 24) : null,
+        opponentHero: data.opponentHero ? String(data.opponentHero).slice(0, 16) : null,
+        goldEarned: data.goldEarned != null ? Math.max(0, Math.floor(Number(data.goldEarned) || 0)) : null,
+        isPk: Boolean(data.isPk),
       },
     });
     // 额外事实字段存不下（schema 没有），用流水表附带记录，方便按局追溯
@@ -544,6 +549,8 @@ export async function listMatches(odID: string, limit: number = 20) {
       select: {
         id: true, opponentId: true, winnerId: true,
         turns: true, duration: true, isRanked: true, createdAt: true,
+        heroId: true, heroClass: true, damage: true, mode: true,
+        opponentHero: true, goldEarned: true, isPk: true,
       },
     });
     return {
@@ -555,6 +562,8 @@ export async function listMatches(odID: string, limit: number = 20) {
         turns: m.turns,
         duration: m.duration,
         ranked: m.isRanked,
+        heroId: m.heroId, heroClass: m.heroClass, damage: m.damage, mode: m.mode,
+        opponentHero: m.opponentHero, goldEarned: m.goldEarned, isPk: m.isPk,
         at: m.createdAt,
       })),
     };
