@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "累計ゴールド",
   "roguelite.last_run": "前回の遠征",
   "roguelite.hp_short": "HP {hp}",
-  "roguelite.gold_short": "ゴールド {gold}"
+  "roguelite.gold_short": "ゴールド {gold}",
+  "card_library.load_more": "さらに読み込む（残り {count} 枚）"
 }

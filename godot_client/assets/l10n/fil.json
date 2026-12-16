@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "Kabuuang ginto",
   "roguelite.last_run": "Huling paglalakbay",
   "roguelite.hp_short": "HP {hp}",
-  "roguelite.gold_short": "Ginto {gold}"
+  "roguelite.gold_short": "Ginto {gold}",
+  "card_library.load_more": "Mag-load pa ({count} natitira)"
 }

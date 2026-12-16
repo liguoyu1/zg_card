@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "Jumlah emas",
   "roguelite.last_run": "Jelajah lepas",
   "roguelite.hp_short": "HP {hp}",
-  "roguelite.gold_short": "Emas {gold}"
+  "roguelite.gold_short": "Emas {gold}",
+  "card_library.load_more": "Muat lagi ({count} lagi)"
 }

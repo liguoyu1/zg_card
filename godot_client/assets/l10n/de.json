@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "Gold gesamt",
   "roguelite.last_run": "Letzter Lauf",
   "roguelite.hp_short": "LP {hp}",
-  "roguelite.gold_short": "Gold {gold}"
+  "roguelite.gold_short": "Gold {gold}",
+  "card_library.load_more": "Mehr laden ({count} übrig)"
 }

@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "Or total",
   "roguelite.last_run": "Dernière expédition",
   "roguelite.hp_short": "PV {hp}",
-  "roguelite.gold_short": "Or {gold}"
+  "roguelite.gold_short": "Or {gold}",
+  "card_library.load_more": "Charger plus ({count} restants)"
 }

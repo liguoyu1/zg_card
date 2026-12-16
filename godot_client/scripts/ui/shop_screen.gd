@@ -680,8 +680,7 @@ func _build_cards() -> void:
 		var b := UI.button(Locale.t("rarity.%s" % r, {}, r), UI.FS_SMALL)
 		b.custom_minimum_size = Vector2(84, 32)
 		if _rarity == r:
-			b.add_theme_stylebox_override("normal",
-					UI.stylebox(Color(UI.GOLD, 0.28), 8, UI.GOLD, 1, 10))
+			_chip_selected(b, Color(UI.GOLD, 0.28))
 		var key: String = r
 		b.pressed.connect(func() -> void:
 			_rarity = key
@@ -852,3 +851,10 @@ func _close_overlay() -> void:
 	if _overlay != null and is_instance_valid(_overlay):
 		_overlay.queue_free()
 	_overlay = null
+
+## 选中态筛选按钮：三个状态都要覆盖。
+## 只写 normal 时，鼠标悬停/按下会回落到主题默认样式，选中的高亮会「闪掉」，
+## 同类按钮之间表现也不一致。
+static func _chip_selected(b: Button, bg: Color) -> void:
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, UI.stylebox(bg, 8, UI.GOLD, 1, 10))

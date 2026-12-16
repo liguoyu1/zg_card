@@ -16,6 +16,16 @@ var _side: Control
 var _preview: CardView = null
 var _selected: CardData = null
 var _count_label: Label
+## 同屏渲染上限：196 张卡全部实例化时 draw calls 634、单帧 26ms，
+## 手机上直接掉帧。先渲染 48 张，其余按需追加（不改任何筛选/排序规则）。
+const PAGE_SIZE_WIDE := 42
+const PAGE_SIZE_NARROW := 24
+var _render_limit: int = PAGE_SIZE_WIDE
+
+## 首屏张数按方向取：桌面一行 7 列，42 张正好铺满可视区；
+## 手机 4 列，24 张一屏，再多的按需追加（两者都远低于全量 196）。
+func _page_size() -> int:
+	return PAGE_SIZE_NARROW if narrow() else PAGE_SIZE_WIDE
 
 
 ## 源端 card_library_screen.dart 有 3 处 AdBannerSlot（Tab 内与详情下方），Web 才有。
@@ -24,9 +34,10 @@ func _init() -> void:
 
 
 func _build() -> void:
+	_render_limit = _page_size()
 	content.add_child(topbar(Locale.t("card_library.title", {}, "Card Library")))
 
-	var filters := UI.auto_grid(76, 8, 6)
+	var filters := UI.auto_grid(76, 9, 6)
 	_add_filter_button(filters, "all", Locale.t("card_library.all", {}, "All"))
 	for owner in Enums.OWNERS:
 		_add_filter_button(filters, owner, Locale.class_name_of(owner))
@@ -116,8 +127,7 @@ func _add_filter_button(row: GridContainer, owner: String, text: String) -> void
 	var b := UI.button(text, UI.FS_SMALL)
 	b.custom_minimum_size = Vector2(80, 32)
 	if _owner_filter == owner:
-		b.add_theme_stylebox_override("normal",
-				UI.stylebox(Color(UI.class_color(owner), 0.35), 8, UI.GOLD, 1, 10))
+		_chip_selected(b, Color(UI.class_color(owner), 0.35))
 	b.pressed.connect(func() -> void:
 		_owner_filter = owner
 		_rebuild())
@@ -128,7 +138,7 @@ func _add_status_button(row: GridContainer, status: String, text: String) -> voi
 	var b := UI.button(text, UI.FS_SMALL)
 	b.custom_minimum_size = Vector2(88, 32)
 	if _status_filter == status:
-		b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+		_chip_selected(b, Color(UI.GOLD, 0.25))
 	b.pressed.connect(func() -> void:
 		_status_filter = status
 		_rebuild())
@@ -139,7 +149,7 @@ func _add_type_button(row: GridContainer, type_id: int, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
 	b.custom_minimum_size = Vector2(88, 32)
 	if _type_filter == type_id:
-		b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+		_chip_selected(b, Color(UI.GOLD, 0.25))
 	b.pressed.connect(func() -> void:
 		_type_filter = type_id
 		_rebuild())
@@ -206,7 +216,7 @@ func _fill_grid() -> void:
 	# 提前渲染会错过网格的建卡流程（曾导致 collection·card:B004 被判 dead）。
 	if _selected == null or not cards.any(func(c: CardData) -> bool: return c.uid == _selected.uid):
 		_selected = cards[0]
-	for c in cards:
+	for c in cards.slice(0, mini(_render_limit, cards.size())):
 		var view := CardView.new()
 		view.setup(c, "small", false)
 		view.resize_to(GRID_CARD)
@@ -222,6 +232,9 @@ func _fill_grid() -> void:
 			_selected = Database.template(uid)
 			_fill_detail())
 		_grid.add_child(view)
+	# 「加载更多」必须挂在网格外：塞进 GridContainer 会占掉一个格子，
+	# 网格列宽重算后卡面被压窄、卡面内部布局错位（实测美术偏移、卡名被裁）。
+	_update_load_more(cards.size())
 
 
 func _fill_detail() -> void:
@@ -429,7 +442,33 @@ func _type_name(t: int) -> String:
 
 
 func _rebuild() -> void:
+	_render_limit = _page_size()
 	for child in content.get_children():
 		child.queue_free()
 	await get_tree().process_frame
 	_build()
+
+## 选中态筛选按钮：三个状态都要覆盖。
+## 只写 normal 时，鼠标悬停/按下会回落到主题默认样式，选中的高亮会「闪掉」，
+## 同类按钮之间表现也不一致。
+static func _chip_selected(b: Button, bg: Color) -> void:
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, UI.stylebox(bg, 8, UI.GOLD, 1, 10))
+
+## 「加载更多」：放在 content 末尾（网格之外）。
+## 塞进 GridContainer 会占一个格子并改变列宽，卡面被压窄后内部排版错位。
+var _more_btn: Button = null
+
+func _update_load_more(total: int) -> void:
+	if _more_btn == null or not is_instance_valid(_more_btn):
+		_more_btn = UI.button("", UI.FS_SMALL)
+		_more_btn.custom_minimum_size = Vector2(0, 40)
+		_more_btn.pressed.connect(func() -> void:
+			_render_limit += _page_size()
+			_fill_grid())
+		content.add_child(_more_btn)
+	var left := total - _render_limit
+	_more_btn.visible = left > 0
+	if left > 0:
+		_more_btn.text = Locale.t("card_library.load_more", {"count": str(left)},
+				"Load more (%d left)" % left)

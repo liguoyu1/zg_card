@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "累計金幣",
   "roguelite.last_run": "上輪征途",
   "roguelite.hp_short": "血量 {hp}",
-  "roguelite.gold_short": "金幣 {gold}"
+  "roguelite.gold_short": "金幣 {gold}",
+  "card_library.load_more": "載入更多（還有 {count} 張）"
 }

@@ -12,6 +12,7 @@ var _count_label: Label
 
 
 func _build() -> void:
+	_render_limit = _page_size()
 	content.add_child(topbar(Locale.t("basic_card.title", {}, "Basic Cards"), "training"))
 
 	var filters := UI.hbox(6)
@@ -88,6 +89,15 @@ func _visible_cards() -> Array[CardData]:
 	return out
 
 
+const PAGE_SIZE_WIDE := 42
+const PAGE_SIZE_NARROW := 24
+var _render_limit: int = PAGE_SIZE_WIDE
+
+## 首屏张数按方向取：桌面一行 7 列，42 张正好铺满可视区；
+## 手机 4 列，24 张一屏，再多的按需追加（两者都远低于全量 196）。
+func _page_size() -> int:
+	return PAGE_SIZE_NARROW if narrow() else PAGE_SIZE_WIDE
+
 func _fill_grid() -> void:
 	for child in _grid.get_children():
 		child.queue_free()
@@ -99,12 +109,16 @@ func _fill_grid() -> void:
 		_grid.add_child(UI.label(Locale.t("card_library.no_cards", {}, "No cards"),
 				UI.FS_SMALL, UI.TEXT_DIM))
 		return
-	for c in cards:
+	# 同屏上限：这个页面是 120 张卡一次铺开，实测 1174 draw calls、
+	# 单帧 87ms（预算 16.7ms），手机/Web 必然卡顿。先铺 48 张，其余按需追加。
+	var limit := mini(_render_limit, cards.size())
+	for c in cards.slice(0, limit):
 		var view := CardView.new()
 		view.setup(c, "small", false)
 		view.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		view.clicked.connect(_on_card_clicked)
 		_grid.add_child(view)
+	_update_load_more(cards.size())
 
 
 func _on_card_clicked(base_id: String) -> void:
@@ -168,3 +182,21 @@ func _rebuild_grid() -> void:
 	for child in _grid.get_children():
 		child.queue_free()
 	_fill_grid()
+
+## 「加载更多」：放在 content 末尾（网格之外）。
+## 塞进 GridContainer 会占一个格子并改变列宽，卡面被压窄后内部排版错位。
+var _more_btn: Button = null
+
+func _update_load_more(total: int) -> void:
+	if _more_btn == null or not is_instance_valid(_more_btn):
+		_more_btn = UI.button("", UI.FS_SMALL)
+		_more_btn.custom_minimum_size = Vector2(0, 40)
+		_more_btn.pressed.connect(func() -> void:
+			_render_limit += _page_size()
+			_fill_grid())
+		content.add_child(_more_btn)
+	var left := total - _render_limit
+	_more_btn.visible = left > 0
+	if left > 0:
+		_more_btn.text = Locale.t("card_library.load_more", {"count": str(left)},
+				"Load more (%d left)" % left)

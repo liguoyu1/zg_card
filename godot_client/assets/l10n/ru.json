@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "Всего золота",
   "roguelite.last_run": "Прошлый поход",
   "roguelite.hp_short": "HP {hp}",
-  "roguelite.gold_short": "Золото {gold}"
+  "roguelite.gold_short": "Золото {gold}",
+  "card_library.load_more": "Загрузить ещё (осталось {count})"
 }

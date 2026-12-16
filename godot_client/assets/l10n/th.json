@@ -1915,5 +1915,6 @@
   "roguelite.gold_earned_total": "ทองสะสม",
   "roguelite.last_run": "รอบล่าสุด",
   "roguelite.hp_short": "HP {hp}",
-  "roguelite.gold_short": "ทอง {gold}"
+  "roguelite.gold_short": "ทอง {gold}",
+  "card_library.load_more": "โหลดเพิ่ม ({count} ที่เหลือ)"
 }
