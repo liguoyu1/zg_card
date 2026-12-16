@@ -103,6 +103,23 @@ func failed() -> String:
 	return _failed
 
 
+## 失败后重试：回到卡牌加载那一步重新来。
+## 之前卡牌库解析失败就红字 + set_process(false) 停死，没有重试也没有放行，
+## 只能刷新整页（Web）或重装（原生）。
+func retry() -> void:
+	if _failed == "":
+		return
+	_failed = ""
+	_done = false
+	_index = 3
+	_local = 0.0
+	_detail = ""
+	_db_started = false
+	_polls = 0
+	_thread_started = false
+	Database.load_error = ""
+
+
 ## 每帧调用：推进当前步骤，顺便把展示进度往真实进度上靠（限速）
 func step(delta: float) -> void:
 	if _done:

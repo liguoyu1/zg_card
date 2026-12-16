@@ -9,6 +9,7 @@ var _icon: TextureRect
 var _bar: BootBar
 var _pct: Label
 var _stage: Label
+var _retry_btn: Button
 var _tagline: Label
 var _version: Label
 var _loader: BootLoader
@@ -79,6 +80,14 @@ func _build_center() -> void:
 	_pct = UI.label("0%", UI.FS_TINY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	col.add_child(_pct)
 
+	# 加载失败时的重试按钮（默认隐藏）。之前失败就是红字停死，只能刷新整页。
+	_retry_btn = UI.button(Locale.t("general.retry", {}, "Retry"), UI.FS_BODY)
+	_retry_btn.custom_minimum_size = Vector2(160, 44)
+	_retry_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_retry_btn.visible = false
+	_retry_btn.pressed.connect(_on_retry)
+	col.add_child(_retry_btn)
+
 	col.add_child(UI.vspace(20))
 
 	_tagline = UI.label(Locale.t("splash.tagline", {}, "All warfare is based on deception."),
@@ -108,12 +117,21 @@ func _process(delta: float) -> void:
 	if _loader.failed() != "":
 		_stage.text = _loader.failed()
 		_stage.add_theme_color_override("font_color", UI.BLOOD)
+		_retry_btn.visible = true
 		set_process(false)
 		return
 
 	if _loader.is_done() and p >= 0.999 and not _leaving:
 		_leaving = true
 		_finish()
+
+
+func _on_retry() -> void:
+	if _loader == null:
+		return
+	_loader.retry()
+	_retry_btn.visible = false
+	set_process(true)
 
 
 func _finish() -> void:
