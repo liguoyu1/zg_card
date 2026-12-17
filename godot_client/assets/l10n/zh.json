@@ -1918,5 +1918,18 @@
   "roguelite.gold_short": "金币 {gold}",
   "card_library.load_more": "加载更多（还有 {count} 张）",
   "game.reward_card_added": "1 张卡牌已加入收藏",
-  "common.checkin_already": "今天已经签到过了"
+  "common.checkin_already": "今天已经签到过了",
+  "game.banner_you": "你的回合",
+  "game.banner_enemy": "敌方回合",
+  "game.kw_battlecry_short": "战",
+  "game.kw_deathrattle_short": "亡",
+  "game.kw_charge_short": "冲",
+  "game.kw_taunt_short": "嘲",
+  "game.kw_divine_shield_short": "盾",
+  "game.kw_poisonous_short": "毒",
+  "game.kw_windfury_short": "速",
+  "game.kw_lifesteal_short": "吸",
+  "game.kw_stealth_short": "隐",
+  "game.kw_inspire_short": "励",
+  "game.kw_combo_short": "连"
 }

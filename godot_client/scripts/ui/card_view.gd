@@ -575,7 +575,12 @@ func _draw_keyword_chips(s: float, font: Font) -> void:
 		x += cw + gap
 
 
+## 关键词短徽：走 Locale 短键（中文一字徽「战嘲亡盾…」），缺 key 回落拉丁码。
+## 之前直接返回 BC/TA 这类缩写，中文界面里突兀，且与详情页的中文关键词脱节。
 func _keyword_glyph(k: String) -> String:
+	var localized := Locale.t("game.kw_%s_short" % k, {}, "")
+	if localized != "":
+		return localized
 	match k:
 		"battlecry":
 			return "BC"

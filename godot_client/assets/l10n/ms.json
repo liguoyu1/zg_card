@@ -1918,5 +1918,18 @@
   "roguelite.gold_short": "Emas {gold}",
   "card_library.load_more": "Muat lagi ({count} lagi)",
   "game.reward_card_added": "1 kad ditambah ke koleksi",
-  "common.checkin_already": "Sudah daftar masuk hari ini"
+  "common.checkin_already": "Sudah daftar masuk hari ini",
+  "game.banner_you": "GILIRAN ANDA",
+  "game.banner_enemy": "GILIRAN MUSUH",
+  "game.kw_battlecry_short": "BC",
+  "game.kw_deathrattle_short": "DR",
+  "game.kw_charge_short": "CH",
+  "game.kw_taunt_short": "TA",
+  "game.kw_divine_shield_short": "DS",
+  "game.kw_poisonous_short": "PS",
+  "game.kw_windfury_short": "WF",
+  "game.kw_lifesteal_short": "LS",
+  "game.kw_stealth_short": "ST",
+  "game.kw_inspire_short": "IN",
+  "game.kw_combo_short": "CB"
 }

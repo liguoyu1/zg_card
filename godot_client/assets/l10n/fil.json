@@ -1918,5 +1918,18 @@
   "roguelite.gold_short": "Ginto {gold}",
   "card_library.load_more": "Mag-load pa ({count} natitira)",
   "game.reward_card_added": "1 card naidagdag sa koleksyon",
-  "common.checkin_already": "Naka-check in na ngayong araw"
+  "common.checkin_already": "Naka-check in na ngayong araw",
+  "game.banner_you": "IYONG TIKLO",
+  "game.banner_enemy": "TIKLO NG KALABAN",
+  "game.kw_battlecry_short": "BC",
+  "game.kw_deathrattle_short": "DR",
+  "game.kw_charge_short": "CH",
+  "game.kw_taunt_short": "TA",
+  "game.kw_divine_shield_short": "DS",
+  "game.kw_poisonous_short": "PS",
+  "game.kw_windfury_short": "WF",
+  "game.kw_lifesteal_short": "LS",
+  "game.kw_stealth_short": "ST",
+  "game.kw_inspire_short": "IN",
+  "game.kw_combo_short": "CB"
 }

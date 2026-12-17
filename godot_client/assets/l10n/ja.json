@@ -1918,5 +1918,18 @@
   "roguelite.gold_short": "ゴールド {gold}",
   "card_library.load_more": "さらに読み込む（残り {count} 枚）",
   "game.reward_card_added": "カード1枚をコレクションに追加",
-  "common.checkin_already": "本日はすでにチェックイン済みです"
+  "common.checkin_already": "本日はすでにチェックイン済みです",
+  "game.banner_you": "あなたのターン",
+  "game.banner_enemy": "敵のターン",
+  "game.kw_battlecry_short": "叫",
+  "game.kw_deathrattle_short": "断",
+  "game.kw_charge_short": "突",
+  "game.kw_taunt_short": "挑",
+  "game.kw_divine_shield_short": "盾",
+  "game.kw_poisonous_short": "毒",
+  "game.kw_windfury_short": "疾",
+  "game.kw_lifesteal_short": "吸",
+  "game.kw_stealth_short": "隠",
+  "game.kw_inspire_short": "励",
+  "game.kw_combo_short": "連"
 }

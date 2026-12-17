@@ -1918,5 +1918,18 @@
   "roguelite.gold_short": "Gold {gold}",
   "card_library.load_more": "Mehr laden ({count} übrig)",
   "game.reward_card_added": "1 Karte zur Sammlung hinzugefügt",
-  "common.checkin_already": "Heute bereits eingecheckt"
+  "common.checkin_already": "Heute bereits eingecheckt",
+  "game.banner_you": "DEINE RUNDE",
+  "game.banner_enemy": "GEGNER-RUNDE",
+  "game.kw_battlecry_short": "BC",
+  "game.kw_deathrattle_short": "DR",
+  "game.kw_charge_short": "CH",
+  "game.kw_taunt_short": "TA",
+  "game.kw_divine_shield_short": "DS",
+  "game.kw_poisonous_short": "PS",
+  "game.kw_windfury_short": "WF",
+  "game.kw_lifesteal_short": "LS",
+  "game.kw_stealth_short": "ST",
+  "game.kw_inspire_short": "IN",
+  "game.kw_combo_short": "CB"
 }
