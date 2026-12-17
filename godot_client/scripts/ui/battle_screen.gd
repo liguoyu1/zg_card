@@ -1462,6 +1462,12 @@ func _cast_power(target: String) -> void:
 	_power_targeting = false
 	if engine.use_hero_power(_my_pid, target):
 		Audio.play_sfx("power")
+		# 每局第一次成功使用技能时播一句台词，避免每次都响
+		if not _power_line_played:
+			_power_line_played = true
+			var me_p := engine.state.player(_my_pid)
+			if me_p != null and me_p.hero != null:
+				Audio.play_voice(str(me_p.hero.id), "power")
 		_send("power", {"target": target})
 	else:
 		var cur := engine.state.player(_my_pid)
@@ -1936,6 +1942,7 @@ func _elapsed_seconds() -> int:
 
 
 var _gold_at_start: int = 0
+var _power_line_played := false
 
 func _show_result() -> void:
 	_result_shown = true

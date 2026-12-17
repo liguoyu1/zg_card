@@ -8,10 +8,14 @@ extends Node
 
 const SFX_DIR := "res://assets/audio/sfx"
 const MUSIC_DIR := "res://assets/audio/music"
+## 英雄台词：每个英雄 2 段（登场 / 技能），文件名 <hero_id>_intro.ogg 与 _power.ogg
+const VOICE_DIR := "res://assets/audio/voice"
 
 var _sfx: Dictionary = {}
 var _music: Dictionary = {}
 var _music_player: AudioStreamPlayer
+var _voice_player: AudioStreamPlayer
+var _voice_cache: Dictionary = {}
 var _current_music: String = ""
 
 
@@ -23,6 +27,10 @@ func _ready() -> void:
 	add_child(_music_player)
 	_scan(SFX_DIR, _sfx)
 	_scan(MUSIC_DIR, _music)
+	_scan(VOICE_DIR, _voice_cache)
+	_voice_player = AudioStreamPlayer.new()
+	_voice_player.bus = "SFX"
+	add_child(_voice_player)
 	apply_settings()
 	SaveData.settings_changed.connect(apply_settings)
 
@@ -141,3 +149,24 @@ func play_music(name: String) -> void:
 
 func available_sfx() -> Array:
 	return _sfx.keys()
+
+## 播放英雄台词。后一句打断前一句（台词不该叠着说），缺资源时静默。
+func play_voice(hero_id: String, kind: String = "intro") -> bool:
+	if not sfx_enabled():
+		return false
+	var key := "%s_%s" % [hero_id, kind]
+	var path: String = _voice_cache.get(key, "")
+	if path == "":
+		return false
+	var stream: AudioStream = _streams.get(path, null)
+	if stream == null:
+		stream = load(path) as AudioStream
+		if stream == null:
+			return false
+		_streams[path] = stream
+	if _voice_player == null:
+		return false
+	_voice_player.stop()
+	_voice_player.stream = stream
+	_voice_player.play()
+	return true

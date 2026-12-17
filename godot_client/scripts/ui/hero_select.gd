@@ -460,6 +460,8 @@ func _start_battle() -> void:
 	if _selected == null:
 		return
 	SaveData.remember_hero(_selected.id)
+	# 登场台词：确认出战这一刻播，比在选将列表里悬停更有仪式感
+	Audio.play_voice(_selected.id, "intro")
 	# 第一局不给难度选项，直接按推荐档开局（少一次决策，先进牌桌）
 	var diff := _difficulty
 	if int(Meta.stats.get("totalMatches", 0)) == 0:
