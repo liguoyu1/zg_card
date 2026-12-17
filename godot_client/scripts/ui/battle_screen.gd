@@ -752,6 +752,11 @@ func _collect_anchors() -> Dictionary:
 ## 飘字：上升 + 淡出，0.9 秒后自删（源 _showDamage 的节奏）
 ## 伤害/治疗数字：炉石式弹出——先弹性放大，停一拍，再坠落淡出。
 ## 上飘式（_float_at）留给关键词/状态类信息，数值冲击感交给这一款。
+## 事件里的玩家 id → 英雄面板坐标 uid（_fx_pos 只认 hero/my_hero）
+func _hero_fx_pos(pid: String) -> Vector2:
+	return _fx_pos("hero" if pid == _opp_pid else "my_hero")
+
+
 func _pop_number(global_pos: Vector2, text: String, col: Color) -> void:
 	if _fx_layer == null or global_pos == Vector2.ZERO:
 		return
@@ -1605,9 +1610,12 @@ func _do_attack(target_uid: String) -> void:
 func _try_attack_hero() -> void:
 	if _selected_attacker == "" or _ai_busy:
 		return
-	# 对方场上有嘲讽时必须先解随从，源里就是这条提示
+	# 对方场上有嘲讽时必须先解随从，源里就是这条提示。
+	# 只写进战斗日志玩家根本看不到——必须同时亮在中线上。
 	if BattleRules.must_attack_taunt(engine.state.opponent_of(_my_pid)):
-		_log(Locale.t("game.taunt_required", {}, "Taunt first"))
+		var taunt_tip := Locale.t("game.taunt_required", {}, "Taunt first")
+		_log(taunt_tip)
+		_hint.text = taunt_tip
 		return
 	_do_attack("hero")
 
@@ -1916,7 +1924,7 @@ func _handle_event(ev: Dictionary) -> void:
 				_damage_dealt += int(ev.get("amount", 0))
 				Meta.report("damage", int(ev.get("amount", 0)))
 		"heal":
-			_pop_number(_fx_pos("hero_" + str(ev.get("player", ""))),
+			_pop_number(_hero_fx_pos(str(ev.get("player", ""))),
 				"+%d" % int(ev.get("amount", 0)), UI.OK_GREEN)
 		"heal_minion":
 			_pop_number(_fx_pos(str(ev.get("uid", ""))),
@@ -1944,7 +1952,7 @@ func _handle_event(ev: Dictionary) -> void:
 				Audio.play_sfx("draw", 0.1)
 				Meta.report("draw", 1)
 		"fatigue":
-			_pop_number(_fx_pos("hero_" + str(ev.get("player", ""))),
+			_pop_number(_hero_fx_pos(str(ev.get("player", ""))),
 				"-%d" % int(ev.get("amount", 0)), UI.BLOOD)
 		"hero_power":
 			_log(Locale.t("game.log_hero_power", {"skill": str(ev.get("name", ""))},
