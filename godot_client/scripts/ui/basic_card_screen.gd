@@ -73,10 +73,9 @@ func _basic_cards() -> Array[CardData]:
 
 func _add_filter(row: HBoxContainer, owner: String, text: String) -> void:
 	var b := UI.button(text, UI.FS_TINY)
-	b.custom_minimum_size = Vector2(78, 32)
+	b.custom_minimum_size = Vector2(78, 38)
 	if _owner_filter == owner:
-		b.add_theme_stylebox_override("normal",
-				UI.stylebox(Color(UI.class_color(owner), 0.35), 8, UI.GOLD, 1, 8))
+		UI.chip_selected(b, Color(UI.class_color(owner), 0.35))
 	b.pressed.connect(func() -> void:
 		_owner_filter = owner
 		_rebuild_grid())

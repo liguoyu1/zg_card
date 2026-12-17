@@ -526,6 +526,14 @@ static func attach_press_scale(node: Control, amount: float = 0.97) -> void:
 		if not node.button_pressed:
 			anim.call(false))
 
+## 选中态按钮：normal/hover/pressed 三个状态一起覆盖。
+## 只写 normal 时，鼠标悬停或按住会回落到主题默认样式 —— 选中的高亮会「闪掉」，
+## 同一屏里其他按钮又都有悬停效果，反馈不一致。
+static func chip_selected(b: Button, bg: Color) -> void:
+	for st in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, stylebox(bg, 8, GOLD, 1, 10))
+
+
 static func primary_button(text: String) -> Button:
 	var b := button(text, FS_H3, GOLD)
 	b.add_theme_stylebox_override("normal",
@@ -576,7 +584,7 @@ static func empty_state(icon: String, text: String, hint: String = "") -> Contro
 		# 图标要占满自己那格：CenterContainer 不给最小高度时会被压成 0，
 		# 结果图标和下面两行文字挤在一起（看着像排版塌了）。
 		var holder := CenterContainer.new()
-		holder.custom_minimum_size = Vector2(0, 34)
+		holder.custom_minimum_size = Vector2(0, 38)
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var glyph := IconButton.new(icon, "", 26)
 		glyph.modulate = Color(1, 1, 1, 0.55)
@@ -687,7 +695,7 @@ static func ghost_button(label_text: String, font_size: int = FS_SMALL) -> Butto
 	b.add_theme_stylebox_override("hover", stylebox(Color(GOLD, 0.12), 8, Color(GOLD, 0.55), 1, 6))
 	b.add_theme_stylebox_override("pressed", stylebox(Color(GOLD, 0.2), 8, GOLD, 1, 6))
 	b.add_theme_color_override("font_color", TEXT_DIM)
-	b.custom_minimum_size = Vector2(0, 36)
+	b.custom_minimum_size = Vector2(0, 38)
 	return b
 
 

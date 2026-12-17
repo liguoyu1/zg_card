@@ -42,8 +42,7 @@ func _build() -> void:
 		var b := UI.button(label_text, UI.FS_SMALL)
 		b.custom_minimum_size = Vector2(96, 38)
 		if cid == _class_filter:
-			b.add_theme_stylebox_override("normal",
-					UI.stylebox(Color(UI.class_color(cid), 0.35), 8, UI.GOLD, 1, 12))
+			UI.chip_selected(b, Color(UI.class_color(cid), 0.35))
 		b.pressed.connect(func() -> void:
 			_class_filter = cid
 			_rebuild())
@@ -60,12 +59,12 @@ func _build() -> void:
 						"%d/30" % d.get("cards", []).size())]
 	var pick_btn := UI.button(Locale.t("hero_select.deck", {}, "Deck") + ": " + deck_text,
 			UI.FS_SMALL)
-	pick_btn.custom_minimum_size = Vector2(0, 30)
+	pick_btn.custom_minimum_size = Vector2(0, 38)
 	pick_btn.pressed.connect(_pick_deck)
 	_deck_btn = pick_btn
 	deck_row.add_child(pick_btn)
 	var deck_btn := UI.button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_TINY)
-	deck_btn.custom_minimum_size = Vector2(120, 30)
+	deck_btn.custom_minimum_size = Vector2(120, 38)
 	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
 	deck_row.add_child(deck_btn)
 	content.add_child(deck_row)
@@ -445,13 +444,13 @@ func _pick_deck() -> void:
 		box.add_child(b)
 
 	var go := UI.button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_TINY)
-	go.custom_minimum_size = Vector2(0, 32)
+	go.custom_minimum_size = Vector2(0, 38)
 	go.pressed.connect(func() -> void:
 		dim.queue_free()
 		Router.go("deck_editor"))
 	box.add_child(go)
 	var cancel := UI.ghost_button(Locale.t("common.cancel", {}, "Cancel"), UI.FS_SMALL)
-	cancel.custom_minimum_size = Vector2(0, 34)
+	cancel.custom_minimum_size = Vector2(0, 38)
 	cancel.pressed.connect(func() -> void: dim.queue_free())
 	box.add_child(cancel)
 

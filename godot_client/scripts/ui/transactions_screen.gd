@@ -52,7 +52,7 @@ func _build() -> void:
 		b.custom_minimum_size = Vector2(0, 38)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if _days == days:
-			b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+			UI.chip_selected(b, Color(UI.GOLD, 0.25))
 			b.add_theme_color_override("font_color", UI.GOLD)
 		b.pressed.connect(func() -> void:
 			_days = days

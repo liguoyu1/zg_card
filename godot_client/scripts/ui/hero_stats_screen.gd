@@ -26,7 +26,7 @@ func _build() -> void:
 		var b := UI.button(Locale.t(s[1], {}, s[2]), UI.FS_SMALL)
 		b.custom_minimum_size = Vector2(0, 38)
 		if _scope == key:
-			b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+			UI.chip_selected(b, Color(UI.GOLD, 0.25))
 			b.add_theme_color_override("font_color", UI.GOLD)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:

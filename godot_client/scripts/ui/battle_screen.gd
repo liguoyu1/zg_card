@@ -377,7 +377,7 @@ func _midline() -> Control:
 	var bar := PanelContainer.new()
 	bar.add_theme_stylebox_override("panel", UI.stylebox(UI.SUNKEN, 8,
 			UI.HAIRLINE, 1, 8))
-	bar.custom_minimum_size = Vector2(0, 38)
+	bar.custom_minimum_size = Vector2(0, 32)
 	var row := UI.hbox(10)
 	bar.add_child(row)
 
@@ -400,12 +400,12 @@ func _midline() -> Control:
 	row.add_child(_hint)
 
 	var log_btn := UI.ghost_button(Locale.t("game.battle_log", {}, "Battle log"), UI.FS_TINY)
-	log_btn.custom_minimum_size = Vector2(64, 28)
+	log_btn.custom_minimum_size = Vector2(64, 38)
 	log_btn.pressed.connect(_toggle_log)
 	row.add_child(log_btn)
 
 	var quit := UI.ghost_button(Locale.t("game.exit", {}, "Quit"), UI.FS_TINY)
-	quit.custom_minimum_size = Vector2(64, 28)
+	quit.custom_minimum_size = Vector2(64, 38)
 	quit.pressed.connect(_confirm_exit)
 	row.add_child(quit)
 	return bar
@@ -1120,12 +1120,20 @@ func _refresh_opp_hand() -> void:
 		_opp_hand_row.add_child(back)
 
 
+## 已见过的场上随从 uid（按玩家分）。棋盘每次整块重建，
+## 靠它区分「新召唤」与「原本就在」，只给新召唤做入场动效。
+var _board_seen: Dictionary = {}
+var _board_ready := false
+
 func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 	for child in row.get_children():
 		child.queue_free()
 	if p == null:
 		return
 	if p.board.is_empty():
+		# 空场也要把「首轮建好了」标上：开局两边都是空场，
+		# 若只在有牌的路径里置位，第一次召唤永远等不到入场动效。
+		_board_ready = true
 		var text := Locale.t("game.my_board_empty" if mine else "game.enemy_board_empty", {},
 				"Your board is empty" if mine else "Enemy board is empty")
 		var empty := UI.label(text, UI.FS_SMALL, Color(1, 1, 1, 0.16), HORIZONTAL_ALIGNMENT_CENTER)
@@ -1149,6 +1157,30 @@ func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 		view.playable = not (mine and engine.is_my_turn(_my_pid) and not c.can_attack())
 		view.clicked.connect(func(uid: String) -> void: _on_board_clicked(uid, mine))
 		row.add_child(view)
+		# 新召唤入场：从 88% 弹到原大小 + 淡入。
+		# 之前出牌只有居中一行牌名飘字，牌落到场上没有任何空间连续性
+		# （技能要求「continuity over teleportation」）。
+		var seen: Dictionary = _board_seen.get(str(p.id), {})
+		if _board_ready and not seen.has(c.uid):
+			view.pivot_offset = board_size * 0.5
+			view.scale = Vector2(0.88, 0.88)
+			view.modulate.a = 0.0
+			var tw := create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(view, "scale", Vector2.ONE, 0.18) \
+					.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(view, "modulate:a", 1.0, 0.12)
+			# 动画结束才记「见过」：一次动作里棋盘可能被重建两次，
+			# 第二遍会换成新节点 —— 提前标记的话入场动画就再也不播了。
+			tw.chain().tween_callback(func() -> void:
+				var s2: Dictionary = _board_seen.get(str(p.id), {})
+				s2[c.uid] = true
+				_board_seen[str(p.id)] = s2)
+		elif not seen.has(c.uid):
+			seen[c.uid] = true
+			_board_seen[str(p.id)] = seen
+	if not _board_ready:
+		_board_ready = true
 
 
 func _refresh_hand() -> void:

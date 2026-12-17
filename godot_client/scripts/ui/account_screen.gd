@@ -43,8 +43,7 @@ func _build() -> void:
 		var btn := UI.button(Locale.t(pair[1], {}, pair[2]), UI.FS_SMALL)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if mode == _mode:
-			btn.add_theme_stylebox_override("normal",
-					UI.stylebox(Color(UI.GOLD, 0.22), 8, UI.GOLD, 1, 10))
+			UI.chip_selected(btn, Color(UI.GOLD, 0.22))
 		btn.pressed.connect(func() -> void:
 			_mode = mode
 			_swap(""))

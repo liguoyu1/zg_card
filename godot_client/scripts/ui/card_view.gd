@@ -101,12 +101,29 @@ func _scale_to(target: float) -> void:
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
+var _pressed := false
+
+## 按下即触发改为「按下有反馈、抬起才生效」：
+##  1) 原实现在 mouse-down 就 emit，手指划过卡面或想拖动时会直接打出去；
+##  2) 手机上也没有 hover，按下期间完全没视觉反馈，点了像没点中。
+## 现在按下缩到 96%，抬起时若指针仍在卡面内才触发。
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if card != null:
+	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if event.pressed:
+		_pressed = true
+		if view_mode != "board":
+			_scale_to(0.96)
+		accept_event()
+	elif _pressed:
+		_pressed = false
+		var inside := Rect2(Vector2.ZERO, size).has_point(event.position)
+		if view_mode != "board":
+			_scale_to(1.06 if _hover else 1.0)
+		if inside and card != null:
 			Audio.play_sfx("click", 0.05)
 			clicked.emit(card.uid)
-			accept_event()
+		accept_event()
 
 
 ## 立绘矩形：收藏格（small）铺满整卡，手牌留出描述区，详情以图为主。

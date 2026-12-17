@@ -67,7 +67,7 @@ func _build() -> void:
 	online_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(online_title)
 	_refresh_btn = UI.button(Locale.t("leaderboard.refresh", {}, "Refresh"), UI.FS_TINY)
-	_refresh_btn.custom_minimum_size = Vector2(96, 32)
+	_refresh_btn.custom_minimum_size = Vector2(96, 38)
 	_refresh_btn.pressed.connect(_load_online)
 	head.add_child(_refresh_btn)
 	content.add_child(head)
@@ -185,12 +185,12 @@ func _sync_chips() -> void:
 
 func _chip(text: String, selected: bool, action: Callable) -> Button:
 	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(0, 36)
+	b.custom_minimum_size = Vector2(0, 38)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.toggle_mode = true
 	b.button_pressed = selected
 	if selected:
-		b.add_theme_stylebox_override("normal", UI.stylebox(Color(UI.GOLD, 0.25), 8, UI.GOLD, 1, 10))
+		UI.chip_selected(b, Color(UI.GOLD, 0.25))
 		b.add_theme_color_override("font_color", UI.GOLD)
 	b.pressed.connect(action)
 	return b

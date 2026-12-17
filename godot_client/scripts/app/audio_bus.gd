@@ -16,6 +16,7 @@ var _music: Dictionary = {}
 var _music_player: AudioStreamPlayer
 var _voice_player: AudioStreamPlayer
 var _voice_cache: Dictionary = {}
+var _duck_tween: Tween
 var _current_music: String = ""
 
 
@@ -168,5 +169,21 @@ func play_voice(hero_id: String, kind: String = "intro") -> bool:
 		return false
 	_voice_player.stop()
 	_voice_player.stream = stream
+	# 台词播放期间把 BGM 压下去 6dB：实测 BGM 均值 -14~-18dB、
+	# 台词峰值接近 0dB，不压低时台词会被音乐盖住。播完自动恢复。
+	_duck_music(true)
+	_voice_player.finished.connect(_duck_music.bind(false), CONNECT_ONE_SHOT)
 	_voice_player.play()
 	return true
+
+## 临时压低 BGM（ducking）。
+## 注意：用户音量施加在 Music 总线上，播放器自身的 volume_db 平时就是 0
+## （play_music 的淡入也是补到 0）。所以这里必须相对 0 压，不能拿设置值当基准
+## —— 之前按设置值算会把播放器拧到 -12dB，恢复时又回不到 0。
+func _duck_music(duck: bool) -> void:
+	if _music_player == null:
+		return
+	if _duck_tween != null and _duck_tween.is_valid():
+		_duck_tween.kill()
+	_duck_tween = create_tween()
+	_duck_tween.tween_property(_music_player, "volume_db", -6.0 if duck else 0.0, 0.25)
