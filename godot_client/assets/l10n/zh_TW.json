@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "上輪征途",
   "roguelite.hp_short": "血量 {hp}",
   "roguelite.gold_short": "金幣 {gold}",
-  "card_library.load_more": "載入更多（還有 {count} 張）"
+  "card_library.load_more": "載入更多（還有 {count} 張）",
+  "game.reward_card_added": "1 張卡牌已加入收藏"
 }

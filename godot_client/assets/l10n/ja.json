@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "前回の遠征",
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "ゴールド {gold}",
-  "card_library.load_more": "さらに読み込む（残り {count} 枚）"
+  "card_library.load_more": "さらに読み込む（残り {count} 枚）",
+  "game.reward_card_added": "カード1枚をコレクションに追加"
 }

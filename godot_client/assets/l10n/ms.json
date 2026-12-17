@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "Jelajah lepas",
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Emas {gold}",
-  "card_library.load_more": "Muat lagi ({count} lagi)"
+  "card_library.load_more": "Muat lagi ({count} lagi)",
+  "game.reward_card_added": "1 kad ditambah ke koleksi"
 }

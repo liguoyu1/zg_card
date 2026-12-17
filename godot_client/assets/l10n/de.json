@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "Letzter Lauf",
   "roguelite.hp_short": "LP {hp}",
   "roguelite.gold_short": "Gold {gold}",
-  "card_library.load_more": "Mehr laden ({count} übrig)"
+  "card_library.load_more": "Mehr laden ({count} übrig)",
+  "game.reward_card_added": "1 Karte zur Sammlung hinzugefügt"
 }

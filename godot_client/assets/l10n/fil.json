@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "Huling paglalakbay",
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Ginto {gold}",
-  "card_library.load_more": "Mag-load pa ({count} natitira)"
+  "card_library.load_more": "Mag-load pa ({count} natitira)",
+  "game.reward_card_added": "1 card naidagdag sa koleksyon"
 }

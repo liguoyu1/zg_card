@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "Last run",
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Gold {gold}",
-  "card_library.load_more": "Load more ({count} left)"
+  "card_library.load_more": "Load more ({count} left)",
+  "game.reward_card_added": "1 card added to your collection"
 }

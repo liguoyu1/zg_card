@@ -2004,7 +2004,13 @@ func _show_result() -> void:
 		_last_reward_gold = maxi(0, Meta.gold - gold_before)
 		_last_reward_rarity = Enums.COMMON
 		if won:
-			reward_lines.append(Locale.t("game.reward_hint", {}, "Gold and a card were added"))
+			# 之前这里只写「奖励」两个字，玩家看不到到底拿了多少
+			# （实测赢了 +121 金币，面板上没有任何数字）。改成给具体数额。
+			if _last_reward_gold > 0:
+				reward_lines.append("+%d %s" % [_last_reward_gold,
+						Locale.t("common.gold", {}, "Gold")])
+			reward_lines.append(Locale.t("game.reward_card_added", {},
+					"1 card added to your collection"))
 		if not draw:
 			reward_lines.append("%s %+d" % [Locale.t("leaderboard.rank", {}, "ELO"),
 					int(Meta.history[0].get("change", 0)) if not Meta.history.is_empty() else 0])

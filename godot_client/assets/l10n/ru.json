@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "Прошлый поход",
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Золото {gold}",
-  "card_library.load_more": "Загрузить ещё (осталось {count})"
+  "card_library.load_more": "Загрузить ещё (осталось {count})",
+  "game.reward_card_added": "1 карта добавлена в коллекцию"
 }

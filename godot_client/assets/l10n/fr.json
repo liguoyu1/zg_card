@@ -1916,5 +1916,6 @@
   "roguelite.last_run": "Dernière expédition",
   "roguelite.hp_short": "PV {hp}",
   "roguelite.gold_short": "Or {gold}",
-  "card_library.load_more": "Charger plus ({count} restants)"
+  "card_library.load_more": "Charger plus ({count} restants)",
+  "game.reward_card_added": "1 carte ajoutée à votre collection"
 }
