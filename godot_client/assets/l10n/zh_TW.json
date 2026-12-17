@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "血量 {hp}",
   "roguelite.gold_short": "金幣 {gold}",
   "card_library.load_more": "載入更多（還有 {count} 張）",
-  "game.reward_card_added": "1 張卡牌已加入收藏"
+  "game.reward_card_added": "1 張卡牌已加入收藏",
+  "common.checkin_already": "今天已經簽到過了"
 }

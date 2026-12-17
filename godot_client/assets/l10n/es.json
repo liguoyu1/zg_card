@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "PV {hp}",
   "roguelite.gold_short": "Oro {gold}",
   "card_library.load_more": "Cargar más ({count} restantes)",
-  "game.reward_card_added": "1 carta añadida a tu colección"
+  "game.reward_card_added": "1 carta añadida a tu colección",
+  "common.checkin_already": "Ya has registrado hoy"
 }

@@ -101,8 +101,13 @@ func _build() -> void:
 	body.add_child(side)
 	content.add_child(body)
 
-	_fill_heroes()
-	_fill_detail()
+	# 骨架先行：首帧先画顶栏/筛选/卡组行，英雄网格下一帧再填。
+	# 冷启动建 21 张卡（布局+解图）在低端机可能数百毫秒，
+	# 同步填会让整页白屏；deferred 让玩家先看到页面框架。
+	_grid.add_child(UI.label(Locale.t("common.loading", {}, "Loading…"),
+			UI.FS_BODY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	_fill_detail.call_deferred()
+	_fill_heroes.call_deferred()
 
 
 # ── 立绘卡 ────────────────────────────────────────────────
@@ -155,10 +160,20 @@ func _fill_heroes() -> void:
 			open_list.append(h)
 		else:
 			locked_list.append(h)
+	# 逐张往已在树中的 GridContainer 里 add_child，每张都会触发一次
+	# 全容器重排（21 张 ≈ O(n²)），实测冷启动多花 ~270ms。
+	# 先把网格摘出树，建完再挂回：布局只跑一次。
+	var grid_parent := _grid.get_parent()
+	var grid_idx := _grid.get_index()
+	if grid_parent != null:
+		grid_parent.remove_child(_grid)
 	for h in open_list:
 		_grid.add_child(_hero_card(h))
 	for h in locked_list:
 		_grid.add_child(_hero_card(h))
+	if grid_parent != null:
+		grid_parent.add_child(_grid)
+		grid_parent.move_child(_grid, grid_idx)
 
 
 ## 锁形图标：现成图标集里没有，这里矢量画一个，不额外引资源

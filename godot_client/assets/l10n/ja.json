@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "ゴールド {gold}",
   "card_library.load_more": "さらに読み込む（残り {count} 枚）",
-  "game.reward_card_added": "カード1枚をコレクションに追加"
+  "game.reward_card_added": "カード1枚をコレクションに追加",
+  "common.checkin_already": "本日はすでにチェックイン済みです"
 }

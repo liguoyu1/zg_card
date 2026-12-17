@@ -284,7 +284,7 @@ func _cardback_item(id: String) -> Control:
 				UI.FS_TINY, UI.OK_GREEN))
 	elif owned:
 		var use := UI.button(Locale.t("shop.card_back_use", {}, "Use"), UI.FS_TINY)
-		use.custom_minimum_size = Vector2(84, 30)
+		use.custom_minimum_size = Vector2(84, 38)
 		use.pressed.connect(func() -> void:
 			Meta.equip_cardback(id)
 			toast(Locale.t("shop.card_back_equipped", {}, "In use"))
@@ -295,7 +295,7 @@ func _cardback_item(id: String) -> Control:
 		var g := int(sp["gold"])
 		var gm := int(sp["gems"])
 		var buy := UI.button("%s %d" % [Locale.t("common.gold", {}, "Gold"), g], UI.FS_TINY)
-		buy.custom_minimum_size = Vector2(0, 30)
+		buy.custom_minimum_size = Vector2(0, 38)
 		buy.pressed.connect(func() -> void:
 			_ask_currency(id, g, gm, func(cur: String) -> void: _buy_cardback(id, cur)))
 		foot.add_child(buy)
@@ -678,7 +678,7 @@ func _build_cards() -> void:
 	var filter_row := UI.hbox(6)
 	for r in RARITY_FILTERS:
 		var b := UI.button(Locale.t("rarity.%s" % r, {}, r), UI.FS_SMALL)
-		b.custom_minimum_size = Vector2(84, 32)
+		b.custom_minimum_size = Vector2(84, 38)
 		if _rarity == r:
 			_chip_selected(b, Color(UI.GOLD, 0.28))
 		var key: String = r
@@ -805,7 +805,12 @@ func _claim_checkin(btn: Button) -> void:
 			Meta.add_gold(gained)
 		Meta.log_txn("checkin", gained, "gold", "daily")
 		btn.text = Locale.t("shop.checked_in", {}, "Checked in today")
-		toast("+%d %s" % [gained, Locale.t("common.gold", {}, "Gold")])
+		# 服务端重复签到返回 already:true / gold:0，之前照常 toast「+0 金币」，
+		# 玩家会以为奖励发错了。分开提示。
+		if bool(res.get("already", false)):
+			toast(Locale.t("common.checkin_already", {}, "Already checked in today"))
+		else:
+			toast("+%d %s" % [gained, Locale.t("common.gold", {}, "Gold")])
 	else:
 		btn.disabled = false
 		btn.text = Locale.t("shop.checkin", {}, "Daily Check-in")

@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Ginto {gold}",
   "card_library.load_more": "Mag-load pa ({count} natitira)",
-  "game.reward_card_added": "1 card naidagdag sa koleksyon"
+  "game.reward_card_added": "1 card naidagdag sa koleksyon",
+  "common.checkin_already": "Naka-check in na ngayong araw"
 }

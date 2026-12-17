@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Золото {gold}",
   "card_library.load_more": "Загрузить ещё (осталось {count})",
-  "game.reward_card_added": "1 карта добавлена в коллекцию"
+  "game.reward_card_added": "1 карта добавлена в коллекцию",
+  "common.checkin_already": "Сегодня уже отмечено"
 }

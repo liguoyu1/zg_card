@@ -11,6 +11,8 @@ const BAR_MAX_H := 56
 var _name_edit: LineEdit
 var _search: LineEdit
 var _count_label: Label
+var _auto_btn: Button = null
+var _auto_pulse: Tween = null
 var _pool_box: VBoxContainer
 var _deck_box: VBoxContainer
 var _curve_box: HBoxContainer
@@ -70,7 +72,8 @@ func _build() -> void:
 	btn_row.add_child(spacer)
 
 	btn_row.add_child(_action(Locale.t("deck_editor.save", {}, "Save"), _on_save, true))
-	btn_row.add_child(_action(Locale.t("deck_editor.auto_fill", {}, "Auto fill"), _on_auto_fill))
+	_auto_btn = _action(Locale.t("deck_editor.auto_fill", {}, "Auto fill"), _on_auto_fill)
+	btn_row.add_child(_auto_btn)
 	btn_row.add_child(_action(Locale.t("deck_editor.clear", {}, "Clear"), _on_clear))
 	if narrow_mode:
 		name_row.add_child(btn_row)
@@ -101,7 +104,7 @@ func _build() -> void:
 	# 搜索框（源端 deck_edit.search_hint）：196 张牌不给过滤只能靠滚
 	_search = LineEdit.new()
 	_search.placeholder_text = Locale.t("deck_edit.search_hint", {}, "Search cards")
-	_search.custom_minimum_size = Vector2(0, 34)
+	_search.custom_minimum_size = Vector2(0, 38)
 	_search.clear_button_enabled = true
 	_search.text_changed.connect(func(_text: String) -> void: _fill_pool())
 	pool_v.add_child(_search)
@@ -247,6 +250,25 @@ func _remove_card(base_id: String) -> void:
 func _refresh_deck() -> void:
 	for child in _deck_box.get_children():
 		child.queue_free()
+	# 卡组为空时把「一键补满」点亮：新手第一次进这页不知道下一步干什么。
+	# 用与筛选选中态一致的金色描边（视觉语言统一），并缓慢脉动提示；
+	# 补满后立即恢复默认。只做引导，不改任何规则。
+	if _auto_btn != null:
+		if _cards.is_empty():
+			UI.chip_selected(_auto_btn, Color(UI.GOLD, 0.25))
+			if _auto_pulse == null or not _auto_pulse.is_valid():
+				_auto_btn.modulate = Color(1, 1, 1)
+				_auto_pulse = create_tween().set_loops()
+				_auto_pulse.tween_property(_auto_btn, "modulate",
+						Color(1.18, 1.10, 0.86), 0.7) 						.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+				_auto_pulse.tween_property(_auto_btn, "modulate",
+						Color(1, 1, 1), 0.7) 						.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		else:
+			if _auto_pulse != null and _auto_pulse.is_valid():
+				_auto_pulse.kill()
+			_auto_btn.modulate = Color(1, 1, 1)
+			for st in ["normal", "hover", "pressed"]:
+				_auto_btn.remove_theme_stylebox_override(st)
 	if _cards.is_empty():
 		_deck_box.add_child(UI.label(Locale.t("deck_editor.empty", {}, "Empty"), UI.FS_SMALL, UI.TEXT_DIM))
 	else:
@@ -324,12 +346,16 @@ func _refresh_deck_bar() -> void:
 
 func _on_save() -> void:
 	var deck_name := _name_edit.text.strip_edges()
+	# 两个校验合并成一条提示：之前只报先命中的那个（空名+1张时只说名字），
+	# 玩家填完名字再存又被 30 张拦一次，来回试错。
+	var problems: PackedStringArray = []
 	if deck_name == "":
-		_show_hint(Locale.t("deck_editor.name_empty", {}, "Please enter a deck name"))
-		return
+		problems.append(Locale.t("deck_editor.name_empty", {}, "Please enter a deck name"))
 	if _cards.size() != MAX_CARDS:
-		_show_hint(Locale.t("deck_editor.card_missing", {"count": str(_cards.size())},
+		problems.append(Locale.t("deck_editor.card_missing", {"count": str(_cards.size())},
 				"Need 30 cards, now %d" % _cards.size()))
+	if not problems.is_empty():
+		_show_hint(" / ".join(problems))
 		return
 	var saved := Decks.save_deck(_deck_id, deck_name, _hero_id, _cards)
 	if saved.is_empty():

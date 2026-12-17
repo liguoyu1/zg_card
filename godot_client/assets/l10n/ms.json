@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Emas {gold}",
   "card_library.load_more": "Muat lagi ({count} lagi)",
-  "game.reward_card_added": "1 kad ditambah ke koleksi"
+  "game.reward_card_added": "1 kad ditambah ke koleksi",
+  "common.checkin_already": "Sudah daftar masuk hari ini"
 }

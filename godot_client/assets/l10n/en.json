@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "Gold {gold}",
   "card_library.load_more": "Load more ({count} left)",
-  "game.reward_card_added": "1 card added to your collection"
+  "game.reward_card_added": "1 card added to your collection",
+  "common.checkin_already": "Already checked in today"
 }

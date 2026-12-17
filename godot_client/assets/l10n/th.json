@@ -1917,5 +1917,6 @@
   "roguelite.hp_short": "HP {hp}",
   "roguelite.gold_short": "ทอง {gold}",
   "card_library.load_more": "โหลดเพิ่ม ({count} ที่เหลือ)",
-  "game.reward_card_added": "เพิ่มการ์ด 1 ใบในคอลเลกชัน"
+  "game.reward_card_added": "เพิ่มการ์ด 1 ใบในคอลเลกชัน",
+  "common.checkin_already": "ลงชื่อวันนี้แล้ว"
 }

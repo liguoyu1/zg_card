@@ -47,6 +47,10 @@ func _init() -> void:
 ## 未完成就叠一层 TutorialOverlay。这里用 Meta.tutorial_done 等价实现。
 func _ready() -> void:
 	Audio.play_music("menu")
+	# 菜单已就绪，空闲期把英雄/卡牌立绘分帧预热。
+	# 不预热的话，第一次进选将页要同步解 ~21 张 webp（实测冷 497ms），
+	# 玩家点「对战」后会看到近半秒空窗。
+	Database.warm_textures_async()
 	super._ready()
 	Analytics.track("home_ready", {
 		"boot_ms": Analytics.boot_ms(),
@@ -210,13 +214,13 @@ func _header_narrow() -> Control:
 	r2.add_child(spacer)
 	var lang_btn := UI.ghost_button(str(Locale.LANGUAGE_LABELS.get(Locale.code, Locale.code)).substr(0, 2),
 			UI.FS_SMALL)
-	lang_btn.custom_minimum_size = Vector2(38, 32)
+	lang_btn.custom_minimum_size = Vector2(38, 38)
 	_compact(lang_btn, 32, 8)
 	UI.set_tip(lang_btn, str(Locale.LANGUAGE_LABELS.get(Locale.code, Locale.code)))
 	lang_btn.pressed.connect(func() -> void: Router.go("settings"))
 	r2.add_child(lang_btn)
 	var acc := _account_btn()
-	acc.custom_minimum_size = Vector2(110, 32)
+	acc.custom_minimum_size = Vector2(110, 38)
 	r2.add_child(acc)
 	r2.add_child(_more_btn())
 	head.add_child(r2)
@@ -278,7 +282,7 @@ func _status_line() -> Control:
 func _announcement_bar() -> Control:
 	var bar := UI.panel(UI.BAR, 0, UI.LINE)
 	bar.name = "AnnouncementBar"
-	bar.custom_minimum_size = Vector2(0, 32)
+	bar.custom_minimum_size = Vector2(0, 38)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.visible = false
 	_announce_bar = bar
@@ -759,7 +763,7 @@ func _checkin_row() -> Control:
 	lb.clip_text = true
 	row.add_child(lb)
 	var btn := UI.button(Locale.t("home.btn_checkin", {}, "Check in"), UI.FS_TINY)
-	btn.custom_minimum_size = Vector2(92, 34)
+	btn.custom_minimum_size = Vector2(92, 38)
 	btn.pressed.connect(func() -> void: _do_checkin(btn))
 	row.add_child(btn)
 	return row
@@ -784,6 +788,10 @@ func _do_checkin(btn: Button) -> void:
 		if gold > 0:
 			Meta.log_txn("checkin", gold, "gold", "daily")
 		btn.text = Locale.t("home.checkin_done", {"streak": str(streak)}, "Checked in")
+		# 服务端重复签到 already:true：不冒充「签到成功 +0」
+		if bool(res.get("already", false)):
+			toast(Locale.t("common.checkin_already", {}, "Already checked in today"))
+			return
 		# 源端区分「普通签到」与「连击含额外奖励」两种提示
 		var bonus := int(res.get("bonus", 0))
 		if bonus > 0:
@@ -802,7 +810,7 @@ func _guest_row() -> Control:
 	if Api.has_account():
 		return null
 	var row := UI.hbox(10)
-	row.custom_minimum_size = Vector2(0, 36)
+	row.custom_minimum_size = Vector2(0, 38)
 	# 这句在各语言都不短。直接放进 HBox 时 Label 的最小宽度 = 整句宽度，
 	# 会把「去注册」挤出卡片；换行又会长高把下面的统计卡顶出屏幕。
 	# 所以套一层固定高度的裁剪容器，单行显示 + 省略号。
@@ -817,7 +825,7 @@ func _guest_row() -> Control:
 	holder.add_child(lb)
 	row.add_child(holder)
 	var go := UI.button(Locale.t("home.guest_register", {}, "Register"), UI.FS_TINY)
-	go.custom_minimum_size = Vector2(84, 30)
+	go.custom_minimum_size = Vector2(84, 38)
 	go.pressed.connect(func() -> void: Router.go("account", {"mode": "register"}))
 	row.add_child(go)
 	return row
