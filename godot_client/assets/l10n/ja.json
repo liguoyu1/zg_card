@@ -1938,5 +1938,6 @@
   "deck_editor.curve_title": "コスト曲線",
   "common.dust": "素材",
   "deck_editor.empty_hint": "左のプールからカードを追加、または自動補充",
-  "home.bp_line": "バトルパス · Lv {level}"
+  "home.bp_line": "バトルパス · Lv {level}",
+  "game.deck_empty_warn": "デッキが空！毎ターンダメージ"
 }

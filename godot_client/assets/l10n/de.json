@@ -1938,5 +1938,6 @@
   "deck_editor.curve_title": "Manakurve",
   "common.dust": "Staub",
   "deck_editor.empty_hint": "Karten aus dem Pool hinzufügen oder Auto-Füllen",
-  "home.bp_line": "Saisonpass · Lv {level}"
+  "home.bp_line": "Saisonpass · Lv {level}",
+  "game.deck_empty_warn": "Deck leer! Schaden jede Runde"
 }

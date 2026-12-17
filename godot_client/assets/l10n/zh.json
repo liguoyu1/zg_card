@@ -1938,5 +1938,6 @@
   "deck_editor.curve_title": "费用曲线",
   "common.dust": "尘",
   "deck_editor.empty_hint": "从左侧卡池点牌加入，或用一键补满",
-  "home.bp_line": "战令 · Lv {level}"
+  "home.bp_line": "战令 · Lv {level}",
+  "game.deck_empty_warn": "牌库已空！每回合受递增伤害"
 }

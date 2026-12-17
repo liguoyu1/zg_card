@@ -65,6 +65,7 @@ var _pause_overlay: Control
 const TURN_SECONDS := 20
 var _turn_left: float = 0.0
 var _countdown_pulsing := false
+var _fatigue_warned := false
 var _fuse_bar: ProgressBar = null
 var _fuse_fill: StyleBoxFlat = null
 var _turn_owner: String = ""
@@ -1214,6 +1215,13 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 			Color("#7a2a1e") if mine else UI.BLOOD.darkened(0.3), UI.TEXT, UI.FS_SMALL))
 	if p.armor > 0:
 		name_line.add_child(UI.badge(str(p.armor), 24, Color("#2f4a6b"), UI.TEXT, UI.FS_TINY))
+	# 牌库余量徽章：玩家此前只能从元数据小字里看到递减的数字，
+	# ≤5 张变红——「后期没牌」要有预警而不是疲劳了才发现。
+	var deck_left := p.deck.size()
+	var deck_col := Color("#2f4a6b") if deck_left > 5 else Color("#7a2b22")
+	var deck_badge := UI.badge(Locale.t("game.deck", {}, "Deck") + " " + str(deck_left),
+			72, deck_col, UI.TEXT if deck_left > 5 else Color("#ffb3a7"), UI.FS_TINY)
+	name_line.add_child(deck_badge)
 	row.add_child(name_line)
 	box.add_child(row)
 
@@ -1954,6 +1962,12 @@ func _handle_event(ev: Dictionary) -> void:
 		"fatigue":
 			_pop_number(_hero_fx_pos(str(ev.get("player", ""))),
 				"-%d" % int(ev.get("amount", 0)), UI.BLOOD)
+			# 牌库抽空第一次掉血时点明原因——否则玩家只看到莫名掉血
+			if not _fatigue_warned:
+				_fatigue_warned = true
+				# 用 toast：_hint 会被 _refresh_hint 每次刷新覆盖
+				_battle_toast(Locale.t("game.deck_empty_warn", {},
+						"Deck is empty! Fatigue damage each turn"))
 		"hero_power":
 			_log(Locale.t("game.log_hero_power", {"skill": str(ev.get("name", ""))},
 					"Hero Power"))

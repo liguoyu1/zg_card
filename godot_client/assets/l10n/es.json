@@ -1938,5 +1938,6 @@
   "deck_editor.curve_title": "Curva de maná",
   "common.dust": "Polvo",
   "deck_editor.empty_hint": "Añade cartas del mazo o usa Autocompletar",
-  "home.bp_line": "Pase · Nv {level}"
+  "home.bp_line": "Pase · Nv {level}",
+  "game.deck_empty_warn": "¡Mazo vacío! Daño cada turno"
 }

@@ -1938,5 +1938,6 @@
   "deck_editor.curve_title": "Lengkung Mana",
   "common.dust": "Habuk",
   "deck_editor.empty_hint": "Tambah kad dari kolam, atau guna Auto Isi",
-  "home.bp_line": "Pass Pertarungan · Lv {level}"
+  "home.bp_line": "Pass Pertarungan · Lv {level}",
+  "game.deck_empty_warn": "Dek kosong! Damage setiap giliran"
 }
