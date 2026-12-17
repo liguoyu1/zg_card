@@ -65,6 +65,8 @@ var _pause_overlay: Control
 const TURN_SECONDS := 20
 var _turn_left: float = 0.0
 var _countdown_pulsing := false
+var _fuse_bar: ProgressBar = null
+var _fuse_fill: StyleBoxFlat = null
 var _turn_owner: String = ""
 var _countdown_label: Label
 var _prep_layer: Control = null
@@ -73,6 +75,7 @@ var _fx_layer: Control
 var _snapshot: Dictionary = {}
 # 攻击指向线：选中攻击者后从牌面拉到光标/目标，避免「点谁打谁」靠猜
 var _aim_line: Line2D = null
+var _aim_arrow: Polygon2D = null
 
 # ── 联机（正式后台动作中继）──────────────────────────────────
 var _online: bool = false
@@ -163,6 +166,8 @@ func _process(delta: float) -> void:
 		_turn_owner = owner
 		_turn_left = float(TURN_SECONDS)
 		_countdown_pulsing = false
+		if _fuse_bar != null:
+			_fuse_bar.value = 1.0
 	_turn_left = maxf(_turn_left - delta, 0.0)
 	if _countdown_label != null:
 		_countdown_label.text = "%ds" % int(ceil(_turn_left))
@@ -170,6 +175,11 @@ func _process(delta: float) -> void:
 		_countdown_label.add_theme_color_override("font_color",
 				UI.CRIMSON if _turn_left <= 5.0 else
 				(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD))
+		# 引信随时间燃短；颜色与数字同步三级变化
+		if _fuse_bar != null:
+			_fuse_bar.value = clampf(_turn_left / float(TURN_SECONDS), 0.0, 1.0)
+			_fuse_fill.bg_color = UI.CRIMSON if _turn_left <= 5.0 else \
+					(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD)
 		if _turn_left <= 5.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
 			_countdown_pulsing = true
 			var pt := _countdown_label.create_tween().set_loops()
@@ -401,6 +411,28 @@ func _midline() -> Control:
 	_countdown_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_countdown_label.custom_minimum_size = Vector2(34, 0)
 	row.add_child(_countdown_label)
+
+	# 燃烧引信：借鉴炉石——时间是「从右往左烧完的绳子」而不是一个干巴巴的数字。
+	# 数字保留，引信条跟随剩余时间缩短，烧到头自动结束回合（逻辑不变）。
+	_fuse_bar = ProgressBar.new()
+	_fuse_bar.min_value = 0.0
+	_fuse_bar.max_value = 1.0
+	_fuse_bar.value = 1.0
+	_fuse_bar.show_percentage = false
+	_fuse_bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
+	_fuse_bar.custom_minimum_size = Vector2(120, 9)
+	_fuse_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fuse_bg := StyleBoxFlat.new()
+	fuse_bg.bg_color = Color("#121c28")
+	fuse_bg.set_corner_radius_all(4)
+	_fuse_bar.add_theme_stylebox_override("background", fuse_bg)
+	_fuse_fill = StyleBoxFlat.new()
+	_fuse_fill.bg_color = UI.GOLD
+	_fuse_fill.set_corner_radius_all(4)
+	_fuse_bar.add_theme_stylebox_override("fill", _fuse_fill)
+	row.add_child(_fuse_bar)
 
 	_hint = UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
 	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -640,12 +672,20 @@ func _make_fx_layer() -> void:
 	_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fx_layer)
+	# 瞄准束：弧形能量线 + 末端箭头（炉石式）。单点直线看不出「我在指着谁」，
+	# 弧线 + 箭头让指向有方向感；snap 到合法目标时箭头点亮。
 	_aim_line = Line2D.new()
-	_aim_line.width = 3.0
+	_aim_line.width = 5.0
 	_aim_line.default_color = UI.GOLD
 	_aim_line.visible = false
 	_aim_line.z_index = 20
 	_fx_layer.add_child(_aim_line)
+	_aim_arrow = Polygon2D.new()
+	_aim_arrow.polygon = PackedVector2Array([
+		Vector2(14, 0), Vector2(-8, 8), Vector2(-4, 0), Vector2(-8, -8)])
+	_aim_arrow.visible = false
+	_aim_arrow.z_index = 21
+	_fx_layer.add_child(_aim_arrow)
 
 
 func _layout_rows() -> void:
@@ -710,6 +750,32 @@ func _collect_anchors() -> Dictionary:
 
 
 ## 飘字：上升 + 淡出，0.9 秒后自删（源 _showDamage 的节奏）
+## 伤害/治疗数字：炉石式弹出——先弹性放大，停一拍，再坠落淡出。
+## 上飘式（_float_at）留给关键词/状态类信息，数值冲击感交给这一款。
+func _pop_number(global_pos: Vector2, text: String, col: Color) -> void:
+	if _fx_layer == null or global_pos == Vector2.ZERO:
+		return
+	# 入参是全局坐标，fx_layer 有自己的偏移，必须先转局部（同 _death_burst）
+	var pos := _fx_local(global_pos)
+	var lb := UI.label(text, UI.FS_H2, col, HORIZONTAL_ALIGNMENT_CENTER)
+	lb.position = pos - Vector2(60, 18)
+	lb.size = Vector2(120, 32)
+	lb.pivot_offset = Vector2(60, 16)
+	lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lb.scale = Vector2(0.5, 0.5)
+	_fx_layer.add_child(lb)
+	var tw := create_tween()
+	tw.tween_property(lb, "scale", Vector2(1.3, 1.3), 0.12) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lb, "scale", Vector2.ONE, 0.08)
+	tw.tween_interval(0.18)
+	tw.set_parallel(true)
+	tw.tween_property(lb, "position:y", lb.position.y + 22.0, 0.34) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(lb, "modulate:a", 0.0, 0.34).set_delay(0.08)
+	tw.chain().tween_callback(lb.queue_free)
+
+
 func _float_at(pos: Vector2, text: String, col: Color, size: int = UI.FS_H3) -> void:
 	if _fx_layer == null:
 		return
@@ -750,9 +816,9 @@ func _apply_diff(before: Dictionary, after: Dictionary, anchors: Dictionary) -> 
 				continue
 			var d1: int = int(now.hp) - int(prev.hp)
 			if d1 < 0:
-				_float_at(pos, str(d1), UI.CRIMSON)
+				_pop_number(pos, str(d1), UI.CRIMSON)
 			elif d1 > 0:
-				_float_at(pos, "+%d" % d1, UI.OK_GREEN)
+				_pop_number(pos, "+%d" % d1, UI.OK_GREEN)
 			var da: int = int(now.atk) - int(prev.atk)
 			if da > 0 or d1 > 0:
 				_float_at(pos + Vector2(0, -16), "+%d/+%d" % [maxi(da, 0), maxi(d1, 0)],
@@ -877,9 +943,25 @@ func _update_aim() -> void:
 		if hp != Vector2.ZERO and hp.distance_to(cursor) < 160.0:
 			to = hp
 			snapped = true
+	# 二次贝塞尔弧线：控制点取中点上抬，形成「拉弓」的弓形指向
+	var a := _fx_local(from)
+	var b := _fx_local(to)
+	var mid := (a + b) * 0.5 + Vector2(0, -34.0)
+	var pts := PackedVector2Array()
+	for i in 13:
+		var t := float(i) / 12.0
+		pts.append(a.lerp(mid, t).lerp(mid.lerp(b, t), t))
 	_aim_line.visible = true
-	_aim_line.points = PackedVector2Array([_fx_local(from), _fx_local(to)])
-	_aim_line.default_color = UI.GOLD if snapped else Color(UI.GOLD.r, UI.GOLD.g, UI.GOLD.b, 0.4)
+	_aim_line.points = pts
+	var live := UI.GOLD if snapped else Color(UI.GOLD.r, UI.GOLD.g, UI.GOLD.b, 0.4)
+	_aim_line.default_color = live
+	_aim_line.width = 6.0 if snapped else 4.0
+	if _aim_arrow != null:
+		var last_dir := (pts[pts.size() - 1] - pts[pts.size() - 3]).normalized()
+		_aim_arrow.visible = true
+		_aim_arrow.position = b
+		_aim_arrow.rotation = last_dir.angle()
+		_aim_arrow.modulate = live
 
 
 ## 当前可攻击的敌方随从（对方有嘲讽时只剩嘲讽）
@@ -913,6 +995,17 @@ func _attack_lunge(atk_uid: String, tgt_uid: String) -> void:
 	var dir := (there - here).normalized()
 	var reach := minf(here.distance_to(there) * 0.44, 130.0)
 	var base := ctl.position
+	# 冲刺拖尾：炉石的攻击是一条快速的白色掠影，只有冲出去的瞬间可见
+	if _fx_layer != null:
+		var trail := Line2D.new()
+		trail.points = PackedVector2Array([_fx_local(here), _fx_local(there)])
+		trail.width = 10.0
+		trail.default_color = Color(1.0, 0.97, 0.88, 0.5)
+		trail.z_index = 18
+		_fx_layer.add_child(trail)
+		var tt := create_tween()
+		tt.tween_property(trail, "modulate:a", 0.0, 0.16)
+		tt.tween_callback(trail.queue_free)
 	var tw := create_tween()
 	tw.tween_property(ctl, "position", base + dir * reach, 0.08) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -920,6 +1013,16 @@ func _attack_lunge(atk_uid: String, tgt_uid: String) -> void:
 	tw.tween_property(ctl, "position", base, 0.14) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(ctl, "scale", Vector2.ONE, 0.14)
+	# 目标被撞退一下再弹回（炉石式 knockback）：单独 tween，撞在命中的时刻
+	var tgt_ctl := _find_card_ctl(tgt_uid)
+	if tgt_ctl != null:
+		var tbase := tgt_ctl.position
+		var kt := create_tween()
+		kt.tween_interval(0.06)
+		kt.tween_property(tgt_ctl, "position", tbase + dir * 12.0, 0.06) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		kt.tween_property(tgt_ctl, "position", tbase, 0.12) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 ## 冲击环：命中瞬间一圈光扩散，颜色区分受伤/治疗
@@ -960,6 +1063,21 @@ func _death_burst(pos: Vector2) -> void:
 	if _fx_layer == null or pos == Vector2.ZERO:
 		return
 	var base := _fx_local(pos)
+	# 卡形剪影溶解：灰白卡形原地渐隐上浮，先给出「这张牌没了」的形体记忆
+	var ghost := ColorRect.new()
+	ghost.size = Vector2(96, 134)
+	ghost.pivot_offset = ghost.size * 0.5
+	ghost.position = base - ghost.size * 0.5
+	ghost.color = Color(0.72, 0.74, 0.78, 0.55)
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx_layer.add_child(ghost)
+	var gt := create_tween()
+	gt.set_parallel(true)
+	gt.tween_property(ghost, "position:y", ghost.position.y - 26.0, 0.4) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	gt.tween_property(ghost, "modulate:a", 0.0, 0.4)
+	gt.tween_property(ghost, "scale", Vector2(1.12, 1.12), 0.4)
+	gt.chain().tween_callback(ghost.queue_free)
 	for i in 7:
 		var shard := ColorRect.new()
 		var sz := randf_range(4.0, 9.0)
@@ -1781,7 +1899,7 @@ func _handle_event(ev: Dictionary) -> void:
 			_fx_later(0.06, func() -> void:
 				_hit_flash(dmg_uid)
 				_impact(dmg_pos, UI.CRIMSON, 12.0))
-			_float_on(dmg_uid, "-%d" % int(ev.get("amount", 0)), UI.BLOOD)
+			_pop_number(dmg_pos, "-%d" % int(ev.get("amount", 0)), UI.BLOOD)
 			if str(ev.get("player", "")) != _my_pid:
 				_damage_dealt += int(ev.get("amount", 0))
 				Meta.report("damage", int(ev.get("amount", 0)))
@@ -1798,9 +1916,11 @@ func _handle_event(ev: Dictionary) -> void:
 				_damage_dealt += int(ev.get("amount", 0))
 				Meta.report("damage", int(ev.get("amount", 0)))
 		"heal":
-			_float_hero(str(ev.get("player", "")), "+%d" % int(ev.get("amount", 0)), UI.OK_GREEN)
+			_pop_number(_fx_pos("hero_" + str(ev.get("player", ""))),
+				"+%d" % int(ev.get("amount", 0)), UI.OK_GREEN)
 		"heal_minion":
-			_float_on(str(ev.get("uid", "")), "+%d" % int(ev.get("amount", 0)), UI.OK_GREEN)
+			_pop_number(_fx_pos(str(ev.get("uid", ""))),
+					"+%d" % int(ev.get("amount", 0)), UI.OK_GREEN)
 		"death":
 			var gone_uid := str(ev.get("uid", ""))
 			# 我发起的交换里对方随从真死了 → 这一次算「赚」
@@ -1824,7 +1944,8 @@ func _handle_event(ev: Dictionary) -> void:
 				Audio.play_sfx("draw", 0.1)
 				Meta.report("draw", 1)
 		"fatigue":
-			_float_hero(str(ev.get("player", "")), "-%d" % int(ev.get("amount", 0)), UI.BLOOD)
+			_pop_number(_fx_pos("hero_" + str(ev.get("player", ""))),
+				"-%d" % int(ev.get("amount", 0)), UI.BLOOD)
 		"hero_power":
 			_log(Locale.t("game.log_hero_power", {"skill": str(ev.get("name", ""))},
 					"Hero Power"))
