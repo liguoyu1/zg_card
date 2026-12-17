@@ -1935,5 +1935,8 @@
   "card_library.group_class": "สำนัก",
   "card_library.group_status": "สถานะครอบครอง",
   "card_library.group_type": "ประเภท",
-  "deck_editor.curve_title": "กราฟมานา"
+  "deck_editor.curve_title": "กราฟมานา",
+  "common.dust": "ฝุ่น",
+  "deck_editor.empty_hint": "เพิ่มการ์ดจากคลัง หรือใช้เติมอัตโนมัติ",
+  "home.bp_line": "บาตเทิลพาส · Lv {level}"
 }

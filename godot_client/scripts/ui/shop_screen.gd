@@ -198,9 +198,11 @@ func _on_purchase_failed(reason: String) -> void:
 func _refresh_currency() -> void:
 	if _currency == null:
 		return
-	_currency.text = "%s  %d        %s  %d" % [
+	# 与首页对齐：三币种齐全（此前商店缺「尘」）
+	_currency.text = "%s %d    %s %d    %s %d" % [
 		Locale.t("common.gold", {}, "Gold"), Meta.gold,
-		Locale.t("common.gem", {}, "Diamonds"), Meta.gems]
+		Locale.t("common.gem", {}, "Diamonds"), Meta.gems,
+		Locale.t("common.dust", {}, "Dust"), Meta.dust]
 
 
 func _rebuild_body() -> void:
@@ -328,11 +330,17 @@ func _build_gems() -> void:
 	# 右侧 1500/3000 两档直接被切掉、点不到。
 	var grid := UI.auto_grid(170, 5, 12)
 	var chan := Iap.channel()
+	var tier_idx := -1
 	for tier in ShopDefs.GEM_TIERS:
+		tier_idx += 1
 		var gems := int(tier["gems"])
 		var bonus := ShopDefs.gem_bonus(gems, chan)
 		var card := UI.card(14)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 档位视觉递进：1500/3000 两档金边（只做观感分级，不改价格/赠送规则）
+		if tier_idx >= 3:
+			card.add_theme_stylebox_override("panel",
+					UI.stylebox(UI.PANEL, 14, Color(UI.GOLD, 0.55), 1, 14))
 		var box := UI.vbox(6)
 		card.add_child(box)
 		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD)

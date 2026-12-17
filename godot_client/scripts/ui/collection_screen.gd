@@ -135,15 +135,9 @@ func _build() -> void:
 	_relayout_soon()
 
 
-## 筛选分组小标：与商店小节头同一视觉语言（金杠 + 暗色小字）
+## 筛选分组小标：统一走 UI.section（金杠小节头），不再自建
 func _group_caption(text: String) -> Control:
-	var row := UI.hbox(6)
-	var bar := ColorRect.new()
-	bar.color = Color(UI.GOLD, 0.8)
-	bar.custom_minimum_size = Vector2(3, 12)
-	row.add_child(bar)
-	row.add_child(UI.label(text, UI.FS_SMALL, UI.TEXT_DIM))
-	return row
+	return UI.section(text)
 
 
 func _add_filter_button(row: GridContainer, owner: String, text: String) -> void:

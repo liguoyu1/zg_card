@@ -1935,5 +1935,8 @@
   "card_library.group_class": "Class",
   "card_library.group_status": "Ownership",
   "card_library.group_type": "Card Type",
-  "deck_editor.curve_title": "Mana Curve"
+  "deck_editor.curve_title": "Mana Curve",
+  "common.dust": "Dust",
+  "deck_editor.empty_hint": "Add cards from the pool, or use Auto fill",
+  "home.bp_line": "Battle Pass · Lv {level}"
 }

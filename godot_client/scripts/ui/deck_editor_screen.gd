@@ -81,14 +81,7 @@ func _build() -> void:
 
 	# 费用曲线小标：之前只有一排 0-10 数字轴，空卡组时柱高全 0，
 	# 玩家看到的就是一条孤零零的数字——不知道这是什么。
-	var curve_cap := UI.hbox(6)
-	var curve_bar := ColorRect.new()
-	curve_bar.color = Color(UI.GOLD, 0.8)
-	curve_bar.custom_minimum_size = Vector2(3, 12)
-	curve_cap.add_child(curve_bar)
-	curve_cap.add_child(UI.label(Locale.t("deck_editor.curve_title", {}, "Mana Curve"),
-			UI.FS_SMALL, UI.TEXT_DIM))
-	head_v.add_child(curve_cap)
+	head_v.add_child(UI.section(Locale.t("deck_editor.curve_title", {}, "Mana Curve")))
 	_curve_box = UI.hbox(2)
 	_curve_box.custom_minimum_size = Vector2(0, BAR_MAX_H + 30)
 	head_v.add_child(_curve_box)
@@ -280,7 +273,10 @@ func _refresh_deck() -> void:
 			for st in ["normal", "hover", "pressed"]:
 				_auto_btn.remove_theme_stylebox_override(st)
 	if _cards.is_empty():
-		_deck_box.add_child(UI.label(Locale.t("deck_editor.empty", {}, "Empty"), UI.FS_SMALL, UI.TEXT_DIM))
+		# 空态给足引导：图标+一句话，比一个「空」字友好
+		_deck_box.add_child(UI.empty_state("i_deck",
+				Locale.t("deck_editor.empty", {}, "Empty"),
+				Locale.t("deck_editor.empty_hint", {}, "Add cards from the pool, or use Auto fill")))
 	else:
 		for id in _cards:
 			var c := Database.template(id)

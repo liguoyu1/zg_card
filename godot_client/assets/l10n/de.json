@@ -1935,5 +1935,8 @@
   "card_library.group_class": "Klasse",
   "card_library.group_status": "Besitz",
   "card_library.group_type": "Typ",
-  "deck_editor.curve_title": "Manakurve"
+  "deck_editor.curve_title": "Manakurve",
+  "common.dust": "Staub",
+  "deck_editor.empty_hint": "Karten aus dem Pool hinzufügen oder Auto-Füllen",
+  "home.bp_line": "Saisonpass · Lv {level}"
 }

@@ -718,6 +718,11 @@ func _action_panel(narrow: bool = false) -> Control:
 		grid.add_child(row)
 	v.add_child(grid)
 
+	# 战令进度：右栏空档的合理填充——数据现成（bp_level/bp_xp），不放营销内容
+	var bp_row := _bp_progress_row()
+	if bp_row != null:
+		v.add_child(bp_row)
+
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -754,6 +759,34 @@ func _style_outline(b: Button) -> void:
 
 
 ## 每日任务：一行摘要（明细在任务页），点击进入
+## 战令进度迷你行：等级 + 薄进度条（xp/下一级），点击进战令页。
+## 右栏「更多」下方此前是一片空档，底部签到孤悬——用既有数据填实。
+func _bp_progress_row() -> Control:
+	var row := UI.hbox(8)
+	var lb := UI.label(Locale.t("home.bp_line", {"level": str(Meta.bp_level)},
+			"Battle Pass · Lv %s" % Meta.bp_level), UI.FS_SMALL, UI.TEXT_DIM)
+	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lb)
+	var xp := Meta.bp_xp
+	var need := maxi(1, Meta.bp_xp_to_next())
+	var num := UI.label("%d/%d" % [xp, need], UI.FS_SMALL, UI.GOLD_DIM)
+	row.add_child(num)
+	var wrap := UI.vbox(4)
+	wrap.add_child(row)
+	var bar_bg := ColorRect.new()
+	bar_bg.color = Color("#1b2733")
+	bar_bg.custom_minimum_size = Vector2(0, 4)
+	wrap.add_child(bar_bg)
+	var fill := ColorRect.new()
+	fill.color = Color(UI.GOLD, 0.85)
+	fill.custom_minimum_size = Vector2(0, 4)
+	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fill.size_flags_stretch_ratio = clampf(float(xp) / float(need), 0.0, 1.0)
+	bar_bg.add_child(fill)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.connect("gui_input", func(_e: InputEvent) -> void: Router.go("battle_pass"))
+	return wrap
+
 func _checkin_row() -> Control:
 	var row := UI.hbox(10)
 	row.custom_minimum_size = Vector2(0, 40)

@@ -514,11 +514,12 @@ func _ellipse(center: Vector2, rx: float, ry: float, rot: float, seg: int = 14) 
 
 ## 状态角标：右下角一小条，颜色区分已拥有/试用。
 func _draw_badge(s: float, font: Font) -> void:
-	var text := Locale.t("card_library.badge_owned", {}, "Owned")
-	var col := Color(0.44, 0.64, 0.42)
-	if badge == "trial":
-		text = Locale.t("card_library.badge_trial", {}, "Trial")
-		col = Color(0.36, 0.68, 0.66)
+	# 已拥有不再打标：未拥有已有「暗化+锁链」负向标记，
+	# 35 张卡每张盖一个绿 tag 是重复信号，只留试用徽章。
+	if badge != "trial":
+		return
+	var text := Locale.t("card_library.badge_trial", {}, "Trial")
+	var col := Color(0.36, 0.68, 0.66)
 	var fsz := maxi(8, int(8.5 * s))
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 	var pw := tw + 6.0 * s

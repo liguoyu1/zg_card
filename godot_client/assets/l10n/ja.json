@@ -1935,5 +1935,8 @@
   "card_library.group_class": "学派",
   "card_library.group_status": "所持状態",
   "card_library.group_type": "タイプ",
-  "deck_editor.curve_title": "コスト曲線"
+  "deck_editor.curve_title": "コスト曲線",
+  "common.dust": "素材",
+  "deck_editor.empty_hint": "左のプールからカードを追加、または自動補充",
+  "home.bp_line": "バトルパス · Lv {level}"
 }

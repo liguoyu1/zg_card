@@ -1935,5 +1935,8 @@
   "card_library.group_class": "Clase",
   "card_library.group_status": "Propiedad",
   "card_library.group_type": "Tipo",
-  "deck_editor.curve_title": "Curva de maná"
+  "deck_editor.curve_title": "Curva de maná",
+  "common.dust": "Polvo",
+  "deck_editor.empty_hint": "Añade cartas del mazo o usa Autocompletar",
+  "home.bp_line": "Pase · Nv {level}"
 }

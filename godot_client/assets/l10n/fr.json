@@ -1935,5 +1935,8 @@
   "card_library.group_class": "Classe",
   "card_library.group_status": "Possession",
   "card_library.group_type": "Type",
-  "deck_editor.curve_title": "Courbe de mana"
+  "deck_editor.curve_title": "Courbe de mana",
+  "common.dust": "Poussière",
+  "deck_editor.empty_hint": "Ajoutez des cartes ou utilisez Remplissage auto",
+  "home.bp_line": "Pass · Nv {level}"
 }

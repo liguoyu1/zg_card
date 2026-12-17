@@ -1935,5 +1935,8 @@
   "card_library.group_class": "Aliran",
   "card_library.group_status": "Status Milik",
   "card_library.group_type": "Jenis",
-  "deck_editor.curve_title": "Lengkung Mana"
+  "deck_editor.curve_title": "Lengkung Mana",
+  "common.dust": "Habuk",
+  "deck_editor.empty_hint": "Tambah kad dari kolam, atau guna Auto Isi",
+  "home.bp_line": "Pass Pertarungan · Lv {level}"
 }

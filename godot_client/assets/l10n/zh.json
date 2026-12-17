@@ -1935,5 +1935,8 @@
   "card_library.group_class": "学派",
   "card_library.group_status": "拥有状态",
   "card_library.group_type": "类型",
-  "deck_editor.curve_title": "费用曲线"
+  "deck_editor.curve_title": "费用曲线",
+  "common.dust": "尘",
+  "deck_editor.empty_hint": "从左侧卡池点牌加入，或用一键补满",
+  "home.bp_line": "战令 · Lv {level}"
 }

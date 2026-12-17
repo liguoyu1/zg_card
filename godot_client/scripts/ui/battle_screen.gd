@@ -64,6 +64,7 @@ var _pause_overlay: Control
 # 回合计时：源里玩家回合 20 秒，超时自动结束回合（_startTurnTimer / _updateTimer）
 const TURN_SECONDS := 20
 var _turn_left: float = 0.0
+var _countdown_pulsing := false
 var _turn_owner: String = ""
 var _countdown_label: Label
 var _prep_layer: Control = null
@@ -161,11 +162,19 @@ func _process(delta: float) -> void:
 	if owner != _turn_owner:
 		_turn_owner = owner
 		_turn_left = float(TURN_SECONDS)
+		_countdown_pulsing = false
 	_turn_left = maxf(_turn_left - delta, 0.0)
 	if _countdown_label != null:
 		_countdown_label.text = "%ds" % int(ceil(_turn_left))
+		# 三级紧迫感：>10s 金 / ≤10s 琥珀 / ≤5s 红 + 脉冲（尊重 motion 设置）
 		_countdown_label.add_theme_color_override("font_color",
-				UI.CRIMSON if _turn_left <= 5.0 else UI.GOLD)
+				UI.CRIMSON if _turn_left <= 5.0 else
+				(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD))
+		if _turn_left <= 5.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
+			_countdown_pulsing = true
+			var pt := _countdown_label.create_tween().set_loops()
+			pt.tween_property(_countdown_label, "modulate:a", 0.45, 0.35)
+			pt.tween_property(_countdown_label, "modulate:a", 1.0, 0.35)
 	if _turn_left <= 0.0:
 		_turn_owner = ""
 		_on_end_turn()

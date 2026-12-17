@@ -1935,5 +1935,8 @@
   "card_library.group_class": "Paaral",
   "card_library.group_status": "Pag-aari",
   "card_library.group_type": "Uri",
-  "deck_editor.curve_title": "Kurba ng Mana"
+  "deck_editor.curve_title": "Kurba ng Mana",
+  "common.dust": "Alikabok",
+  "deck_editor.empty_hint": "Magdagdag mula sa pool, o gamitin ang Auto fill",
+  "home.bp_line": "Battle Pass · Lv {level}"
 }
