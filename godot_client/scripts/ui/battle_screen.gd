@@ -1055,7 +1055,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 		"%s %d/%d" % [Locale.t("game.mana", {}, "Mana"), p.mana, p.max_mana],
 		"%s (%d)" % [Locale.hero_power_name(p.hero), BattleRules.HERO_POWER_COST],
 	])
-	var info_l := UI.label(info, UI.FS_TINY, UI.GOLD_DIM if not mine else UI.TEXT_DIM)
+	var info_l := UI.label(info, UI.FS_SMALL, UI.GOLD_DIM if not mine else UI.TEXT_DIM)
 	info_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_l.clip_text = true
 	info_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1063,7 +1063,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 
 	# 法力水晶：宽度够（平板/横屏）才画 10 颗，手机上一律用上面的 x/y 文字，避免挤成一排竖条
 	if get_viewport_rect().size.x >= 620:
-		var pips := UI.hbox(2)
+		var pips := UI.hbox(3)
 		for i in BattleRules.MAX_MANA:
 			var pip := Panel.new()
 			var col := Color("#1b2733")
@@ -1072,7 +1072,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 			elif i < p.max_mana:
 				col = Color("#1c3a52")
 			pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM))
-			pip.custom_minimum_size = Vector2(6, 5)
+			pip.custom_minimum_size = Vector2(10, 8)
 			pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			pips.add_child(pip)
@@ -2099,8 +2099,28 @@ func _show_result() -> void:
 			Locale.t("game.victory_desc" if won else "game.defeat_desc", {},
 					"Congratulations!" if won else "Better luck next time!"),
 			UI.FS_BODY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	# 新卡前景展示：本局真正发到收藏的那张卡，做成结算的视觉焦点
+	# （之前卡沉在背景暗化层里，玩家根本不知道拿到了什么）。
+	var show_card := str(Meta.last_match_reward_card)
+	var card_added_text := Locale.t("game.reward_card_added", {}, "1 card added to your collection")
+	if show_card != "" and Database.template(show_card) != null:
+		var show_center := CenterContainer.new()
+		var show_view := CardView.new()
+		show_view.setup(Database.template(show_card), "small", false)
+		show_view.resize_to(Vector2(140, 200))
+		show_center.add_child(show_view)
+		overlay.body.add_child(show_center)
+		overlay.body.add_child(UI.label(Locale.t("card.%s.name" % show_card, {}, show_card),
+				UI.FS_BODY, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	# 奖励行分主次：到账数额（"+N …"）用正文字号金色强调，
+	# 排名/成就等次要信息退到暗色小字。
 	for line in reward_lines:
-		overlay.body.add_child(UI.label(line, UI.FS_SMALL, UI.GOLD,
+		if show_card != "" and line == card_added_text:
+			continue   # 卡已在前景展示，不再重复一行小字
+		var primary := line.begins_with("+")
+		overlay.body.add_child(UI.label(line,
+				UI.FS_BODY if primary else UI.FS_SMALL,
+				UI.GOLD if primary else UI.TEXT_DIM,
 				HORIZONTAL_ALIGNMENT_CENTER))
 	# 金币入袋的声音：之前结算只有 win/lose 一个音，拿没拿到钱听不出来。
 	# 只有真的增加了金币才播，避免失败局也响。
@@ -2131,8 +2151,10 @@ func _show_result() -> void:
 				UI.FS_SMALL)
 		double_btn.custom_minimum_size = Vector2(240, 38)
 		double_btn.pressed.connect(func() -> void: await _claim_double_reward(overlay, double_btn))
-		var wrap2 := UI.hbox(0)
+		var wrap2 := UI.hbox(8)
 		wrap2.alignment = BoxContainer.ALIGNMENT_CENTER
+		var x2 := UI.label("×2", UI.FS_BODY, UI.GOLD)
+		wrap2.add_child(x2)
 		wrap2.add_child(double_btn)
 		overlay.body.add_child(wrap2)
 

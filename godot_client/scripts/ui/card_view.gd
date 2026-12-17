@@ -413,9 +413,12 @@ func _draw() -> void:
 		var fs: float = box.fs
 		if desc_h > 10.0:
 			var desc_color := UI.TEXT_DIM if playable else Color("#6d7484")
+			# 行数按「实际放得下的高度」再收一次：layout 给的 lines 在小卡上
+			# 可能比剩余空间高，多行文本会压过攻防圈甚至溢出卡框。
+			var fits := int((desc_h) / (fs * 1.4))
 			draw_multiline_string(font, Vector2(7 * s, desc_y + fs),
 					Locale.card_desc(card), HORIZONTAL_ALIGNMENT_CENTER,
-					w - 14 * s, int(fs), int(box.lines), desc_color)
+					w - 14 * s, int(fs), maxi(1, mini(int(box.lines), fits)), desc_color)
 
 	# 关键词小标：挪到卡底栏（攻防圈之间），不再压在插画上挡画面。
 	# 注意顺序：chip 底是近乎不透明的黑块，且与攻防圈同处卡底栏，

@@ -25,6 +25,9 @@ var _pending_save := false
 var gold: int = ShopDefs.STARTER_GOLD
 var gems: int = ShopDefs.STARTER_GEMS
 var dust: int = 0
+## 结算展示用：上一局 record_match 实际发到收藏的卡 id（纯展示管线，不改奖励规则）。
+## 每局开头重置，败局/平局如实为空。
+var last_match_reward_card: String = ""
 ## 已解锁英雄（源端 unlockedHeroes，初始只送一位）
 var unlocked_heroes: Array = ShopDefs.STARTER_HEROES.duplicate()
 
@@ -892,6 +895,7 @@ func record_skill_turn(obs: Dictionary) -> void:
 
 
 func record_match(result: Dictionary) -> Array:
+	last_match_reward_card = ""
 	var won := bool(result.get("won", false))
 	var hero_id := str(result.get("hero_id", ""))
 	var damage := int(result.get("damage", 0))
@@ -916,6 +920,7 @@ func record_match(result: Dictionary) -> Array:
 		_log_txn("earn_gold_match", reward_gold, "gold", hero_id)
 		# 随机一张普通随从卡
 		var reward_card := _random_pack_card("common")
+		last_match_reward_card = reward_card
 		if reward_card != "":
 			_add_to_collection(reward_card)
 	else:
