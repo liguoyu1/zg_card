@@ -381,7 +381,7 @@ func _midline() -> Control:
 	var row := UI.hbox(10)
 	bar.add_child(row)
 
-	_turn_counter = UI.label("", UI.FS_TINY, UI.TEXT_DIM)
+	_turn_counter = UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
 	_turn_counter.custom_minimum_size = Vector2(64, 0)
 	row.add_child(_turn_counter)
 
@@ -399,12 +399,12 @@ func _midline() -> Control:
 	_hint.clip_text = true
 	row.add_child(_hint)
 
-	var log_btn := UI.ghost_button(Locale.t("game.battle_log", {}, "Battle log"), UI.FS_TINY)
+	var log_btn := UI.ghost_button(Locale.t("game.battle_log", {}, "Battle log"), UI.FS_SMALL)
 	log_btn.custom_minimum_size = Vector2(64, 38)
 	log_btn.pressed.connect(_toggle_log)
 	row.add_child(log_btn)
 
-	var quit := UI.ghost_button(Locale.t("game.exit", {}, "Quit"), UI.FS_TINY)
+	var quit := UI.ghost_button(Locale.t("game.exit", {}, "Quit"), UI.FS_SMALL)
 	quit.custom_minimum_size = Vector2(64, 38)
 	quit.pressed.connect(_confirm_exit)
 	row.add_child(quit)
@@ -421,10 +421,48 @@ func _bottom_bar() -> Control:
 	_weapon_btn.pressed.connect(_on_weapon_attack)
 	row.add_child(_weapon_btn)
 
-	_power_btn = UI.button(Locale.t("game.hero_power", {}, "Hero Power"), UI.FS_SMALL)
-	_power_btn.custom_minimum_size = Vector2(0, 40)
-	_power_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 英雄技能：52px 圆形钮（✦ 金字 + 左上蓝水晶费角标），主操作不再是一条
+	# 挤在底栏里的宽文字条；说明放 tooltip，费用与名称在英雄面板行也有。
+	_power_btn = Button.new()
+	_power_btn.custom_minimum_size = Vector2(52, 52)
+	_power_btn.focus_mode = Control.FOCUS_NONE
+	_power_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_power_btn.text = "✦"
+	_power_btn.add_theme_font_size_override("font_size", UI.FS_H2)
+	_power_btn.add_theme_color_override("font_color", UI.GOLD)
+	_power_btn.add_theme_color_override("font_hover_color", Color(1.15, 1.08, 0.9))
+	_power_btn.add_theme_color_override("font_pressed_color", Color(0.9, 0.85, 0.7))
+	_power_btn.add_theme_color_override("font_disabled_color", Color(UI.GOLD, 0.35))
 	_power_btn.pressed.connect(_on_hero_power)
+	UI.wire_click(_power_btn)
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color("#17324a")
+	psb.border_color = UI.GOLD
+	psb.set_border_width_all(2)
+	psb.set_corner_radius_all(26)
+	_power_btn.add_theme_stylebox_override("normal", psb)
+	var psb_h := psb.duplicate()
+	psb_h.bg_color = Color("#1e4160")
+	_power_btn.add_theme_stylebox_override("hover", psb_h)
+	var psb_p := psb.duplicate()
+	psb_p.bg_color = Color("#122538")
+	_power_btn.add_theme_stylebox_override("pressed", psb_p)
+	var psb_d := psb.duplicate()
+	psb_d.bg_color = Color("#0f1d2c")
+	psb_d.border_color = Color(UI.GOLD, 0.3)
+	_power_btn.add_theme_stylebox_override("disabled", psb_d)
+	# 费用水晶角标
+	var pbadge := Panel.new()
+	pbadge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pbadge.add_theme_stylebox_override("panel", UI.stylebox(Color("#2f6f9e"), 10, Color("#9cc4e0"), 1, 0))
+	pbadge.custom_minimum_size = Vector2(20, 20)
+	pbadge.size = Vector2(20, 20)
+	pbadge.position = Vector2(52 - 16, -5)
+	var pbadge_l := UI.label(str(BattleRules.HERO_POWER_COST), 13, Color("#eaf3fb"), HORIZONTAL_ALIGNMENT_CENTER)
+	pbadge_l.position = Vector2(0, 1)
+	pbadge_l.size = Vector2(20, 18)
+	pbadge.add_child(pbadge_l)
+	_power_btn.add_child(pbadge)
 	row.add_child(_power_btn)
 
 	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
@@ -439,7 +477,7 @@ func _bottom_bar() -> Control:
 	_ai_phase_label.visible = false
 	row.add_child(_ai_phase_label)
 
-	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_TINY)
+	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_SMALL)
 	_pause_btn.custom_minimum_size = Vector2(62, 40)
 	_pause_btn.pressed.connect(_toggle_pause)
 	row.add_child(_pause_btn)
@@ -1136,9 +1174,19 @@ func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 		_board_ready = true
 		var text := Locale.t("game.my_board_empty" if mine else "game.enemy_board_empty", {},
 				"Your board is empty" if mine else "Enemy board is empty")
-		var empty := UI.label(text, UI.FS_SMALL, Color(1, 1, 1, 0.16), HORIZONTAL_ALIGNMENT_CENTER)
+		# 0.16 的灰字在深底上近乎不可见；提亮到 0.35，
+		# 我方回合空场再用金色缓慢呼吸提示「这里可以下牌」。
+		var empty := UI.label(text, UI.FS_SMALL, Color(1, 1, 1, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
 		empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		if mine and engine.is_my_turn(_my_pid) and not _ai_busy:
+			empty.add_theme_color_override("font_color", Color(UI.GOLD, 0.75))
+			if bool(SaveData.get_setting("motion", true)):
+				var pt := empty.create_tween().set_loops()
+				pt.tween_property(empty, "modulate:a", 0.55, 0.9) \
+						.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+				pt.tween_property(empty, "modulate:a", 1.0, 0.9) \
+						.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		row.add_child(empty)
 		return
 	var board_size := _board_size_for(p.board.size())
@@ -1266,12 +1314,17 @@ func _refresh_buttons() -> void:
 	if _end_btn != null:
 		_end_btn.disabled = not my_turn or _ai_busy
 	if _power_btn != null:
-		# 源端：进入选目标态后按钮文字变成「选择目标...」（game.select_target）
+		# 圆形钮文字恒为 ✦；选目标态用描边变红 + 中线提示表达，
+		# 说明文案（技能名+费用）放 tooltip，避免覆盖布局。
+		var me0 := engine.state.player(_my_pid)
+		_power_btn.tooltip_text = "%s · %s %d" % [
+			Locale.hero_power_name(me0.hero) if me0 != null and me0.hero != null else "",
+			Locale.t("game.mana", {}, "Mana"), BattleRules.HERO_POWER_COST]
 		if _power_targeting:
-			_power_btn.text = Locale.t("game.select_target", {}, "Select a target...")
+			_power_btn.text = "⊙"
+			_hint.text = Locale.t("game.select_target", {}, "Select a target...")
 		else:
-			_power_btn.text = "%s (%d)" % [Locale.t("game.hero_power", {}, "Hero Power"),
-					BattleRules.HERO_POWER_COST]
+			_power_btn.text = "✦"
 		_power_btn.disabled = not engine.can_use_hero_power(_my_pid) or _ai_busy
 	if _weapon_btn != null:
 		var has_weapon := me != null and me.weapon != null
