@@ -1931,5 +1931,9 @@
   "game.kw_lifesteal_short": "吸",
   "game.kw_stealth_short": "隐",
   "game.kw_inspire_short": "励",
-  "game.kw_combo_short": "连"
+  "game.kw_combo_short": "连",
+  "card_library.group_class": "学派",
+  "card_library.group_status": "拥有状态",
+  "card_library.group_type": "类型",
+  "deck_editor.curve_title": "费用曲线"
 }

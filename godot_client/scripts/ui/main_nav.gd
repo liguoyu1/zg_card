@@ -141,7 +141,7 @@ func _tab_button(index: int) -> Button:
 	inner.add_child(icon)
 
 	var label := UI.label(Locale.t(str(t["label"]), {}, str(t["fallback"])),
-			UI.FS_TINY, UI.GOLD if active else UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.FS_SMALL, UI.GOLD if active else UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(label)
 	b.add_child(inner)

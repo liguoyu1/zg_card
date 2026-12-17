@@ -373,6 +373,10 @@ func _draw() -> void:
 	draw_string(font, gem_center + Vector2(-gem_r, gem_r * 0.42), str(card.cost),
 			HORIZONTAL_ALIGNMENT_CENTER, gem_r * 2.0, int(15 * s), Color("#141005"))
 
+	# 稀有度菱形：右上角小宝石，白/蓝/紫/橙对齐炉石心智。
+	# 此前稀有度只存在于详情页文字里，卡面完全没有收集价值信号。
+	_rarity_draw(s, card.rarity)
+
 	# 名字（字高与基线统一由 _name_band 决定，插画起点用的是同一份数据）
 	var band := _name_band(view_mode, size)
 	var name_size := int(band["name_size"])
@@ -576,6 +580,26 @@ func _draw_keyword_chips(s: float, font: Font) -> void:
 		draw_string(font, Vector2(r.position.x, r.position.y + chip_h * 0.76), it.text,
 				HORIZONTAL_ALIGNMENT_CENTER, cw, int(8.5 * s), col)
 		x += cw + gap
+
+
+## 稀有度色阶与右上角菱形绘制
+func _rarity_draw(s: float, rarity: int) -> void:
+	var col := Color("#b9c2cc")   # common 白
+	if rarity == Enums.RARE:
+		col = Color("#4a9dd6")    # rare 蓝
+	elif rarity == Enums.EPIC:
+		col = Color("#a86fd6")    # epic 紫
+	elif rarity == Enums.LEGENDARY:
+		col = Color("#e8a33d")    # legendary 橙
+	var r := 5.5 * s
+	var c := Vector2(size.x - r - 6.0 * s, r + 6.0 * s)
+	var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0),
+			c + Vector2(0, r), c + Vector2(-r, 0)])
+	draw_colored_polygon(pts, col)
+	var pts2 := PackedVector2Array([c + Vector2(0, -r - 1.2 * s), c + Vector2(r + 1.2 * s, 0),
+			c + Vector2(0, r + 1.2 * s), c + Vector2(-r - 1.2 * s, 0)])
+	var line := PackedVector2Array([pts2[0], pts2[1], pts2[2], pts2[3], pts2[0]])
+	draw_polyline(line, Color(0, 0, 0, 0.4), maxf(1.0, 0.9 * s), true)
 
 
 ## 关键词短徽：走 Locale 短键（中文一字徽「战嘲亡盾…」），缺 key 回落拉丁码。

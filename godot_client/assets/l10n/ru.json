@@ -1931,5 +1931,9 @@
   "game.kw_lifesteal_short": "LS",
   "game.kw_stealth_short": "ST",
   "game.kw_inspire_short": "IN",
-  "game.kw_combo_short": "CB"
+  "game.kw_combo_short": "CB",
+  "card_library.group_class": "Школа",
+  "card_library.group_status": "Владение",
+  "card_library.group_type": "Тип",
+  "deck_editor.curve_title": "Кривая маны"
 }

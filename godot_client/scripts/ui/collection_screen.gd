@@ -37,6 +37,7 @@ func _build() -> void:
 	_render_limit = _page_size()
 	content.add_child(topbar(Locale.t("card_library.title", {}, "Card Library")))
 
+	content.add_child(_group_caption(Locale.t("card_library.group_class", {}, "Class")))
 	var filters := UI.auto_grid(76, 9, 6)
 	_add_filter_button(filters, "all", Locale.t("card_library.all", {}, "All"))
 	for owner in Enums.OWNERS:
@@ -44,6 +45,7 @@ func _build() -> void:
 	content.add_child(filters)
 
 	# 拥有状态：卡池是「初始卡 + 每周试用 8 张 + 商店购买」，其余只能看不能用
+	content.add_child(_group_caption(Locale.t("card_library.group_status", {}, "Ownership")))
 	var status_row := UI.auto_grid(88, 8, 6)
 	_add_status_button(status_row, "all", Locale.t("card_library.all", {}, "All"))
 	_add_status_button(status_row, "owned", Locale.t("card_library.owned", {}, "Owned"))
@@ -54,20 +56,28 @@ func _build() -> void:
 			"Wishlist (%d)" % Meta.favorites.size()))
 	content.add_child(status_row)
 
+	content.add_child(_group_caption(Locale.t("card_library.group_type", {}, "Card Type")))
 	var type_row := UI.auto_grid(84, 8, 6)
 	_add_type_button(type_row, -1, Locale.t("card_library.all_cards", {}, "All Cards"))
 	_add_type_button(type_row, Enums.MINION, Locale.t("card_library.type_minion", {}, "Minion"))
 	_add_type_button(type_row, Enums.SPELL, Locale.t("card_library.type_spell", {}, "Spell"))
 	_add_type_button(type_row, Enums.WEAPON, Locale.t("card_library.type_weapon", {}, "Weapon"))
+	content.add_child(type_row)
+	# 编辑卡组是功能入口不是筛选器：从类型行移出，与数量标签合成动作行
 	var deck_btn := UI.button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
-	deck_btn.custom_minimum_size = Vector2(112, 32)
+	deck_btn.custom_minimum_size = Vector2(112, 38)
 	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
-	type_row.add_child(deck_btn)
+	var action_row := UI.hbox(10)
+	action_row.add_child(deck_btn)
+	var action_spacer := Control.new()
+	action_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_row.add_child(action_spacer)
+	action_row.add_child(_count_label)
 	# 数量文案不放进网格：网格按列宽均分，它会占掉一格把「编辑卡组」挤出行，
 	# 而且窄屏下这段文字会被截断（只剩一个「已」字）。单独一行右对齐。
 	_count_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_child(type_row)
+	content.add_child(action_row)
 
 	# 窄屏改上下排：网格占上半屏，详情面板在下半屏。
 	# 原来固定左右双栏（网格 + 352 宽的详情），竖屏 540 逻辑宽里
@@ -125,9 +135,20 @@ func _build() -> void:
 	_relayout_soon()
 
 
+## 筛选分组小标：与商店小节头同一视觉语言（金杠 + 暗色小字）
+func _group_caption(text: String) -> Control:
+	var row := UI.hbox(6)
+	var bar := ColorRect.new()
+	bar.color = Color(UI.GOLD, 0.8)
+	bar.custom_minimum_size = Vector2(3, 12)
+	row.add_child(bar)
+	row.add_child(UI.label(text, UI.FS_SMALL, UI.TEXT_DIM))
+	return row
+
+
 func _add_filter_button(row: GridContainer, owner: String, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(80, 32)
+	b.custom_minimum_size = Vector2(80, 38)
 	if _owner_filter == owner:
 		_chip_selected(b, Color(UI.class_color(owner), 0.35))
 	b.pressed.connect(func() -> void:
@@ -138,7 +159,7 @@ func _add_filter_button(row: GridContainer, owner: String, text: String) -> void
 
 func _add_status_button(row: GridContainer, status: String, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(88, 32)
+	b.custom_minimum_size = Vector2(88, 38)
 	if _status_filter == status:
 		_chip_selected(b, Color(UI.GOLD, 0.25))
 	b.pressed.connect(func() -> void:
@@ -149,7 +170,7 @@ func _add_status_button(row: GridContainer, status: String, text: String) -> voi
 
 func _add_type_button(row: GridContainer, type_id: int, text: String) -> void:
 	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(88, 32)
+	b.custom_minimum_size = Vector2(88, 38)
 	if _type_filter == type_id:
 		_chip_selected(b, Color(UI.GOLD, 0.25))
 	b.pressed.connect(func() -> void:
@@ -250,13 +271,25 @@ func _fill_detail() -> void:
 	_detail.add_child(UI.title(Locale.card_name(c), UI.FS_H3, UI.TEXT))
 	# 类型/稀有度 + 身材压成一行：原来占两行约 60px，
 	# 而首屏总共只有 430px，卡面和描述因此被挤出可视区。
-	var meta_parts: Array[String] = [
-			Locale.class_name_of(c.owner), Locale.rarity_name(c.rarity),
-			_type_name(c.type)]
+	# 稀有度单独上色（白/蓝/紫/橙），其余元信息保持暗灰——
+	# 此前整行 FS_TINY 同色，稀有度这个收集信号被淹没。
+	var rarity_col := Color("#b9c2cc")
+	if c.rarity == Enums.RARE:
+		rarity_col = Color("#4a9dd6")
+	elif c.rarity == Enums.EPIC:
+		rarity_col = Color("#a86fd6")
+	elif c.rarity == Enums.LEGENDARY:
+		rarity_col = Color("#e8a33d")
+	var meta_row := UI.hbox(6)
+	meta_row.add_child(UI.label(Locale.class_name_of(c.owner), UI.FS_SMALL, UI.TEXT_DIM))
+	meta_row.add_child(UI.label("·", UI.FS_SMALL, UI.TEXT_DIM))
+	meta_row.add_child(UI.label(Locale.rarity_name(c.rarity), UI.FS_SMALL, rarity_col))
+	meta_row.add_child(UI.label("·", UI.FS_SMALL, UI.TEXT_DIM))
+	meta_row.add_child(UI.label(_type_name(c.type), UI.FS_SMALL, UI.TEXT_DIM))
 	if c.is_minion():
-		meta_parts.append("%d⚔%d ✚%d" % [c.cost, c.attack, c.health])
-	var meta_line := " · ".join(meta_parts)
-	_detail.add_child(UI.label(meta_line, UI.FS_TINY, UI.TEXT_DIM))
+		meta_row.add_child(UI.label("%d⚔%d ✚%d" % [c.cost, c.attack, c.health],
+				UI.FS_SMALL, UI.TEXT_DIM))
+	_detail.add_child(meta_row)
 
 	# 拥有状态（同一行里带上重复张数，省一行高度留给卡面）
 	var owned := Decks.owned_ids()

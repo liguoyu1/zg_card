@@ -1931,5 +1931,9 @@
   "game.kw_lifesteal_short": "吸",
   "game.kw_stealth_short": "隠",
   "game.kw_inspire_short": "励",
-  "game.kw_combo_short": "連"
+  "game.kw_combo_short": "連",
+  "card_library.group_class": "学派",
+  "card_library.group_status": "所持状態",
+  "card_library.group_type": "タイプ",
+  "deck_editor.curve_title": "コスト曲線"
 }
