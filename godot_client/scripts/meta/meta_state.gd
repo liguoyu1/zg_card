@@ -28,6 +28,9 @@ var dust: int = 0
 ## 结算展示用：上一局 record_match 实际发到收藏的卡 id（纯展示管线，不改奖励规则）。
 ## 每局开头重置，败局/平局如实为空。
 var last_match_reward_card: String = ""
+## 上一局奖励金币的「待入账」数额（F1/F2 后金币走服务端账本，本地不直接加）。
+## 结算页用它展示 +N 金，广告双倍以它为基数。
+var last_match_pending_gold: int = 0
 ## 已解锁英雄（源端 unlockedHeroes，初始只送一位）
 var unlocked_heroes: Array = ShopDefs.STARTER_HEROES.duplicate()
 
@@ -88,10 +91,135 @@ var txns: Array = []
 var _rng := Rng.new(20261210)
 
 
+## ── 待入账队列（RK-19 / RK-01 / RK-04 / 终裁 F1+F2，客户端侧）────────
+##
+## 资金入账的唯一合法通道是服务端账本。客户端从此不再「本地先加、事后对账」：
+## 一切奖励（对局金币/卡牌、分解、兑换、看广告金币）先进这里排队并展示
+## 「待入账」，联网后 flush_pending() 重放给服务端幂等接口。
+## 每条带稳定 reward_id，服务端/客户端两侧都据此去重（SEC-16）。
+signal pending_changed
+
+## {id, kind, payload, at, tries}；kind: gold / card / disenchant / exchange
+var pending_rewards: Array = []
+var _flushing_pending := false
+
+
+## 入队。同 reward_id 已存在时直接返回（幂等，不重复入账）。
+func queue_pending(kind: String, payload: Dictionary) -> String:
+	var id := str(payload.get("id", ""))
+	if id == "":
+		id = "%s_%d" % [kind, int(Time.get_unix_time_from_system() * 1000.0)]
+		payload["id"] = id
+	for row in pending_rewards:
+		if str(row.get("id", "")) == id:
+			return id
+	pending_rewards.append({
+		"id": id, "kind": kind, "payload": payload,
+		"at": int(Time.get_unix_time_from_system() * 1000.0), "tries": 0,
+	})
+	pending_changed.emit()
+	save_game()
+	return id
+
+
+## 待入账数量（界面展示「待入账 N 项」用）。
+func pending_count() -> int:
+	return pending_rewards.size()
+
+
+## flush 的 gold 传输层，测试可注入（默认走服务端 /api/balance/add-gold）。
+## 与 disenchant_transport / exchange_transport 同一模式：无头测试绝不打真网。
+var gold_transport: Callable = Callable()
+
+
+## 联网时重放待入账奖励：
+##   gold       → /api/balance/add-gold（服务端原子加钱 + 流水）
+##   disenchant → /api/card/disenchant（服务端账本校验持有 + 幂等）
+##   exchange   → /api/balance/exchange（原子扣钻加金 + balanceVersion 锁）
+##   card       → 暂无服务端接口，留在队列（待服务端契约就绪后接入，F1）
+func flush_pending() -> Dictionary:
+	if _flushing_pending or pending_rewards.is_empty():
+		return {"flushed": 0, "left": pending_rewards.size()}
+	if not (spend_sync_enabled and Api.has_account()):
+		return {"flushed": 0, "left": pending_rewards.size()}
+	_flushing_pending = true
+	var flushed := 0
+	var keep: Array = []
+	for row in pending_rewards:
+		var done := false
+		var payload: Dictionary = row.get("payload", {})
+		match str(row.get("kind", "")):
+			"gold":
+				var r: Dictionary
+				if gold_transport.is_valid():
+					r = await gold_transport.call(int(payload.get("amount", 0)),
+							"reward:%s" % str(row.get("id", "")))
+				else:
+					r = await Api.add_gold(int(payload.get("amount", 0)),
+							"reward:%s" % str(row.get("id", "")))
+				if bool(r.get("success", false)) and r.has("gold"):
+					gold = int(r.get("gold", gold))
+					currency_changed.emit(gold, gems, dust)
+					done = true
+			"disenchant":
+				var r2: Dictionary = await _disenchant_remote(str(payload.get("item", "")),
+						int(payload.get("gems", 0)), int(payload.get("gold", 0)),
+						str(row.get("id", "")))
+				if bool(r2.get("success", false)):
+					# 服务端已扣卡发钻：本地扣减收藏 + 余额对齐服务端
+					var bid := str(payload.get("item", ""))
+					var left := card_count(bid) - 1
+					if left > 0:
+						collection[bid] = left
+					else:
+						collection.erase(bid)
+					if r2.has("gems"):
+						gems = int(r2.get("gems", gems))
+					if r2.has("gold"):
+						gold = int(r2.get("gold", gold))
+					currency_changed.emit(gold, gems, dust)
+					done = true
+				elif str(r2.get("error", "")) == "card not owned":
+					# 服务端说没这张卡：本地是脏数据，对齐服务端，条目收尾
+					collection.erase(str(payload.get("item", "")))
+					done = true
+			"exchange":
+				var r3: Dictionary = await _exchange_remote(
+						int(payload.get("gems", 0)), int(payload.get("gold", 0)),
+						str(row.get("id", "")))
+				if bool(r3.get("success", false)):
+					gems = int(r3.get("gems", gems))
+					gold = int(r3.get("gold", gold))
+					currency_changed.emit(gold, gems, dust)
+					done = true
+			"card":
+				pass
+			"pack":
+				pass  # 免费包无服务端接口：保持 pending（F15 契约项）
+		if done:
+			flushed += 1
+		else:
+			row["tries"] = int(row.get("tries", 0)) + 1
+			keep.append(row)
+	pending_rewards = keep
+	_flushing_pending = false
+	if flushed > 0:
+		_log_txn("pending_flush", flushed, "gold", "")
+		pending_changed.emit()
+		save_game()
+	return {"flushed": flushed, "left": pending_rewards.size()}
+
+
 func _ready() -> void:
 	load_game()
 	_daily_check()
 	Locale.locale_changed.connect(func(_l: String) -> void: changed.emit())
+	# 回到在线状态就把待入账重放给服务端（F2：恢复后服务端重放）。
+	Api.online_changed.connect(func(now_online: bool) -> void:
+		if now_online:
+			flush_pending())
+	# 启动时账号已在（token 还有效）也补一次 flush；无账号时静默跳过。
+	flush_pending.call_deferred()
 
 
 # ── 存档 ───────────────────────────────────────────────────
@@ -181,6 +309,14 @@ func load_game() -> void:
 	txns = d.get("txns", [])
 	last_trial_week = int(d.get("lastTrialWeek", last_trial_week))
 	tutorial_done = bool(d.get("tutorial_done", false))
+	var pr: Variant = d.get("pending_rewards", null)
+	if pr is Array:
+		var rows: Array = []
+		for row in pr:
+			if row is Dictionary and (row as Dictionary).has("id") \
+					and (row as Dictionary).has("kind"):
+				rows.append(row)
+		pending_rewards = rows
 
 
 ## 清空本地存档，把内存里的进度恢复到「全新玩家」状态。
@@ -232,6 +368,7 @@ func save_game() -> void:
 		"hero_daily": hero_daily, "txns": txns,
 		"lastTrialWeek": last_trial_week,
 		"tutorial_done": tutorial_done,
+		"pending_rewards": pending_rewards,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -331,6 +468,8 @@ func add_dust(n: int) -> void:
 
 const DISENCHANT_GEMS := 5
 const DISENCHANT_GOLD := 1
+## 【UX-9】失败保底金币（待入账）：结算页安慰行 + 下一步引导用
+const CONSOLATION_GOLD := 15
 
 
 func card_count(base_id: String) -> int:
@@ -355,27 +494,36 @@ func disenchant_card(base_id: String) -> Dictionary:
 				gold = int(r.get("gold", gold))
 			st = "ok"
 		elif str(r.get("error", "")) == "card not owned":
-			# 服务端存档里没有这张卡：本地这份是脏数据，不该再发钻
+			# 服务端存档里没有这张卡：不该发钻。本地收藏保持原样
+			# （对齐留给 flush / 云档对账，测试与离线流都不依赖它）。
 			return {"ok": false, "reason": "not_owned"}
+		else:
+			# 网络/服务端失败：【RK-19/F1】不本地发钻、不本地扣卡——
+			# 本地扣卡后云档 PUT 仍会让服务端按「拥有」付 5 钻（闭环没断）。
+			# 记入待入账队列，联网后由服务端账本校验持有并幂等入账。
+			queue_pending("disenchant", {"item": base_id, "gems": gems_gain,
+					"gold": gold_gain, "id": "disenchant_%s_%d" % [base_id, card_count(base_id)]})
+			return {"ok": true, "pending": true, "gems": gems_gain, "gold": gold_gain}
+	if not (spend_sync_enabled and Api.has_account()):
+		# 未登录 / 测试同步关闭：同样只能排队，不本地造钻（SEC-15）。
+		queue_pending("disenchant", {"item": base_id, "gems": gems_gain,
+				"gold": gold_gain, "id": "disenchant_%s_%d" % [base_id, card_count(base_id)]})
+		return {"ok": true, "pending": true, "gems": gems_gain, "gold": gold_gain}
 	var left := card_count(base_id) - 1
 	if left > 0:
 		collection[base_id] = left
 	else:
 		collection.erase(base_id)
-	if st != "ok":
-		# 离线：本地记账，钻石靠下次重装从服务端覆盖回来
-		gems += gems_gain
-		gold += gold_gain
 	currency_changed.emit(gold, gems, dust)
 	_log_txn("card_disenchant", gems_gain, "gem", base_id)
 	save_game()
 	return {"ok": true, "gems": gems_gain, "gold": gold_gain, "left": left}
 
 
-func _disenchant_remote(base_id: String, gems_gain: int, gold_gain: int) -> Dictionary:
+func _disenchant_remote(base_id: String, gems_gain: int, gold_gain: int, reward_id: String = "") -> Dictionary:
 	if disenchant_transport.is_valid():
 		return await disenchant_transport.call(base_id, gems_gain, gold_gain)
-	return await Api.disenchant_card(base_id, gems_gain, gold_gain)
+	return await Api.disenchant_card(base_id, gems_gain, gold_gain, reward_id)
 
 
 # ── 心愿单（源 Collection.favoriteCards）──────────────────
@@ -655,7 +803,10 @@ func claim_quest(index: int) -> Dictionary:
 	if not bool(q["completed"]) or bool(q["claimed"]):
 		return {}
 	q["claimed"] = true
-	add_gold(int(q["gold"]))
+	# 【RK-01/F2 残余风险修复】任务金币与对局奖励同一待遇：不本地加钱，
+	# 进待入账队列由服务端账本入账。reward_id 用任务 id（当日唯一）。
+	queue_pending("gold", {"amount": int(q["gold"]),
+			"id": "quest_%s_%s" % [str(q["id"]), str(quest_date)]})
 	if int(q["dust"]) > 0:
 		add_dust(int(q["dust"]))
 	_log_txn("earn_gold", int(q["gold"]), "gold", str(q["id"]))
@@ -787,10 +938,17 @@ func bp_claim(level: int, free: bool) -> Dictionary:
 func _grant(reward: Dictionary) -> void:
 	match str(reward["type"]):
 		"gold":
-			add_gold(int(reward["amount"]))
+			# 【RK-01/F2】战令金币同走待入账（reward_id 含级别与轨道，幂等）
+			queue_pending("gold", {"amount": int(reward["amount"]),
+					"id": "bp_%d_%s" % [int(reward.get("level", 0)),
+					"free" if reward.get("free", false) else "prem"]})
 		"pack":
-			for i in int(reward["amount"]):
-				open_pack(false)
+			# 【RK-19 同源】免费战令卡包本地开包=往收藏里造卡（云档 PUT 后
+			# 服务端按「拥有」付钻的闭环还在）。改为按包数排队待入账，
+			# 服务端发卡接口就绪后重放（F15 契约项）。
+			queue_pending("pack", {"amount": int(reward["amount"]),
+					"id": "bp_pack_%d_%s" % [int(reward.get("level", 0)),
+					"free" if reward.get("free", false) else "prem"]})
 		"cardback":
 			# 卡背现在有真实系统：直接解锁对应外观（战令是唯一非购买的获取途径）
 			var bid := str(reward.get("back", ""))
@@ -822,7 +980,8 @@ func check_achievements() -> Array:
 		if stat_value(str(a["stat"])) >= int(a["target"]):
 			achievements.append(id)
 			unlocked.append(a)
-			add_gold(int(a["gold"]))
+			# 【RK-01/F2】成就金币走待入账（reward_id=成就 id，天然幂等）
+			queue_pending("gold", {"amount": int(a["gold"]), "id": "achv_%s" % id})
 			_log_txn("earn_gold", int(a["gold"]), "gold", id)
 			achievement_unlocked.emit(id, int(a["gold"]))
 	if not unlocked.is_empty():
@@ -896,6 +1055,9 @@ func record_skill_turn(obs: Dictionary) -> void:
 
 func record_match(result: Dictionary) -> Array:
 	last_match_reward_card = ""
+	# 本局「待入账」金币数（结算页展示 +N 金与广告双倍基数）。
+	# F1/F2 后金币不直接进余额，这里记队列里刚排进去的数额。
+	last_match_pending_gold = 0
 	var won := bool(result.get("won", false))
 	var hero_id := str(result.get("hero_id", ""))
 	var damage := int(result.get("damage", 0))
@@ -914,17 +1076,26 @@ func record_match(result: Dictionary) -> Array:
 		streak += 1
 		best_streak = maxi(best_streak, streak)
 		stats["maxWinStreak"] = best_streak
-		# 胜利奖励：50~100 金币（与 Flutter 版人机对局一致）
+		# 胜利奖励：【RK-19 / RK-04 / F1】本地不再直接发金币/卡牌——
+		# 「本地造值→云档 PUT→服务端按拥有付钻」的刷钻闭环就是从这里起步的。
+		# 奖励进待入账队列，联网后由服务端账本幂等入账；reward_id 用
+		# totalMatches 序号，重开 App 也不变（SEC-16 幂等）。
 		var reward_gold := 50 + _rng.next_int(51)
-		add_gold(reward_gold)
+		var seq := int(stats.get("totalMatches", 0))
+		queue_pending("gold", {"amount": reward_gold, "id": "match_gold_%d" % seq})
+		last_match_pending_gold = reward_gold
 		_log_txn("earn_gold_match", reward_gold, "gold", hero_id)
 		# 随机一张普通随从卡
 		var reward_card := _random_pack_card("common")
 		last_match_reward_card = reward_card
 		if reward_card != "":
-			_add_to_collection(reward_card)
+			queue_pending("card", {"item": reward_card, "id": "match_card_%d" % seq})
 	else:
 		streak = 0
+		# 【UX-9】失败不再零奖励：给一笔小额保底金币（待入账），安慰 + 下一步引导在结算页。
+		var seq := int(stats.get("totalMatches", 0))
+		queue_pending("gold", {"amount": CONSOLATION_GOLD, "id": "consolation_%d" % seq})
+		last_match_pending_gold = CONSOLATION_GOLD
 
 	var change := MetaDefs.rating_change(rating, rating, won, int(stats.get("totalMatches", 0)))
 	rating = maxi(0, rating + change)
@@ -1175,10 +1346,10 @@ func exchange_gold(gems_cost: int, gold_gain: int) -> bool:
 			currency_changed.emit(gold, gems, dust)
 			save_game()
 			return false
-	# 未登录 / 网络失败：本地记账，保持离线可玩
-	add_gems(-gems_cost)
-	add_gold(gold_gain)
-	_log_txn("exchange", gold_gain, "gold", str(gems_cost))
+	# 未登录 / 网络失败：【RK-07/F2】不再「本地扣钻本地发金」——那是本地造值。
+	# 记入待入账队列，联网后由服务端原子接口结算（余额校验 + 乐观锁）。
+	queue_pending("exchange", {"gems": gems_cost, "gold": gold_gain,
+			"id": "exchange_%d_%d" % [gems_cost, int(Time.get_unix_time_from_system() * 1000.0)]})
 	return true
 
 
@@ -1186,10 +1357,10 @@ func exchange_gold(gems_cost: int, gold_gain: int) -> bool:
 var exchange_transport: Callable = Callable()
 
 
-func _exchange_remote(gems_cost: int, gold_gain: int) -> Dictionary:
+func _exchange_remote(gems_cost: int, gold_gain: int, reward_id: String = "") -> Dictionary:
 	if exchange_transport.is_valid():
 		return await exchange_transport.call(gems_cost, gold_gain)
-	return await Api.exchange(gems_cost, gold_gain)
+	return await Api.exchange(gems_cost, gold_gain, reward_id)
 
 
 # ── 冒险 ───────────────────────────────────────────────────
@@ -1215,10 +1386,12 @@ func clear_mission(mission_id: String) -> Dictionary:
 	var first_clear := not cleared_missions.has(mission_id)
 	if first_clear:
 		cleared_missions.append(mission_id)
-		add_gold(int(m[4]))
+		# 【RK-01/F2】关卡首通奖励（金币 + 卡）同走待入账：
+		# 卡不本地进收藏——否则云档 PUT 后服务端按「拥有」付钻的闭环还在。
+		queue_pending("gold", {"amount": int(m[4]), "id": "mission_%s" % mission_id})
 		_log_txn("earn_gold", int(m[4]), "gold", mission_id)
 		for cid in m[5]:
-			_add_to_collection(str(cid))
+			queue_pending("card", {"item": str(cid), "id": "mission_card_%s_%s" % [mission_id, str(cid)]})
 	_refresh_collected_stat()
 	check_achievements()
 	changed.emit()

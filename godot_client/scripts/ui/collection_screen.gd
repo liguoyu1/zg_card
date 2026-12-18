@@ -341,7 +341,7 @@ func _fill_detail() -> void:
 	if owned.has(c.base_id) and c.rarity == Enums.COMMON:
 		var dust_btn := UI.ghost_button(Locale.t("card_library.dust_action", {},
 				"Disenchant"), UI.FS_SMALL)
-		dust_btn.custom_minimum_size = Vector2(0, 38)
+		dust_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(38))
 		dust_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dust_btn.pressed.connect(func() -> void: _disenchant(c))
 		_detail.add_child(dust_btn)
@@ -350,7 +350,7 @@ func _fill_detail() -> void:
 	var fav_btn := UI.button(Locale.t("card_library.wishlist_remove" if fav
 			else "card_library.wishlist_add", {}, "Remove from wishlist" if fav
 			else "Add to wishlist"), UI.FS_SMALL)
-	fav_btn.custom_minimum_size = Vector2(0, 38)
+	fav_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(38))
 	fav_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var base_id := c.base_id
 	fav_btn.pressed.connect(func() -> void:
@@ -360,7 +360,7 @@ func _fill_detail() -> void:
 
 	if not owned.has(c.base_id):
 		var go := UI.button(Locale.t("shop.title", {}, "Shop"), UI.FS_SMALL)
-		go.custom_minimum_size = Vector2(0, 38)
+		go.custom_minimum_size = Vector2(0, UI.touch_min_h(38))
 		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		go.pressed.connect(func() -> void: Router.go("shop"))
 		_detail.add_child(go)
@@ -452,6 +452,12 @@ func _disenchant(c: CardData) -> void:
 	var res: Dictionary = await Meta.disenchant_card(c.base_id)
 	if not bool(res.get("ok", false)):
 		toast(Locale.t("card_library.dust_failed", {}, "Can't disenchant this card"))
+		return
+	if bool(res.get("pending", false)):
+		# RK-19/F1：离线分解不再即时到账——服务端账本校验后幂等入账，
+		# 本地不扣卡、不发钻。如实告知「待入账」。
+		toast(Locale.t("card_library.dust_pending", {},
+				"Disenchant queued — settles when online"))
 		return
 	toast(Locale.t("card_library.dust_done", {
 			"gems": str(int(res.get("gems", 0))),

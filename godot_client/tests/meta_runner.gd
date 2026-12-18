@@ -72,6 +72,10 @@ func check(cond: bool, what: String) -> void:
 
 
 func _isolate_save() -> void:
+	Api.token = "test_token"
+	Api.player_id = "test_player"
+	Meta._fresh_install = false
+	Meta._boot_settled = true
 	if FileAccess.file_exists(_meta_path):
 		_had_save = true
 		DirAccess.rename_absolute(_meta_path, _meta_bak)
@@ -104,6 +108,11 @@ func _isolate_save() -> void:
 	Meta.hero_records = {}
 	Meta.hero_daily = {}
 	Meta.txns = []
+	# 卡背也要重置：Meta._ready 已把开发者本机存档加载进内存，
+	# 不重置的话「初始不应拥有」这类断言会随机依赖本机存档内容。
+	Meta.cardbacks = ["cb_default"]
+	Meta.cardback = "cb_default"
+	Meta.pending_rewards = []
 	Meta.save_game()
 
 
@@ -156,6 +165,7 @@ func _test_quests() -> void:
 	var report_type := "card" if q_type == "school" else q_type
 	var before_gold := Meta.gold
 	var before_dust := Meta.dust
+	var before_pend := Meta.pending_count()
 	for _i in target:
 		Meta.report(report_type, 1, {"owner": owner})
 	if idx >= 0:
@@ -164,8 +174,9 @@ func _test_quests() -> void:
 		var res := Meta.claim_quest(idx)
 		check(not res.is_empty(), "任务领取失败（返回空）")
 		check(Meta.claim_quest(idx).is_empty(), "同一任务应不能重复领取")
-		# 奖励可能只有金币或只有粉尘，按实际到账的那种校验
-		check(Meta.gold > before_gold or Meta.dust > before_dust, "领取任务后奖励没到账")
+		# 奖励可能只有金币或只有粉尘：金币现在走待入账（RK-01/F2），粉尘仍本地
+		check(Meta.pending_count() > before_pend or Meta.dust > before_dust,
+				"领取任务后奖励没到账（金币应进待入账）")
 	check(Meta.refresh_quest(0), "首次刷新任务应成功")
 	check(not Meta.refresh_quest(1), "每日刷新次数应已用尽")
 
@@ -325,8 +336,31 @@ func _test_shop() -> void:
 		check(Meta.gold == g0 - MetaDefs.card_price(target), "买卡扣费与标价不一致")
 
 	var g1 := Meta.gold
+	var pend_before_ex := Meta.pending_count()
 	check(await Meta.exchange_gold(20, 1000), "宝石换金币失败")
-	check(Meta.gold == g1 + 1000, "宝石换金币到账不对")
+	# 【RK-07/F2】离线兑换不再本地加钱（造值通道已封）：金币不变，
+	# 进待入账队列，联网后由服务端原子接口结算。
+	check(Meta.gold == g1, "离线兑换不应本地加金币（应进待入账）")
+	var pend_after_ex := Meta.pending_count()
+	check(pend_after_ex == pend_before_ex + 1 \
+			and str(Meta.pending_rewards[pend_after_ex - 1].get("kind")) == "exchange",
+			"离线兑换应产生一条 exchange 待入账")
+	# flush 重放：注入传输层成功 → 队列清空、余额采用服务端权威值
+	# （flush 的资金门禁要求 spend_sync_enabled，测完立刻还原；
+	#   gold 走注入传输层：无头测试可能带着开发者账号，绝不打真实网络）
+	Meta.exchange_transport = func(_g: int, _go: int) -> Dictionary:
+		return {"success": true, "gems": Meta.gems - 20, "gold": g1 + 1000}
+	Meta.gold_transport = func(_n: int, _d: String) -> Dictionary:
+		return {"success": false}
+	Meta.spend_sync_enabled = true
+	var fr: Dictionary = await Meta.flush_pending()
+	Meta.spend_sync_enabled = false
+	check(int(fr.get("flushed", 0)) == 1, "exchange 待入账应被 flush 重放")
+	check(not Meta.pending_rewards.any(func(r: Dictionary) -> bool:
+		return str(r.get("kind")) == "exchange"), "flush 后 exchange 条目应清空")
+	check(Meta.gold == g1 + 1000, "flush 后金币应采用服务端权威值")
+	Meta.exchange_transport = Callable()
+	Meta.gold_transport = Callable()
 
 
 # ── 成就 ───────────────────────────────────────────────────
@@ -381,9 +415,17 @@ func _test_adventure() -> void:
 	check(Meta.mission_unlocked("1-1"), "首关应默认解锁")
 	check(not Meta.mission_unlocked("1-3"), "第三关在没通关前置前不应解锁")
 	var g0 := Meta.gold
+	var pend_before_m := Meta.pending_count()
 	var res := Meta.clear_mission("1-1")
 	check(int(res.get("gold", 0)) > 0, "通关没给金币")
-	check(Meta.gold == g0 + int(res.get("gold", 0)), "通关金币没到账")
+	# 【RK-01/F2】首通奖励改走待入账：金币不本地加、卡不本地进收藏
+	check(Meta.gold == g0, "通关金币不应本地到账（应进待入账）")
+	check(Meta.pending_count() > pend_before_m, "通关奖励应产生待入账条目")
+	var has_mission_gold := false
+	for r in Meta.pending_rewards:
+		if str(r.get("kind")) == "gold" and str(r.get("payload", {}).get("id", "")) == "mission_1-1":
+			has_mission_gold = true
+	check(has_mission_gold, "通关金币待入账应带 mission_1-1 reward_id")
 	check(Meta.cleared_missions.has("1-1"), "通关记录没写进去")
 	check(Meta.mission_unlocked("1-2"), "通关首关后第二关应解锁")
 	check(int(Meta.stats.get("chaptersCleared", 0)) >= 0, "章节进度字段缺失")
@@ -1037,7 +1079,14 @@ func _test_art() -> void:
 func _test_font() -> void:
 	print("[cloud]")
 	var pd := Cloud.to_player_data()
-	check(pd.has("gold") and pd.has("rankScore") and pd.has("unlockedCards"), "云存档缺少 PlayerData 字段")
+	# 【RK-02 / F14】整包 PUT 不再携带资金与战绩字段（服务端权威，客户端
+	# 上传它们就是刷档通道）；收藏/英雄/卡背等资产仍要上报。
+	check(not pd.has("gold") and not pd.has("gems") and not pd.has("rankScore")
+			and not pd.has("stats") and not pd.has("totalMatches"),
+			"云存档不得携带 gold/gems/rankScore/stats（RK-02/F14）")
+	check(pd.has("unlockedCards"), "云存档缺少 unlockedCards")
+	var api_save_src := FileAccess.get_file_as_string("res://scripts/net/api_client.gd")
+	check(api_save_src.contains("baseVersion"), "云存档 PUT 必须带 baseVersion 乐观锁（RK-02/S-04）")
 	# 英雄是逐个买的，上报的必须是真实归属，不能无脑塞满 21 位：
 	# 塞满会让服务端存档永远「全英雄」，购买记录失去意义，
 	# 也会把免费英雄带给读同一份存档的 Flutter 端。
@@ -1357,10 +1406,14 @@ func _test_pending_payment() -> void:
 	# balance/sync（本地挣的钱后台看不到）、ad-event（广告零收益无法归因）、
 	# 以及埋点 platform 无法区分是哪套客户端。
 	var api_src2 := FileAccess.get_file_as_string("res://scripts/net/api_client.gd")
-	check(api_src2.contains("/api/balance/sync"),
-			"接口对齐：必须调 balance/sync，否则对战奖励只存在本地")
+	# 【RK-01/F2】旧口径已反转：客户端禁止上报余额入账（无限铸币通道）。
+	check(not api_src2.contains("/api/balance/sync"),
+			"RK-01：客户端不得再 POST /api/balance/sync")
 	check(api_src2.contains("func sync_balance"),
-			"接口对齐：sync_balance 方法必须存在")
+			"接口对齐：sync_balance 方法必须存在（拒绝语义）")
+	var refused: Dictionary = await Api.sync_balance(99999, 99999)
+	check(bool(refused.get("refused", false)) and not bool(refused.get("ok", true)),
+			"RK-01：sync_balance 必须拒绝上报（本地造值→服务端入账已封）")
 
 	var ad_src := FileAccess.get_file_as_string("res://scripts/net/ad_service.gd")
 	check(ad_src.contains("/api/ad-event"),
@@ -1550,13 +1603,36 @@ func _test_pending_payment() -> void:
 	check(Meta.gems == gems_before_bad, "分解：服务端拒绝时不能加钻，实际 %d" % Meta.gems)
 
 	# 网络失败 → 回落本地记账（不该让玩家拆不了卡）
+	# 【RK-19/F1】口径已反转：网络失败不再「本地扣卡本地发钻」（那是刷钻
+	# 闭环的第一层）。改为记待入账队列，联网后由服务端账本幂等入账。
 	Meta.disenchant_transport = func(_id: String, _g: int, _go: int) -> Dictionary:
 		return {}
 	var gems_before_net := Meta.gems
 	var net := await Meta.disenchant_card(dc)
 	check(bool(net.get("ok", false)), "分解：网络失败应回落本地并成功")
-	check(Meta.gems == gems_before_net + Meta.DISENCHANT_GEMS,
-			"分解：网络失败应回落本地加 %d 钻，实际 %d" % [Meta.DISENCHANT_GEMS, Meta.gems])
+	check(net.has("pending"), "分解：网络失败应返回 pending（待入账）")
+	check(Meta.gems == gems_before_net,
+			"分解：网络失败不得本地加钻（RK-19/F1），实际 %d" % Meta.gems)
+	check(int(Meta.card_count(dc)) == 1, "分解：网络失败不得本地扣卡（云档 PUT 闭环）")
+	check(Meta.pending_count() > 0,
+			"分解：网络失败应产生待入账（此前 %d 条）" % (Meta.pending_count() - 1))
+	var last_row: Dictionary = Meta.pending_rewards[Meta.pending_rewards.size() - 1]
+	check(str(last_row.get("kind")) == "disenchant" \
+			and str(last_row.get("payload", {}).get("item")) == dc,
+			"分解：网络失败应产生一条 disenchant 待入账")
+	# flush 重放：注入成功 → 服务端扣卡发钻，本地跟随权威值
+	# （gold 传输层注入为失败：match gold 属真实网络，测试只放行 disenchant）
+	Meta.disenchant_transport = func(_id: String, _g: int, _go: int) -> Dictionary:
+		return {"success": true, "gems": 12345, "gold": 678}
+	Meta.gold_transport = func(_n: int, _d: String) -> Dictionary:
+		return {"success": false}
+	Meta.spend_sync_enabled = true
+	var fr2: Dictionary = await Meta.flush_pending()
+	Meta.spend_sync_enabled = false
+	Meta.gold_transport = Callable()
+	check(int(fr2.get("flushed", 0)) == 1, "disenchant 待入账应被 flush 重放")
+	check(Meta.gems == 12345, "flush 后钻石应对齐服务端权威值，实际 %d" % Meta.gems)
+	check(int(Meta.card_count(dc)) == 0, "flush 后本地卡应被扣减（跟随服务端）")
 	Meta.disenchant_transport = Callable()
 	Meta.collection.erase(dc)
 

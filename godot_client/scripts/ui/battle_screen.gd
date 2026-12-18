@@ -63,6 +63,13 @@ var _pause_overlay: Control
 
 # 回合计时：源里玩家回合 20 秒，超时自动结束回合（_startTurnTimer / _updateTimer）
 const TURN_SECONDS := 20
+
+## 新手保护（UX-2）：前 3 局回合时间放宽到 40s——20s 对没读过规则的玩家
+## 是主要劝退点（三团评审 UX-2「阻断」）。第 4 局起回到 20s。
+func _turn_budget() -> int:
+	if int(Meta.stats.get("totalMatches", 0)) < 3:
+		return 40
+	return TURN_SECONDS
 var _turn_left: float = 0.0
 var _countdown_pulsing := false
 var _fatigue_warned := false
@@ -155,6 +162,10 @@ func _analytics_ctx() -> Dictionary:
 
 ## 玩家回合 20 秒倒计时：超时按「结束回合」处理，与源一致
 func _process(delta: float) -> void:
+	# ST-08/C04：切后台回来那一帧 delta 可能是几十秒——原样扣会把玩家的
+	# 回合瞬间烧光、按超时判负。前台计时用 clamp 到单帧上限；
+	# 真正的「挂机时长」由 NOTIFICATION_APPLICATION_* 事件另算（不在本帧）。
+	delta = minf(delta, 0.1)
 	_update_aim()
 	if engine == null or _result_shown or engine.state.is_ended():
 		return
@@ -165,7 +176,7 @@ func _process(delta: float) -> void:
 	var owner := str(engine.state.turn_number)
 	if owner != _turn_owner:
 		_turn_owner = owner
-		_turn_left = float(TURN_SECONDS)
+		_turn_left = float(_turn_budget())
 		_countdown_pulsing = false
 		if _fuse_bar != null:
 			_fuse_bar.value = 1.0
@@ -178,7 +189,7 @@ func _process(delta: float) -> void:
 				(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD))
 		# 引信随时间燃短；颜色与数字同步三级变化
 		if _fuse_bar != null:
-			_fuse_bar.value = clampf(_turn_left / float(TURN_SECONDS), 0.0, 1.0)
+			_fuse_bar.value = clampf(_turn_left / float(_turn_budget()), 0.0, 1.0)
 			_fuse_fill.bg_color = UI.CRIMSON if _turn_left <= 5.0 else \
 					(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD)
 		if _turn_left <= 5.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
@@ -442,12 +453,12 @@ func _midline() -> Control:
 	row.add_child(_hint)
 
 	var log_btn := UI.ghost_button(Locale.t("game.battle_log", {}, "Battle log"), UI.FS_SMALL)
-	log_btn.custom_minimum_size = Vector2(64, 38)
+	log_btn.custom_minimum_size = Vector2(64, UI.touch_min_h(38))
 	log_btn.pressed.connect(_toggle_log)
 	row.add_child(log_btn)
 
 	var quit := UI.ghost_button(Locale.t("game.exit", {}, "Quit"), UI.FS_SMALL)
-	quit.custom_minimum_size = Vector2(64, 38)
+	quit.custom_minimum_size = Vector2(64, UI.touch_min_h(38))
 	quit.pressed.connect(_confirm_exit)
 	row.add_child(quit)
 	return bar
@@ -458,7 +469,7 @@ func _bottom_bar() -> Control:
 	row.custom_minimum_size = Vector2(0, 46)
 
 	_weapon_btn = UI.button(Locale.t("game.weapon_attack", {}, "Weapon"), UI.FS_SMALL)
-	_weapon_btn.custom_minimum_size = Vector2(0, 40)
+	_weapon_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(40))
 	_weapon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_weapon_btn.pressed.connect(_on_weapon_attack)
 	row.add_child(_weapon_btn)
@@ -508,7 +519,7 @@ func _bottom_bar() -> Control:
 	row.add_child(_power_btn)
 
 	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
-	_end_btn.custom_minimum_size = Vector2(0, 40)
+	_end_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(40))
 	_end_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_btn.size_flags_stretch_ratio = 1.4
 	_end_btn.pressed.connect(_on_end_turn)
@@ -520,7 +531,7 @@ func _bottom_bar() -> Control:
 	row.add_child(_ai_phase_label)
 
 	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_SMALL)
-	_pause_btn.custom_minimum_size = Vector2(62, 40)
+	_pause_btn.custom_minimum_size = Vector2(62, UI.touch_min_h(40))
 	_pause_btn.pressed.connect(_toggle_pause)
 	row.add_child(_pause_btn)
 
@@ -635,7 +646,7 @@ func _confirm_exit() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var yes := UI.primary_button(Locale.t("game.confirm_exit_action" if pk_warn else "common.confirm",
 			{}, "Confirm"))
-	yes.custom_minimum_size = Vector2(140, 44)
+	yes.custom_minimum_size = Vector2(140, UI.touch_min_h(44))
 	yes.pressed.connect(func() -> void:
 		overlay.queue_free()
 		if pk_warn:
@@ -643,7 +654,7 @@ func _confirm_exit() -> void:
 		Router.go("menu"))
 	row.add_child(yes)
 	var no := UI.button(Locale.t("common.cancel", {}, "Cancel"))
-	no.custom_minimum_size = Vector2(140, 44)
+	no.custom_minimum_size = Vector2(140, UI.touch_min_h(44))
 	no.pressed.connect(func() -> void: overlay.queue_free())
 	row.add_child(no)
 	overlay.body.add_child(row)
@@ -2075,10 +2086,11 @@ func _spawn_float(text: String, color: Color, at: Vector2) -> void:
 func _report_online_result(won: bool, draw: bool) -> void:
 	if draw:
 		return
-	var prof: Dictionary = await Api.report_match(won)
-	if prof.has("elo"):
-		Meta.rating = int(prof.get("elo", Meta.rating))
-		Meta.save_game()
+	# 【RK-03 / RK-14 / 终裁 F4】过渡期联机一律「不计分练习」：
+	# 禁止客户端以本地胜负调 update-stats 写 ELO/战绩/奖励——
+	# 双方各跑本地引擎、各判胜负，谁上报谁说了算就是刷分通道。
+	# 服务端权威 game_end + match_id 校验落地后恢复排位（服务端改造项）。
+	pass
 
 
 # ── 换牌 / 发现 / 结算 ─────────────────────────────────────
@@ -2193,6 +2205,10 @@ func _show_result() -> void:
 	SaveData.record_result(won, draw)
 	if _online:
 		_report_online_result(won, draw)
+	if Api.has_account():
+		# F2：结算后立即尝试重放待入账奖励（联网时服务端账本入账，
+		# 离线时留在队列，回来后由 online_changed / 下次结算触发）。
+		Meta.flush_pending()
 
 	# 元系统结算：冒险关走通关奖励，普通对局走胜场奖励 + ELO + 战令 XP
 	var reward_lines: Array[String] = []
@@ -2231,37 +2247,50 @@ func _show_result() -> void:
 			if not first_clear:
 				reward_lines.append(Locale.t("adventure.cleared", {}, "Cleared"))
 	else:
-		var gold_before := Meta.gold
-		unlocked = Meta.record_match({
-			"won": won,
-			"hero_id": my_hero_id,
-			"damage": _damage_dealt,
-			"duration": _elapsed_seconds(),
-		})
-		_last_reward_gold = maxi(0, Meta.gold - gold_before)
-		_last_reward_rarity = Enums.COMMON
-		if won:
-			# 之前这里只写「奖励」两个字，玩家看不到到底拿了多少
-			# （实测赢了 +121 金币，面板上没有任何数字）。改成给具体数额。
-			if _last_reward_gold > 0:
-				reward_lines.append("+%d %s" % [_last_reward_gold,
-						Locale.t("common.gold", {}, "Gold")])
-			reward_lines.append(Locale.t("game.reward_card_added", {},
-					"1 card added to your collection"))
-		if not draw:
+		if _online:
+			# 【RK-03 / F4】联机过渡期不计分：不记战绩、不发 ELO/成就/奖励。
+			reward_lines.append(Locale.t("game.practice_noscore", {},
+					"Practice match — ranked rewards disabled"))
+		else:
+			unlocked = Meta.record_match({
+				"won": won,
+				"hero_id": my_hero_id,
+				"damage": _damage_dealt,
+				"duration": _elapsed_seconds(),
+			})
+			_last_reward_gold = Meta.last_match_pending_gold
+			_last_reward_rarity = Enums.COMMON
+			if won:
+				# 之前这里只写「奖励」两个字，玩家看不到到底拿了多少
+				# （实测赢了 +121 金币，面板上没有任何数字）。改成给具体数额。
+				# F1/F2 后奖励走待入账：金币入账以服务端为准，这里标明。
+				if _last_reward_gold > 0:
+					reward_lines.append("+%d %s" % [_last_reward_gold,
+							Locale.t("common.gold", {}, "Gold")])
+				reward_lines.append(Locale.t("game.reward_card_added", {},
+						"1 card added to your collection"))
+			elif not draw:
+				# 【UX-9】失败保底：小额金币安慰（待入账）+ 下一步引导
+				reward_lines.append(Locale.t("game.consolation",
+						{"gold": str(Meta.CONSOLATION_GOLD)},
+						"Consolation +{gold} gold (pending sync)"))
+				reward_lines.append(Locale.t("game.next_step_hint", {},
+						"Tip: try the Adventure or upgrade your deck"))
+		if not draw and not _online:
 			reward_lines.append("%s %+d" % [Locale.t("leaderboard.rank", {}, "ELO"),
 					int(Meta.history[0].get("change", 0)) if not Meta.history.is_empty() else 0])
+		if Meta.pending_count() > 0:
+			reward_lines.append(Locale.t("game.pending_settle", {"count": str(Meta.pending_count())},
+					"%d reward(s) waiting to sync" % Meta.pending_count()))
 
 	for a in unlocked:
 		reward_lines.append("%s %s" % [Locale.t("achievement.unlocked", {}, "Achievement unlocked!"),
 				Locale.t("achievement.%s.name" % str(a.get("id", "")), {}, str(a.get("id", "")))])
 	# 打完一局就一笔勾销（源 AbandonPenalty.clearOnFinish）
 	Meta.clear_abandon()
-	# 把这一局挣到的金币报给服务端对账。
-	# 对局奖励是本地直接加的，没有独立入账接口；不报的话后台永远看不到这些钱，
-	# 换设备、重装就白打了。服务端只补正差，重复调用不会重复入账。
+	# 【RK-01/F2】不再向服务端上报本地余额（sync_balance 已禁用）。
+	# 本局奖励已进待入账队列，由 flush_pending 走服务端奖励接口入账。
 	if Api.has_account():
-		Api.sync_balance(Meta.gems, Meta.gold)
 		# 把这一局写进服务端 matches 表。以前只报金币和（联机时的）ELO，
 		# 服务端一条对局记录都没有：客服收到「我明明赢了」查不到任何依据，
 		# 换设备后对局历史也全丢。
@@ -2272,6 +2301,8 @@ func _show_result() -> void:
 			"won": won, "draw": draw, "heroId": my_hero_id,
 			"damage": _damage_dealt, "duration": _elapsed_seconds(),
 			"mode": mode,
+			# SEC-10：服务端按 match_id 幂等收终局；离线局为空串。
+			"matchId": _match_id,
 			"rewardGold": _last_reward_gold,
 		})
 
@@ -2366,31 +2397,37 @@ func _show_result() -> void:
 
 ## 源端 `_claimDoubleReward`：先播完激励视频才发；发的是
 ## 「再给一份金币 + 同稀有度随机一张随从卡」，不是把分数翻倍。
-## 按钮在点击时立刻置灰（源端同样如此，失败也只弹提示，不给第二次机会）。
+## 【C-07/PR-02 修复】失败不再永久锁死：只在广告播放期间置灰，
+## 失败恢复可点、文案回到「重试」；成功才写「已翻倍」。
+## 【RK-01/F2】金币与卡牌不再本地发放，进待入账队列由服务端账本入账。
 func _claim_double_reward(_overlay: Overlay, btn: Button) -> void:
 	btn.disabled = true
-	btn.text = Locale.t("game.reward_doubled", {}, "Rewards doubled")
 	if not await AdService.show_rewarded(AdService.PLACEMENT_GOLD_BONUS):
 		_battle_toast(Locale.t("game.ad_failed", {}, "Ad not completed"))
+		btn.disabled = false
+		btn.text = Locale.t("game.ad_retry", {}, "Retry")
 		return
+	btn.text = Locale.t("game.reward_doubled", {}, "Rewards doubled")
 	var extra_gold := _last_reward_gold
 	if extra_gold > 0:
-		# 看广告拿的金币也要落到服务端账本，否则本地涨了、后台没有，
-		# 换设备就白看一次广告。服务端成功时用它给的权威余额，避免本地虚高。
-		var ad := await Api.add_gold(extra_gold, "看广告奖励")
+		# 服务端成功才直接对齐；失败/离线一律排队，不本地造钱（RK-07）。
+		var ad := await Api.add_gold(extra_gold, "reward:ad_gold_%d"
+				% int(Time.get_unix_time_from_system() * 1000.0))
 		if bool(ad.get("success", false)) and ad.has("gold"):
 			Meta.gold = int(ad.get("gold", Meta.gold))
 			Meta.currency_changed.emit(Meta.gold, Meta.gems, Meta.dust)
 			Meta.save_game()
 		else:
-			Meta.add_gold(extra_gold)
+			Meta.queue_pending("gold", {"amount": extra_gold,
+					"id": "ad_gold_%d" % int(Time.get_unix_time_from_system() * 1000.0)})
 	var pool: Array = []
 	for c in Database.all_cards():
 		if c.is_minion() and c.rarity == _last_reward_rarity:
 			pool.append(c)
 	if not pool.is_empty():
 		var pick: CardData = pool[int(Time.get_unix_time_from_system()) % pool.size()]
-		Meta.grant_card(pick.base_id)
+		Meta.queue_pending("card", {"item": pick.base_id,
+				"id": "ad_card_%d" % int(Time.get_unix_time_from_system() * 1000.0)})
 	_battle_toast(Locale.t("game.reward_doubled", {}, "Rewards doubled") +
 			(" +%d %s" % [extra_gold, Locale.t("common.gold", {}, "Gold")]))
 
@@ -2403,8 +2440,8 @@ func _battle_toast(text: String) -> void:
 	l.position = Vector2(0, get_viewport_rect().size.y * 0.18)
 	add_child(l)
 	var tween := create_tween()
-	tween.tween_interval(1.2)
-	tween.tween_property(l, "modulate:a", 0.0, 0.6)
+	tween.tween_interval(UI.motion_duration(1.2))
+	tween.tween_property(l, "modulate:a", 0.0, UI.motion_duration(0.6))
 	tween.tween_callback(func() -> void: l.queue_free())
 
 

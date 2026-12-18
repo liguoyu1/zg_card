@@ -130,8 +130,9 @@ export default defineEventHandler(async (event) => {
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
-      const { baseId, gems, gold } = await readBody(event);
-      return await disenchantPlayerCard(token.playerId, String(baseId || ''), Number(gems) || 0, Number(gold) || 0);
+      const { baseId, gems, gold, rewardId } = await readBody(event);
+      return await disenchantPlayerCard(token.playerId, String(baseId || ''),
+        Number(gems) || 0, Number(gold) || 0, String(rewardId || ''));
     }
 
     if (path === '/api/match/record' && method === 'POST') {
@@ -172,8 +173,9 @@ export default defineEventHandler(async (event) => {
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
-      const { won, opponentRating } = await readBody(event);
-      const updated = await updatePlayerStats(token.playerId, Boolean(won), Number(opponentRating) || undefined);
+      const { won, opponentRating, matchId } = await readBody(event);
+      const updated = await updatePlayerStats(token.playerId, Boolean(won),
+        Number(opponentRating) || undefined, String(matchId || ''));
       if (!updated) return { error: 'player not found' };
       // 只回客户端需要的字段，别把整行 Player 甩出去
       return {
@@ -269,8 +271,9 @@ export default defineEventHandler(async (event) => {
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
-      const { gemsCost, goldReward } = await readBody(event);
-      return await exchangeCurrency(token.playerId, Number(gemsCost) || 0, Number(goldReward) || 0);
+      const { gemsCost, goldReward, rewardId } = await readBody(event);
+      return await exchangeCurrency(token.playerId, Number(gemsCost) || 0,
+        Number(goldReward) || 0, String(rewardId || ''));
     }
 
     if (method === 'POST' && path.endsWith('/balance/sync')) {
@@ -289,9 +292,15 @@ export default defineEventHandler(async (event) => {
       if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
       const token = verifyToken(auth.slice(7));
       if (!token) return { error: 'Invalid token' };
-      const { odID, save } = await readBody(event);
+      const { odID, save, baseUpdatedAt, baseVersion } = await readBody(event);
       if (odID !== token.playerId) return { error: 'Forbidden' };
-      return await savePlayerArchive(odID, save);
+      const result = await savePlayerArchive(odID, save,
+        String(baseUpdatedAt || ''), Number(baseVersion) || 0);
+      if (result && (result as any).conflict) {
+        setResponseStatus(event, 409);
+        return { error: 'save version conflict', serverUpdatedAt: (result as any).serverUpdatedAt };
+      }
+      return result;
     }
 
     if (method === 'POST' && (path === '/api/shop/buy-card' || path === '/api/shop/buy-hero' || path === '/api/shop/buy-cardback')) {
@@ -341,8 +350,17 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === 'POST' && path.endsWith('/balance/add-gold')) {
-      const { odID, amount, detail } = await readBody(event);
-      return await addGold(odID, amount, detail);
+      // 【SEC-15 / RK-01】加金币是入账接口，必须鉴权：身份只认 token，
+      // 不再相信 body 里自报的 odID（否则任何人一条 curl 就能给任意玩家加钱）。
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
+      const { odID, amount, detail, rewardId } = await readBody(event);
+      // 允许 body 省略 odID（用 token 身份）；若显式带了却与 token 不符，拒绝。
+      if (odID && String(odID) !== token.playerId) return { error: 'Forbidden' };
+      return await addGold(token.playerId, Number(amount) || 0,
+        String(detail || ''), String(rewardId || ''), reqCtx(event));
     }
 
     if (method === 'POST' && path.endsWith('/balance/spend-gold')) {

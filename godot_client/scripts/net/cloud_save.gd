@@ -173,20 +173,16 @@ func to_player_data() -> Dictionary:
 		"id": Api.player_id,
 		"name": Api.player_name,
 		"level": 1,
-		"exp": int(Meta.stats.get("bpXp", 0)),
-		"gold": Meta.gold,
-		"gems": Meta.gems,
-		"rankScore": Meta.rating,
-		"rank": 1,
+		# RK-02 / F14（取 A）：整包 PUT 不再携带资金与战绩字段。
+		# gold/gems/rankScore/stats 是服务端权威数据，客户端上传它们就是
+		# 「本地造值→覆盖服务端」的刷钻通道。缺字段时服务端应保留自己
+		# 的权威值（若服务端 schema 强制要求这些字段，属服务端改造项）。
 		"unlockedHeroes": heroes,
 		"unlockedCards": cards,
 		"achievedMedals": medals,
 		"deckSlots": {"slot_1": 0},
 		"lastLogin": Time.get_datetime_string_from_system().replace(" ", "T"),
-		"totalMatches": int(Meta.stats.get("totalMatches", 0)),
-		"winCount": int(Meta.stats.get("winCount", 0)),
 		"firstRun": false,
-		"stats": Meta.stats,
 		"lastTrialWeek": 0,
 		"starterSeeded": true,
 	}

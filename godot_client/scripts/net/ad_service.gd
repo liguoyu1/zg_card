@@ -25,6 +25,11 @@ const PLACEMENT_INTERSTITIAL := "ad_interstitial"
 const IOS_DIR_NAME := "zg_ads"
 ## Web 端最短展示时长：智能链接没有完播回调，用时长保护避免误触秒关
 const WEB_MIN_SECONDS := 5.0
+## 【RK-08 / 版本硬门禁】Web 激励视频发奖开关。
+## 智能链接「打开链接+等 5s」没有平台完播凭证，伪造 window 钩子即可白拿
+## 奖励（广告主 eCPM 是真金白银）。在广告平台 S2S 回调/服务端凭证校验
+## 落地之前，Web 激励一律不发奖（结果上报 no_verify，报表可观测）。
+const WEB_REWARDED_ENABLED := false
 ## 等待 SDK 回调的上限（含加载时间）
 const AD_TIMEOUT_SEC := 90.0
 const POLL_STEP := 0.25
@@ -183,6 +188,13 @@ static func _web_call(name: String) -> bool:
 
 
 static func _web_rewarded(_placement: String) -> bool:
+	# F10：广告脚本与埋点同一期同意门控——未同意不拉起广告。
+	if not (SaveData != null and SaveData.consent_granted()):
+		_last_outcome = "consent"
+		return false
+	if not WEB_REWARDED_ENABLED:
+		_last_outcome = "no_verify"
+		return false
 	# 广告拦截 / 匿名代理（VPN）时智能链接只会打开拦截页，提前判定，不给假奖励
 	var blocked: Variant = JavaScriptBridge.eval(
 		"!!(window.__zgAdUnavailable && window.__zgAdUnavailable())", true)

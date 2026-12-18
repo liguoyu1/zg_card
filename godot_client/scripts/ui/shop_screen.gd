@@ -83,6 +83,15 @@ func _build() -> void:
 	_rebuild_body()
 	_settle_pending_payment()
 
+	# F3：常驻「刷新订单」手动入口。有在途订单时（含伪造 cancel 场景）
+	# 玩家随时可以手动再对一次账，不依赖自动回跳通知。
+	if not SaveData.pending_payment().is_empty():
+		var refresh := UI.ghost_button(Locale.t("shop.refresh_order", {}, "Refresh order status"),
+				UI.FS_SMALL)
+		refresh.custom_minimum_size = Vector2(0, 40)
+		refresh.pressed.connect(func() -> void: _on_pay_window_closed())
+		content.add_child(refresh)
+
 
 ## 支付窗口关闭 → 立刻去问服务端这笔单子成没成。
 ## 只问一次不够：Xsolla 的到账可能晚几秒，所以按间隔多试几次，
@@ -91,7 +100,9 @@ func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
 	if not is_inside_tree():
 		return
 	if status.contains("cancel") or status == "fail":
-		SaveData.clear_pending_payment()
+		# F3：取消通知只记录（cancel_noticed），不清盘——Web 上伪造
+		# status=cancel 的消息不再能抹掉待结算单。清盘只认服务端终态。
+		SaveData.notice_payment_cancel()
 		toast(Locale.t("shop.pay_canceled", {}, "Payment canceled"))
 		_rebuild_body()
 		return
@@ -151,7 +162,14 @@ func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
 		if not is_inside_tree():
 			return
 
-	SaveData.clear_pending_payment()
+	if settled:
+		# 服务端确认入账 → SETTLED → close 放行
+		SaveData.mark_payment_settled()
+		SaveData.clear_pending_payment()
+	else:
+		# 未知/未到账：保单不清（SEC-01/14），状态标 paid_unsettled，
+		# 「刷新订单」入口继续可用
+		SaveData.mark_payment_paid_unsettled()
 	_refresh_currency()
 	_rebuild_body()
 	_show_payment_result((Meta.gems - before) if settled else 0)
@@ -171,7 +189,8 @@ func _settle_pending_payment() -> void:
 	# Xsolla 明确说取消了：别再装作处理中，直接告诉玩家没扣钱。
 	var st := str(ret.get("status", "")).to_lower()
 	if st.contains("cancel"):
-		SaveData.clear_pending_payment()
+		# F3：URL status 不迁移状态、不清盘（伪造参数/重放都无副作用）。
+		SaveData.notice_payment_cancel()
 		toast(Locale.t("shop.pay_canceled", {}, "Payment canceled, nothing was charged"))
 		return
 	toast(Locale.t("shop.settling", {}, "Checking your payment..."))
@@ -419,7 +438,13 @@ func _on_buy_gems(sku: String) -> void:
 					# Web 走的是同页跳转，这行执行不到——那边靠页面重载后
 					# _settle_pending_payment() 从存档里捡回来，见本文件 _build 末尾。
 					var got: int = await Iap.poll_balance()
-					SaveData.clear_pending_payment()
+					if got > 0:
+						# 服务端确认到账 → SETTLED → 才允许清盘（F3 唯一 close）
+						SaveData.mark_payment_settled()
+						SaveData.clear_pending_payment()
+					else:
+						# 查到但没到账 = 未知：保单不清（SEC-01/14）
+						SaveData.mark_payment_paid_unsettled()
 					if got > 0:
 						_refresh_currency()
 					_show_payment_result(got)
@@ -773,13 +798,13 @@ func _ask_currency(asset_id: String, gold_price: int, gem_price: int,
 			UI.FS_SMALL, UI.TEXT_DIM))
 	var row := UI.hbox(10)
 	var gold_btn := UI.button("%s %d" % [Locale.t("common.gold", {}, "Gold"), gold_price])
-	gold_btn.custom_minimum_size = Vector2(0, 46)
+	gold_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(46))
 	gold_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gold_btn.pressed.connect(func() -> void:
 		_close_overlay()
 		on_pick.call("gold"))
 	var gem_btn := UI.button("%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gem_price])
-	gem_btn.custom_minimum_size = Vector2(0, 46)
+	gem_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(46))
 	gem_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gem_btn.pressed.connect(func() -> void:
 		_close_overlay()
@@ -803,14 +828,14 @@ func _claim_checkin(btn: Button) -> void:
 		_reward_sfx()
 		var gained := int(res.get("gold", 0)) + int(res.get("bonus", 0))
 		# 服务端已经在 /api/checkin 里加了金币并写了流水，这里绝不能再
-		# Meta.add_gold(gained) —— 那会把同一笔奖励发两遍，本地金币虚高。
+		# 本地加一次金币 —— 那会把同一笔奖励发两遍，本地金币虚高。
 		# 用服务端返回的 goldTotal 做权威对齐；本地只记一条供离线查看。
 		if res.has("goldTotal"):
 			Meta.gold = int(res.get("goldTotal", Meta.gold))
 			Meta.currency_changed.emit(Meta.gold, Meta.gems, Meta.dust)
 			Meta.save_game()
-		else:
-			Meta.add_gold(gained)
+		# 【SEC-08/RK-07】缺 goldTotal 时不本地 add_gold 兜底（造值通道已封）；
+		# 服务端已入账，余额以下一次服务端对齐为准。
 		Meta.log_txn("checkin", gained, "gold", "daily")
 		btn.text = Locale.t("shop.checked_in", {}, "Checked in today")
 		# 服务端重复签到返回 already:true / gold:0，之前照常 toast「+0 金币」，

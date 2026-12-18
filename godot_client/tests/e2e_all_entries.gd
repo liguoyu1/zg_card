@@ -29,6 +29,17 @@ func _restore() -> void:
 		DirAccess.rename_absolute(b, p)
 
 ## 跑一个入口：记服务端余额 → 调真实入口 → 再读服务端，验证减少且本地一致
+## 服务端存档里已拥有的卡背集合（避免挑到「服务端已有」的候选假失败）
+func _server_owned_cardbacks() -> Dictionary:
+	var out := {}
+	var sv := await Api.save_download()
+	var rpd: Variant = sv.get("playerData", null)
+	if rpd is Dictionary and (rpd as Dictionary).get("unlockedCardbacks", null) is Array:
+		for x in (rpd as Dictionary)["unlockedCardbacks"]:
+			out[str(x)] = true
+	return out
+
+
 func _probe(label: String, action: Callable) -> void:
 	var b0: Dictionary = await Api.balance()
 	var s0 := int(b0.get("gems", -1))
@@ -54,10 +65,13 @@ func _ready() -> void:
 	var r: Dictionary = await Api.login("sandbox_test@wscard.games", "Sandbox123456")
 	check(bool(r.get("ok", false)), "登录成功")
 
-	# 1) 卡背（钻石）：挑一个没拥有且买得起的
+	# 1) 卡背（钻石）：挑一个「本地和服务端都没拥有」且买得起的。
+	# 只看本地会挑到服务端已有的 → 「已拥有」不扣款，余额比对假失败。
+	var server_owned := await _server_owned_cardbacks()
 	var cb := ""
 	for id in CardBackDefs.ids():
-		if not Meta.cardbacks.has(id) and int(CardBackDefs.spec(id).get("gems", 0)) > 0:
+		if not Meta.cardbacks.has(id) and not server_owned.has(id) \
+				and int(CardBackDefs.spec(id).get("gems", 0)) > 0:
 			cb = id
 			break
 	if cb != "":

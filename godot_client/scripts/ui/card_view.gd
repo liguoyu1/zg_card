@@ -584,6 +584,8 @@ func _draw_keyword_chips(s: float, font: Font) -> void:
 
 
 ## 稀有度色阶与右上角菱形绘制
+## 【A11Y-2】几何二次编码：菱形数量 = 稀有度档位（1~4），色盲也能区分。
+## 之前只有颜色单一菱形——三套色并存且仅颜色编码，色盲不可分。
 func _rarity_draw(s: float, rarity: int) -> void:
 	var col := Color("#b9c2cc")   # common 白
 	if rarity == Enums.RARE:
@@ -592,15 +594,19 @@ func _rarity_draw(s: float, rarity: int) -> void:
 		col = Color("#a86fd6")    # epic 紫
 	elif rarity == Enums.LEGENDARY:
 		col = Color("#e8a33d")    # legendary 橙
-	var r := 5.5 * s
-	var c := Vector2(size.x - r - 6.0 * s, r + 6.0 * s)
-	var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0),
-			c + Vector2(0, r), c + Vector2(-r, 0)])
-	draw_colored_polygon(pts, col)
-	var pts2 := PackedVector2Array([c + Vector2(0, -r - 1.2 * s), c + Vector2(r + 1.2 * s, 0),
-			c + Vector2(0, r + 1.2 * s), c + Vector2(-r - 1.2 * s, 0)])
-	var line := PackedVector2Array([pts2[0], pts2[1], pts2[2], pts2[3], pts2[0]])
-	draw_polyline(line, Color(0, 0, 0, 0.4), maxf(1.0, 0.9 * s), true)
+	var r := 4.5 * s
+	var count := clampi(rarity + 1, 1, 4)
+	var total_w := (2.0 * r + 2.0 * s) * count
+	var x0 := size.x - r - 6.0 * s - total_w + (2.0 * r + 2.0 * s)
+	for i in count:
+		var c := Vector2(x0 + i * (2.0 * r + 2.0 * s), r + 6.0 * s)
+		var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0),
+				c + Vector2(0, r), c + Vector2(-r, 0)])
+		draw_colored_polygon(pts, col)
+		var pts2 := PackedVector2Array([c + Vector2(0, -r - 1.2 * s), c + Vector2(r + 1.2 * s, 0),
+				c + Vector2(0, r + 1.2 * s), c + Vector2(-r - 1.2 * s, 0)])
+		var line := PackedVector2Array([pts2[0], pts2[1], pts2[2], pts2[3], pts2[0]])
+		draw_polyline(line, Color(0, 0, 0, 0.4), maxf(1.0, 0.9 * s), true)
 
 
 ## 关键词短徽：走 Locale 短键（中文一字徽「战嘲亡盾…」），缺 key 回落拉丁码。

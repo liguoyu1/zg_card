@@ -97,7 +97,10 @@ func _row(index: int, q: Dictionary) -> Control:
 			if not got.is_empty():
 				# 领取奖励是唯一的现金流入动作，之前只有 toast 没有声音
 				Audio.play_sfx("gold", 0.04)
-				toast("+%d %s" % [int(got.get("gold", 0)), Locale.t("common.gold", {}, "Gold")])
+				# RK-01/F2：金币走待入账（服务端账本入账），toast 如实标注
+				toast("+%d %s · %s" % [int(got.get("gold", 0)),
+						Locale.t("common.gold", {}, "Gold"),
+						Locale.t("common.pending_note", {}, "pending sync")])
 			_rebuild())
 		foot.add_child(claim)
 	else:

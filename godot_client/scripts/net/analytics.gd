@@ -18,6 +18,16 @@ const CRITICAL := ["app_boot", "home_ready", "battle_begin"]
 
 var enabled := true
 
+## 同意门控（RK-10 / F10 / SEC-12）：未同意/拒绝时——
+##   · track() 只进本地最小队列（无身份字段，队列上限 30）；
+##   · _flush / sendBeacon 镜像 / day_return 全部不发；
+##   · 同意后立即补发积压队列。
+## 身份字段（clientId/accountId）只在 flush 时拼接，未同意时永远不会出网。
+var consented := false
+
+## 未同意时的本地最小队列上限（同意后统一补发）
+const PRE_CONSENT_MAX := 30
+
 var _queue: Array = []
 var _flushing := false
 var _boot_msec := 0
@@ -26,6 +36,7 @@ var _miss_keys: Array[String] = []
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_boot_msec = Time.get_ticks_msec()
+	consented = SaveData.consent_granted()
 	_install_web_unload_hook()
 	track("app_boot", {})
 	_log_returning_visitor.call_deferred()
@@ -39,8 +50,11 @@ func track(event: String, params: Dictionary = {}) -> void:
 		"params": _sanitize(params),
 		"ts": int(Time.get_unix_time_from_system() * 1000.0),
 	})
-	if _queue.size() > MAX_QUEUE:
+	if _queue.size() > (PRE_CONSENT_MAX if not consented else MAX_QUEUE):
 		_queue.pop_front()
+	if not consented:
+		# 未同意：只排队，零出网（SEC-12）
+		return
 	if CRITICAL.has(event):
 		_flush()
 	else:
@@ -66,7 +80,9 @@ func flush() -> void:
 	await _flush()
 
 func _flush() -> void:
-	if _queue.is_empty() or _flushing or not enabled:
+	if not consented or not enabled:
+		return
+	if _queue.is_empty() or _flushing:
 		return
 	_flushing = true
 	var batch := _queue.duplicate()
@@ -123,7 +139,7 @@ func _sanitize(params: Dictionary) -> Dictionary:
 const _VISIT_FILE := "user://analytics.json"
 
 func _log_returning_visitor() -> void:
-	if not enabled:
+	if not enabled or not consented:
 		return
 	var d := {}
 	if FileAccess.file_exists(_VISIT_FILE):
@@ -176,7 +192,8 @@ if (!window.__gdAnalyticsHooked) {
 
 
 func _mirror_pending() -> void:
-	if not OS.has_feature("web"):
+	# 未同意时不镜像：beacon 请求体会带 clientId/accountId（身份外泄）。
+	if not OS.has_feature("web") or not consented:
 		return
 	if _queue.is_empty():
 		JavaScriptBridge.eval("window.__gdPendingBody = null;", true)
@@ -195,3 +212,12 @@ func _mirror_pending() -> void:
 		body["accountId"] = pid
 	var js := "window.__gdPendingBody = " + JSON.stringify(body) + ";"
 	JavaScriptBridge.eval(js, true)
+
+
+## 设置页/首启弹窗调这个。同意后立即补发积压事件。
+func set_consent(v: bool) -> void:
+	SaveData.set_consent(v)
+	consented = v
+	if v:
+		_log_returning_visitor()
+		_flush()

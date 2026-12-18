@@ -134,7 +134,7 @@ func _mount_main_nav() -> void:
 func topbar(title_text: String, back_to: String = "menu") -> HBoxContainer:
 	var row := UI.hbox(18)
 	var back := UI.button("‹ " + Locale.t("common.back", {}, "Back"))
-	back.custom_minimum_size = Vector2(120, 42)
+	back.custom_minimum_size = Vector2(120, UI.touch_min_h(42))
 	back.pressed.connect(func() -> void: Router.go(back_to))
 	row.add_child(back)
 	var t := UI.title(title_text, UI.FS_H2, UI.GOLD)
@@ -155,6 +155,6 @@ func toast(text: String) -> void:
 	box.add_child(l)
 	layer.add_child(box)
 	var tween := create_tween()
-	tween.tween_interval(1.4)
-	tween.tween_property(box, "modulate:a", 0.0, 0.4)
+	tween.tween_interval(UI.motion_duration(1.4))
+	tween.tween_property(box, "modulate:a", 0.0, UI.motion_duration(0.4))
 	tween.tween_callback(func() -> void: layer.queue_free())

@@ -39,13 +39,21 @@ var ping_ms: int = 0
 var _req: HTTPRequest = null
 var _queue: Array = []
 var _busy: bool = false
+var _busy_since: int = 0
+## 最近一次 save_version() 读到的服务端版本（unix 秒）；0 = 尚未对齐。
+## save_upload 用它做 baseVersion 乐观锁（RK-02 / S-04 / F14）。
+var _last_base_version: int = 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var env := OS.get_environment("ZG_API_BASE")
-	if env != "":
+	# RK-16：正式构建不允许用环境变量改 API 基址（桌面端可被环境注入）。
+	# 只有 debug 构建（编辑器/开发跑）保留对拍能力。
+	if env != "" and OS.is_debug_build():
 		base_url = env.trim_suffix("/")
+	elif env != "":
+		push_warning("ZG_API_BASE 在正式构建中被忽略（RK-16）")
 	device_id = _load_or_make_device_id()
 	_load_account()
 
@@ -395,7 +403,14 @@ func poll_actions(match_id: String, after: int) -> Array:
 func save_upload(save: Dictionary) -> bool:
 	if not has_account():
 		return false
-	var res := await request("PUT", "/api/save", {"odID": player_id, "save": save}, true)
+	# RK-02 / S-04 / F14：上传带 baseVersion（乐观锁）。服务端据此拒绝
+	# 「拿旧版本整包覆盖新版本」的并发写；409 时调用方应先拉云端合并再重传。
+	var body := {"odID": player_id, "save": save}
+	if _last_base_version > 0:
+		body["baseVersion"] = _last_base_version
+	var res := await request("PUT", "/api/save", body, true)
+	if int(res.get("code", 0)) == 409:
+		last_error = "save_conflict"
 	return _ok(res)
 
 
@@ -423,7 +438,9 @@ func save_version() -> int:
 	var iso := str(res["data"].get("updatedAt", ""))
 	if iso == "":
 		return 0
-	return int(Time.get_unix_time_from_datetime_string(iso.replace("Z", "")))
+	var ver := int(Time.get_unix_time_from_datetime_string(iso.replace("Z", "")))
+	_last_base_version = ver
+	return ver
 
 
 ## 扣费要真的写到服务端。
@@ -444,10 +461,13 @@ func spend_gold(amount: int, detail: String = "") -> Dictionary:
 ## 分解卡牌：服务端校验「确实拥有」后扣卡 + 发钻发金 + 记流水。
 ## 不接这个接口的话，本地 +5 钻是凭空造的 —— syncBalance 明确拒绝客户端
 ## 上报的钻石，所以本地和服务端会永久分叉，换设备分解出来的钻就没了。
-func disenchant_card(base_id: String, gems: int, gold: int) -> Dictionary:
+func disenchant_card(base_id: String, gems: int, gold: int, reward_id: String = "") -> Dictionary:
 	if player_id == "":
 		return {}
-	var res := await post("/api/card/disenchant", {"baseId": base_id, "gems": gems, "gold": gold}, true)
+	var body := {"baseId": base_id, "gems": gems, "gold": gold}
+	if reward_id != "":
+		body["rewardId"] = reward_id
+	var res := await post("/api/card/disenchant", body, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
 ## 服务端直接发金币（原子加钱 + 记流水）。
@@ -459,17 +479,15 @@ func add_gold(amount: int, detail: String = "") -> Dictionary:
 	var res := await post("/api/balance/add-gold", {"odID": player_id, "amount": amount, "detail": detail}, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
-## 余额对账：把本地余额报给服务端，服务端只补正差（本地多于服务端才入账），
-## 负差忽略。用于「对战奖励、任务奖励、离线收益」这类本地先加、没有独立接口的进账。
+## 余额对账：【已禁用，RK-01 / 终裁 F2】。
 ##
-## 不传就永远不会对齐：本地挣的钱后台看不到，换设备就丢。
+## 旧实现把本地余额报给服务端、服务端补正差——那等于「本地造值→服务端入账」
+## 的无限铸币通道（改内存/改档就能刷钻）。资金入账唯一合法通道是服务端自己的
+## 接口（add-gold / verify-iap / payment webhook / 服务端结算），客户端一律
+## 不再上报余额。保留函数体是为了让残留调用点编译通过并在日志里留痕。
 func sync_balance(gems: int, gold: int) -> Dictionary:
-	if player_id == "":
-		return {}
-	var res := await request("POST", "/api/balance/sync",
-			{"odID": player_id, "gems": gems, "gold": gold}, true)
-	var data: Variant = res.get("data", null)
-	return data if data is Dictionary else {}
+	push_warning("sync_balance 已禁用（RK-01/F2）：客户端禁止上报余额入账")
+	return {"ok": false, "refused": true}
 
 ## 扣费公共实现。currency 是返回体里回传余额的字段名（gems / gold）。
 func _spend(kind: String, currency: String, amount: int, detail: String) -> Dictionary:
@@ -519,8 +537,11 @@ func transactions(days: int = 0) -> Array:
 	return rows if rows is Array else []
 
 
-func exchange(gems_cost: int, gold_reward: int) -> Dictionary:
-	var res := await post("/api/balance/exchange", {"gemsCost": gems_cost, "goldReward": gold_reward}, true)
+func exchange(gems_cost: int, gold_reward: int, reward_id: String = "") -> Dictionary:
+	var body := {"gemsCost": gems_cost, "goldReward": gold_reward}
+	if reward_id != "":
+		body["rewardId"] = reward_id
+	var res := await post("/api/balance/exchange", body, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
 
@@ -562,19 +583,27 @@ func unlock_premium(cost: int) -> Dictionary:
 func buy_asset(kind: String, asset_id: String, cost: int, currency: String = "gold") -> Dictionary:
 	var path := "/api/shop/buy-hero" if kind == "hero" else ("/api/shop/buy-cardback" if kind == "cardback" else "/api/shop/buy-card")
 	var res := await post(path, {"assetId": asset_id, "cost": cost, "currency": currency}, true)
-	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+	# 业务错误（HTTP 200 + data.error，如 "already owned" / "insufficient gems"）
+	# 也要原样上交：_perform 会把带 error 的 data 标成 ok:false，
+	# 直接丢弃 data 会让调用方把「已拥有」误判成「网络错误」。
+	var data: Variant = res.get("data", null)
+	return data if data is Dictionary else {}
 
 
 ## 创建 Xsolla 支付令牌，返回 {"url": "https://..."}。
 ## 与源端 POST /api/payment/create-token 一致：body {odID, sku}
-func create_payment_token(sku: String) -> Dictionary:
+func create_payment_token(sku: String, nonce: String = "") -> Dictionary:
 	if not has_account():
 		return {}
 	# sandbox：Web 版默认要沙盒（不真扣钱），服务端按这个字段决定 paystation 域名，
 	# 不传则回落到服务端的 XSOLLA_SANDBOX 环境变量（线上 Flutter 版不受影响）
+	# F3：nonce 随 returnUrl 传给支付回跳页，回跳通知必须原样带回（防伪造）。
+	var ret := payment_return_url()
+	if nonce != "":
+		ret += ("&" if ret.contains("?") else "?") + "nonce=" + nonce.uri_encode()
 	var res := await post("/api/payment/create-token",
 			{"odID": player_id, "sku": sku,
-			 "returnUrl": payment_return_url()}, true)
+			 "returnUrl": ret}, true)
 	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
 
 
@@ -730,9 +759,18 @@ func post(path: String, body: Dictionary = {}, auth: bool = false) -> Dictionary
 
 ## 统一入口：串行排队，返回 {ok, code, data}
 func request(method: String, path: String, body = null, auth: bool = false, timeout: float = DEFAULT_TIMEOUT) -> Dictionary:
-	while _busy:
+	# ST-06/C02：等待队列上限 30s。_perform 的槽位超时负责单请求卡死；
+	# 这里防的是「_busy 被异常路径留在 true、后续请求无限排队」。
+	var waited_ms := 0
+	while _busy and waited_ms < 30000:
 		await get_tree().create_timer(0.02).timeout
+		waited_ms += 20
+	if _busy:
+		# 等待超时：认为上一个请求已经死了，强制复位再继续
+		# （宁可并发一次也不能让全站请求永远排不上）。
+		push_warning("请求队列等待超时，强制复位 _busy（ST-06）")
 	_busy = true
+	_busy_since = Time.get_ticks_msec()
 	var url := base_url + path
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
 	if auth and token != "":

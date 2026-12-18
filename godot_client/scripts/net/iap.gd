@@ -65,14 +65,18 @@ func buy_gems(sku: String) -> Dictionary:
 	# 出问题才有可追溯的账单主体。iOS 走 App Store 匿名会话，不受这条限制。
 	if not Api.has_paid_account():
 		return {"ok": false, "reason": "need_account"}
-	var res := await Api.create_payment_token(sku)
+	# F3：一次性 nonce 在发起支付前生成——它只存本地存档，不发给别人；
+	# 支付回跳页会原样带回来，mfPayReturn/postMessage 通知必须带同一个值
+	# 才算可信（伪造通知拿不到它）。
+	var nonce := _new_pay_nonce()
+	var res := await Api.create_payment_token(sku, nonce)
 	if res.is_empty() or str(res.get("url", "")) == "":
 		return {"ok": false, "reason": "gateway"}
 	var url := str(res["url"])
 	# 落盘「这次支付从什么时候开始」，作为对账兜底：
 	# 万一支付窗口被拦、玩家又在别的窗口付了款，回来还能凭它查一次结果。
 	SaveData.set_pending_payment(
-			int(Time.get_unix_time_from_system() * 1000), sku, str(res.get("orderId", "")))
+			int(Time.get_unix_time_from_system() * 1000), sku, str(res.get("orderId", "")), nonce)
 	if AppConfig.is_web:
 		# Web 开独立窗口，游戏原地不动。同页跳转会把整个游戏重启一遍，
 		# 牌局、当前页面、未提交的操作全丢——那是设计缺陷，不是可接受的交互。
@@ -90,6 +94,14 @@ func buy_gems(sku: String) -> Dictionary:
 		_paying_now = true
 		OS.shell_open(url)
 	return {"ok": true, "channel": "xsolla", "url": url, "pending": true}
+
+
+func _new_pay_nonce() -> String:
+	var bytes := PackedByteArray()
+	bytes.resize(12)
+	for i in bytes.size():
+		bytes[i] = randi() % 256
+	return bytes.hex_encode()
 
 
 ## iOS 内购全流程。任一环节失败都返回明确 reason，商店页据此给不同提示：
@@ -203,12 +215,21 @@ func _install_pay_return_hook() -> void:
 	if not Engine.has_singleton("JavaScriptBridge"):
 		return
 	var js := Engine.get_singleton("JavaScriptBridge")
+	# F3：postMessage origin 白名单。消息只接受「游戏站点自己」的
+	# pay-return 页发来的；其它任何页面（包括伪造页）直接丢弃。
+	var game_origin: Variant = JavaScriptBridge.eval("window.location.origin", true)
+	var allowed := [
+		str(game_origin),
+		"https://wscard.games", "https://www.wscard.games",
+	]
+	var allowed_js := JSON.stringify(allowed)
 	# 回调带参：pay-return 页会把 invoice 和 status 传进来，用来直接定位订单。
 	# 之前这里丢掉了参数，只能靠存档里的时间戳盲查。
 	_pay_return_hook = js.call("create_callback", func(args: Array) -> void:
 		var inv := str(args[0]) if args.size() > 0 else ""
 		var st := str(args[1]) if args.size() > 1 else ""
-		_on_pay_window_closed(inv, st))
+		var nc := str(args[2]) if args.size() > 2 else ""
+		_on_pay_window_closed(inv, st, nc))
 	# 先放一个占位，真正的函数引用随后覆盖它。占位的作用是让支付窗口
 	# 在极早期（Godot 还没初始化完）调过来时不会抛异常。
 	js.call("eval", "window.mfPayReturn = window.mfPayReturn || function(){ return true; };", false)
@@ -218,23 +239,30 @@ func _install_pay_return_hook() -> void:
 	js.call("eval", """
 		if (!window.__zgPayMsgBound) {
 			window.__zgPayMsgBound = true;
+			var __zgAllowedOrigins = %ALLOWED%;
 			window.addEventListener('message', function(ev){
+				if (__zgAllowedOrigins.indexOf(ev.origin) === -1) return;
 				var d = ev.data;
 				if (!d || d.source !== 'zgcard-pay') return;
 				try {
-					if (window.mfPayReturn) window.mfPayReturn(d.invoice || '', d.status || '');
+					if (window.mfPayReturn) window.mfPayReturn(d.invoice || '', d.status || '', d.nonce || '');
 				} catch (e) {}
 			});
 		}
-	""", false)
+	""".replace("%ALLOWED%", allowed_js), false)
 
 ## 支付窗口给了结果（或只是关掉了）。
 ##
 ## 不能再用 _paying_now 当闸门：页面一旦重载，这个内存标志就是 false，
 ## 信号永远发不出去，于是「数据库有钻、界面不动」。
 ## 改成看存档里有没有待结算单——那是落盘的，重载后依然在。
-func _on_pay_window_closed(invoice: String = "", status: String = "") -> void:
+func _on_pay_window_closed(invoice: String = "", status: String = "", nonce: String = "") -> void:
 	var pending := not SaveData.pending_payment().is_empty()
+	# F3：nonce 校验。存档里有 nonce 而通知没带/带错 → 一律当伪造处理，
+	# 不触发对账（对账只认服务端，不认消息本身，所以这里丢了也不影响真单）。
+	var want := str(SaveData.pending_payment().get("nonce", ""))
+	if want != "" and nonce != want:
+		return
 	if not _paying_now and not pending:
 		return
 	_paying_now = false
@@ -357,5 +385,12 @@ func settle_pending_payment() -> Dictionary:
 				gained = Meta.sync_balance_from_server(int(server["gems"]), "xsolla", "payment")
 			break
 		await get_tree().create_timer(SETTLE_WAIT).timeout
-	SaveData.clear_pending_payment()
+	if settled:
+		# 状态机（F3）：服务端已确认入账 → SETTLED → 才允许 close 清盘。
+		SaveData.mark_payment_settled()
+		SaveData.clear_pending_payment()
+	else:
+		# 查询失败/未入账 = 未知：不清盘（SEC-01/SEC-14），标记 paid_unsettled，
+		# 留给「刷新订单」手动入口或下次回店时再查。
+		SaveData.mark_payment_paid_unsettled()
 	return {"gained": gained, "settled": settled}

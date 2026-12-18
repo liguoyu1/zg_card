@@ -209,7 +209,41 @@ func _feedback_panel() -> Control:
 			Locale.t("general.vibrate_hint", {}, "Light haptics in battle")))
 	box.add_child(_switch_row("motion", Locale.t("general.motion", {}, "Screen transitions"),
 			Locale.t("general.motion_hint", {}, "Turn off to skip the fade")))
+	# F10：同意可撤回——这里是正式开关（首启弹窗也写同一份设置）。
+	box.add_child(_consent_row())
+	# UX-1：教学可重开（重看三步教学）
+	var replay := UI.ghost_button(Locale.t("settings.replay_tutorial", {}, "Replay tutorial"))
+	replay.custom_minimum_size = Vector2(0, UI.touch_min_h(40))
+	replay.pressed.connect(func() -> void:
+		Meta.tutorial_done = false
+		Meta.save_game()
+		toast(Locale.t("settings.replay_tutorial_done", {},
+				"Tutorial will show on the main menu")))
+	box.add_child(replay)
 	return panel
+
+
+## 数据上报同意开关。三态存储，开关只呈现「当前是否允许」；
+## 默认（未询问）按关闭展示，打开即视为正式同意并补发积压事件。
+func _consent_row() -> Control:
+	var row := UI.hbox(12)
+	var col := UI.vbox(1)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(UI.label(Locale.t("settings.data_consent", {}, "Usage data"),
+			UI.FS_SMALL, UI.TEXT))
+	col.add_child(UI.label(Locale.t("settings.data_consent_hint", {},
+			"Off = no analytics and no web ad rewards"), UI.FS_TINY, UI.TEXT_DIM))
+	row.add_child(col)
+	var toggle := CheckButton.new()
+	toggle.button_pressed = SaveData.consent_granted()
+	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	toggle.toggled.connect(func(on: bool) -> void:
+		Analytics.set_consent(on))
+	UI.wire_click(toggle)
+	row.add_child(toggle)
+	return row
 
 
 func _switch_row(key: String, text: String, hint: String) -> Control:
@@ -244,7 +278,7 @@ func _slider_row(key: String, text: String) -> Control:
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.value = float(SaveData.get_setting(key, 0.8))
-	slider.custom_minimum_size = Vector2(180, 28)
+	slider.custom_minimum_size = Vector2(180, 38)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var value_label := UI.label("%d%%" % int(slider.value * 100), UI.FS_SMALL, UI.TEXT_DIM,

@@ -38,15 +38,19 @@ const JADE := Color("#6a998d")
 const BLOOD := Color("#d27565")
 const OK_GREEN := Color("#6fa36b")
 
+## 【C-05 / A11Y-1】职业色已按 WCAG AA 提亮：旧值在最亮底 PANEL_LIGHT 上
+## 只有 2.1~4.4:1（7/8 不达标）。新值保持色相，在最亮底上 ≥5.1:1、
+## 卡面 CARD_BG 上 ≥5.9:1（2026-12-17 实算，脚本见审计报告）。
+## 注意：这些颜色同时用作文字前景与图形描边，改前请复算三档底色。
 const CLASS_COLORS := {
-	"bingjia": Color("#9d3f33"),
-	"fajia": Color("#3f5b7a"),
-	"rujia": Color("#a8863f"),
-	"daojia": Color("#3e7a6b"),
-	"mojia": Color("#8a6a3a"),
-	"yinyangjia": Color("#6a4f8a"),
-	"zonghengjia": Color("#2f6b73"),
-	"neutral": Color("#5a6270"),
+	"bingjia": Color("#e07a5f"),
+	"fajia": Color("#7fa3d8"),
+	"rujia": Color("#d4a94e"),
+	"daojia": Color("#5fb8a2"),
+	"mojia": Color("#c9a05a"),
+	"yinyangjia": Color("#a888d4"),
+	"zonghengjia": Color("#58b0bd"),
+	"neutral": Color("#9aa3b5"),
 }
 
 # ── 圆角阶梯 ───────────────────────────────────────────────
@@ -97,9 +101,31 @@ const EASE_ENTER_TYPE := Tween.EASE_OUT
 const EASE_PAGE := Tween.TRANS_CUBIC
 const EASE_PAGE_TYPE := Tween.EASE_IN_OUT
 
+## 【US-05 / A11Y-7】动效总闸。设置关掉动效时，所有 UI 补间时长被压成
+## 0.01s（立即到终值）。界面层的补间一律用 motion_duration() 包时长，
+## 不要再写死 MOTION_* 常量——否则关动效后仍会播放。
+static func motion_enabled() -> bool:
+	return bool(SaveData.get_setting("motion", true))
+
+
+static func motion_duration(seconds: float) -> float:
+	return 0.01 if not motion_enabled() else seconds
+
+
+## 【US-02 / A11Y-4】触屏最小可点目标：核心操作 61 逻辑 px 起步
+## （0.723 缩放下 ≈44pt）。桌面鼠标不放大，避免布局全面膨胀。
+## 关闭条件：390×844 真机实测所有核心按钮 ≥44pt（明日真机验证项）。
+const TOUCH_MIN := 61
+
+static func touch_min_h(base: int) -> int:
+	return maxi(base, TOUCH_MIN) if DisplayServer.is_touchscreen_available() else base
+
 ## 按规范建一个缓动 Tween：所有界面动效都应走这里，而不是各自 create_tween()
 static func tween_in(node: Node, kind: int = 0) -> Tween:
 	var tw := node.create_tween()
+	if not motion_enabled():
+		# US-05：关动效 = 立即到终值（时长压到 0.01，调用方写的 MOTION_* 不生效）
+		return tw.set_trans(Tween.TRANS_LINEAR).set_speed_scale(200.0)
 	match kind:
 		1:
 			tw.set_trans(EASE_PAGE).set_ease(EASE_PAGE_TYPE)
@@ -346,7 +372,9 @@ static func theme() -> Theme:
 	th.set_stylebox("hover", "Button", button_style("hover"))
 	th.set_stylebox("pressed", "Button", button_style("pressed"))
 	th.set_stylebox("disabled", "Button", stylebox(Color("#141a24"), 8, Color("#232c3a"), 1, 14))
-	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	# 【US-01】焦点环可见（键盘/手柄导航必需）：透明底 + 金描边，盖在 normal 上
+	th.set_stylebox("focus", "Button",
+			stylebox(Color(0, 0, 0, 0), UI.R_MD, UI.GOLD, 2, 14))
 	th.set_color("font_color", "Button", TEXT)
 	th.set_color("font_hover_color", "Button", GOLD)
 	th.set_color("font_pressed_color", "Button", GOLD)
@@ -391,7 +419,8 @@ static func theme() -> Theme:
 		th.set_stylebox("normal", cls, button_style("normal"))
 		th.set_stylebox("hover", cls, button_style("hover"))
 		th.set_stylebox("pressed", cls, button_style("pressed"))
-		th.set_stylebox("focus", cls, StyleBoxEmpty.new())
+		th.set_stylebox("focus", cls,
+				stylebox(Color(0, 0, 0, 0), UI.R_MD, UI.GOLD, 2, 14))
 		th.set_color("font_color", cls, TEXT)
 		th.set_color("font_hover_color", cls, GOLD)
 		th.set_font(cls, "font", ui_font())
@@ -486,12 +515,14 @@ static func wire_click(node: BaseButton) -> void:
 static func button(text: String, size: int = FS_BODY, accent: Color = GOLD) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, 44)
+	b.custom_minimum_size = Vector2(0, touch_min_h(44))
 	b.add_theme_font_size_override("font_size", size)
 	b.add_theme_color_override("font_color", TEXT)
 	b.add_theme_color_override("font_hover_color", accent)
 	b.add_theme_font_override("font", ui_font())
-	b.focus_mode = Control.FOCUS_NONE
+	# 【US-01】恢复键盘/手柄焦点链；触屏无键盘焦点概念，保持 NONE 防误触环
+	b.focus_mode = Control.FOCUS_NONE if DisplayServer.is_touchscreen_available() \
+			else Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	wire_click(b)
 	return b
@@ -545,7 +576,7 @@ static func primary_button(text: String) -> Button:
 	b.add_theme_color_override("font_color", Color("#1c1409"))
 	b.add_theme_color_override("font_hover_color", Color("#0b0e14"))
 	b.add_theme_color_override("font_pressed_color", Color("#0b0e14"))
-	b.custom_minimum_size = Vector2(0, 56)
+	b.custom_minimum_size = Vector2(0, touch_min_h(56))
 	return b
 
 
@@ -642,14 +673,18 @@ static func stat_chip(value: String, caption: String) -> Control:
 static func menu_row(icon: String, text: String, size: int = FS_SMALL) -> Button:
 	var b := Button.new()
 	b.text = ""
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_NONE if DisplayServer.is_touchscreen_available() \
+			else Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_stylebox_override("normal", row_style(Color(0, 0, 0, 0)))
 	b.add_theme_stylebox_override("hover", row_style(Color(0.78, 0.62, 0.35, 0.14)))
 	b.add_theme_stylebox_override("pressed", row_style(Color(0.78, 0.62, 0.35, 0.24)))
 	b.add_theme_stylebox_override("disabled", row_style(Color(0, 0, 0, 0)))
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	b.custom_minimum_size = Vector2(0, 44)
+	# 【US-01】menu_row 同样恢复焦点环（触屏保持无焦点）
+	b.add_theme_stylebox_override("focus",
+			stylebox(Color(0, 0, 0, 0), UI.R_MD, UI.GOLD, 1, 10)
+			if not DisplayServer.is_touchscreen_available() else StyleBoxEmpty.new())
+	b.custom_minimum_size = Vector2(0, touch_min_h(44))
 	wire_click(b)
 
 	var kind := IconPainter.kind_of(icon)
@@ -695,7 +730,8 @@ static func ghost_button(label_text: String, font_size: int = FS_SMALL) -> Butto
 	b.add_theme_stylebox_override("hover", stylebox(Color(GOLD, 0.12), 8, Color(GOLD, 0.55), 1, 6))
 	b.add_theme_stylebox_override("pressed", stylebox(Color(GOLD, 0.2), 8, GOLD, 1, 6))
 	b.add_theme_color_override("font_color", TEXT_DIM)
-	b.custom_minimum_size = Vector2(0, 38)
+	# 【US-02】触屏下幽灵按钮也要达到最小可点目标（桌面维持 38 紧凑）
+	b.custom_minimum_size = Vector2(0, touch_min_h(38))
 	return b
 
 

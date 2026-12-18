@@ -443,26 +443,55 @@ export async function setPlayerSandboxPayment(email: string, enabled: boolean) {
   return { id: updated.id, email: updated.email, sandboxPayment: updated.sandboxPayment };
 }
 
-export async function updatePlayerStats(playerId: string, won: boolean, opponentRating?: number) {
+export async function updatePlayerStats(
+  playerId: string,
+  won: boolean,
+  opponentRating?: number,
+  matchId?: string,
+): Promise<any> {
   const player = await prisma.player.findUnique({ where: { id: playerId } });
   if (!player) return null;
-  
+
+  // 【F4 / 权威化】带 matchId 时只认服务端 record_match 已落库的终局：
+  // 客户端不能再拿本地 won 布尔裸刷 ELO。一条 matchId 只能结算一次（幂等）。
+  // 不带 matchId 是线上 Flutter 的旧路径，保留兼容但记 anomaly 便于审计。
+  const mid = String(matchId || '').trim().slice(0, 64);
+  if (mid) {
+    const extId = `elo_apply:${mid}`;
+    if (await prisma.transaction.findFirst({ where: { externalId: extId } })) {
+      return { ...player, alreadyProcessed: true };
+    }
+    const match = await prisma.match.findFirst({ where: { id: mid, playerId } });
+    if (!match) return { error: 'match not found', rejected: true };
+    // 服务端判定胜负，不信客户端的 won
+    won = match.winnerId === playerId;
+    await prisma.transaction.create({
+      data: {
+        playerId, type: 'elo_apply', currency: 'gem', amount: 0,
+        balanceBefore: player.gems, balanceAfter: player.gems,
+        gemsAfter: player.gems, goldAfter: player.gold,
+        sku: mid, externalId: extId,
+        detail: `ELO 结算 match=${mid} won=${won}`, platform: 'web',
+      },
+    }).catch(() => {});
+  }
+
   let newElo = player.elo;
   if (opponentRating) {
     const { winnerNew } = calculateElo(won ? player.elo : opponentRating, won ? opponentRating : player.elo);
     newElo = winnerNew;
   }
-  
+
   const updated = await prisma.player.update({
     where: { id: playerId },
-    data: { 
-      wins: player.wins + (won ? 1 : 0), 
-      losses: player.losses + (won ? 0 : 1), 
-      elo: newElo, 
-      rank: calculateRank(newElo) 
+    data: {
+      wins: player.wins + (won ? 1 : 0),
+      losses: player.losses + (won ? 0 : 1),
+      elo: newElo,
+      rank: calculateRank(newElo)
     },
   });
-  
+
   await cacheDel(`player:${playerId}`);
   await cacheDel('leaderboard:top100');
   return updated;
@@ -476,8 +505,10 @@ export async function updatePlayerStats(playerId: string, won: boolean, opponent
  * 换设备后恢复。
  *
  * 只接收「这局发生了什么」的事实（胜负、英雄、伤害、时长、奖励），
- * 不在这里改余额 —— 金币走 syncBalance、ELO 走 updatePlayerStats，
- * 各管各的，避免同一笔钱被两条路径记两遍。
+ * **绝不在这里改余额** —— 金币只能走 addGold 幂等通道（客户端 pending 队列），
+ * ELO 走 updatePlayerStats（服务端按 matchId 校验），各管各的。
+ * 以前这里用「客户端上报的 rewardGold」直接写一条 earn_gold 流水，
+ * 与 pending 队列一起构成同一笔钱两条路径入账，污染周期榜单并可能双发。
  */
 export async function recordMatch(
   odID: string,
@@ -487,11 +518,29 @@ export async function recordMatch(
     mode?: string; rewardGold?: number; rewardCard?: string;
     eloBefore?: number; eloAfter?: number;
     heroClass?: string; opponentHero?: string; goldEarned?: number; isPk?: boolean;
+    matchId?: string;
   },
 ) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
+
+    // 【SEC-10】按客户端 match_id 幂等收终局：断线重连/双设备重复上报同一局，
+    // 绝不能记两局，更不能把同一笔奖励记两遍。matchId 为空（离线 AI 局）才新建。
+    const clientMatchId = String(data.matchId || '').trim().slice(0, 64);
+    if (clientMatchId) {
+      const extId = `match:${clientMatchId}`;
+      const dup = await prisma.transaction.findFirst({ where: { externalId: extId } });
+      if (dup) {
+        const existing = await prisma.match.findFirst({
+          where: { playerId: odID, mode: String(data.mode || 'ai').slice(0, 24) },
+          orderBy: { createdAt: 'desc' },
+        });
+        return { success: true, alreadyProcessed: true, matchId: existing?.id || '',
+          won: Boolean(data.won), draw: Boolean(data.draw), mode: String(data.mode || 'ai') };
+      }
+    }
+
     const won = Boolean(data.won);
     const draw = Boolean(data.draw);
     const gameMode = String(data.mode || (data.boss ? 'boss' : 'ai')).slice(0, 24);
@@ -514,21 +563,23 @@ export async function recordMatch(
         isPk: Boolean(data.isPk),
       },
     });
-    // 额外事实字段存不下（schema 没有），用流水表附带记录，方便按局追溯
-    if (Number(data.rewardGold) > 0 || data.rewardCard) {
-      await prisma.transaction.create({
-        data: {
-          playerId: odID, type: 'earn_gold', currency: 'gold',
-          amount: Math.max(0, Math.floor(Number(data.rewardGold) || 0)),
-          balanceAfter: player.gold,
-          detail: `对局奖励 ${won ? '胜' : (draw ? '平' : '负')}`
-            + (data.heroId ? ` hero=${data.heroId}` : '')
-            + (data.rewardCard ? ` card=${data.rewardCard}` : '')
-            + ` match=${row.id}`,
-          platform: 'web',
-        },
-      }).catch(() => {});
-    }
+    // 【F2/F4】对局奖励金币一律走 addGold 幂等通道（客户端 pending 队列），
+    // 这里只写一条 amount=0 的 match_record 幂等标记流水，不再碰余额、
+    // 也不再写 earn_gold —— 杜绝同一笔钱双路径入账污染周期榜单。
+    await prisma.transaction.create({
+      data: {
+        playerId: odID, type: 'match_record', currency: 'gold', amount: 0,
+        balanceBefore: player.gold, balanceAfter: player.gold,
+        gemsAfter: player.gems, goldAfter: player.gold,
+        sku: clientMatchId || undefined,
+        externalId: clientMatchId ? `match:${clientMatchId}` : null,
+        detail: `对局记录 ${won ? '胜' : (draw ? '平' : '负')}`
+          + (data.heroId ? ` hero=${data.heroId}` : '')
+          + (data.rewardCard ? ` card=${data.rewardCard}` : '')
+          + ` match=${row.id}`,
+        platform: 'web',
+      },
+    }).catch(() => {});
     return {
       success: true, matchId: row.id,
       won, draw, mode: gameMode,
@@ -1002,14 +1053,34 @@ export async function addGems(odID: string, amount: number, detail: string = '',
 }
 
 /** 钻石→金币兑换（单事务：扣钻石+发金币+双流水），并发冲突时返回 error 由客户端重试 */
-export async function exchangeCurrency(odID: string, gemsCost: number, goldReward: number) {
+export async function exchangeCurrency(
+  odID: string,
+  gemsCost: number,
+  goldReward: number,
+  rewardId: string = '',
+) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
     const cost = Math.max(0, Math.floor(Number(gemsCost) || 0));
     const reward = Math.max(0, Math.floor(Number(goldReward) || 0));
-    if (player.gems < cost) return { error: 'insufficient gems', gems: player.gems };
     if (reward <= 0 || cost <= 0) return { error: 'invalid amount' };
+
+    // 【F2 / SEC-16】离线兑换走 pending 队列重放，带客户端稳定 reward_id。
+    // 断线重连 / 双设备会重复投递，这里按 externalId 幂等，绝不二次扣钻加钱。
+    // 幂等键必须用客户端的 reward_id，不能用「金额」推导——同一笔金额可以合法兑换多次。
+    const extId = rewardId
+      ? (String(rewardId).startsWith('exchange:') ? String(rewardId) : `exchange:${rewardId}`)
+      : '';
+    if (extId) {
+      const dup = await prisma.transaction.findFirst({ where: { externalId: extId } });
+      if (dup) return {
+        success: true, alreadyProcessed: true,
+        gems: player.gems, gold: player.gold, balanceVersion: player.balanceVersion,
+      };
+    }
+
+    if (player.gems < cost) return { error: 'insufficient gems', gems: player.gems };
     const newGems = player.gems - cost;
     const newGold = player.gold + reward;
     await prisma.$transaction([
@@ -1018,10 +1089,10 @@ export async function exchangeCurrency(odID: string, gemsCost: number, goldRewar
         data: { gems: newGems, gold: newGold, balanceVersion: { increment: 1 } },
       }),
       prisma.transaction.create({
-        data: { playerId: odID, type: 'spend_gems', currency: 'gem', amount: -cost, balanceAfter: newGems, detail: `兑换${reward}金币`, platform: 'web' },
+        data: { playerId: odID, type: 'spend_gems', currency: 'gem', amount: -cost, balanceBefore: player.gems, balanceAfter: newGems, gemsAfter: newGems, goldAfter: newGold, detail: `兑换${reward}金币`, externalId: extId || null, platform: 'web' },
       }),
       prisma.transaction.create({
-        data: { playerId: odID, type: 'earn_gold', currency: 'gold', amount: reward, balanceAfter: newGold, detail: '钻石兑换', platform: 'web' },
+        data: { playerId: odID, type: 'earn_gold', currency: 'gold', amount: reward, balanceBefore: player.gold, balanceAfter: newGold, gemsAfter: newGems, goldAfter: newGold, detail: '钻石兑换', platform: 'web' },
       }),
     ]);
     return { success: true, gems: newGems, gold: newGold, balanceVersion: player.balanceVersion + 1 };
@@ -1051,46 +1122,39 @@ export async function syncBalance(odID: string, gems?: number, gold?: number) {
     if (!player) return { error: 'player not found' };
     const clientGems = Math.max(0, Math.floor(Number(gems) || 0));
     const clientGold = Math.max(0, Math.floor(Number(gold) || 0));
+    // 【RK-01 / 终裁 F2】本接口彻底改为只读：一律不认客户端上报的余额。
+    // 资金入账的唯一合法通道是服务端自有业务接口（add-gold 幂等 / verify-iap /
+    // payment webhook / 服务端结算 / 签到），每一条都带服务端凭据或幂等键。
+    // 历史上这里对 gold 保留「正差补入账 + 单日封顶」，等于开放一个任意加金币接口：
+    // 持有合法 token 的客户端改一下内存就能刷钱，封顶只是把一次刷钱的上限抬高而已。
+    // 现在正差一律拒绝并记 anomaly 供检测；余额永远返回服务端权威值。
     const gemDelta = clientGems - player.gems;
     const goldDelta = clientGold - player.gold;
-
-    // 钻石：一律不认客户端的加账。钻石只能来自充值回调与签到等有服务端凭据的路径。
-    // （历史上这里会把客户端上报的正差补进余额，导致「买英雄扣款 1 秒后被同步退回」，
-    //   玩家点几下就凭空多出几万钻。）
-    if (gemDelta > 0) {
+    if (gemDelta > 0 || goldDelta > 0) {
       await prisma.transaction.create({
-        data: { playerId: odID, type: 'sync_rejected', currency: 'gem', amount: 0, balanceAfter: player.gems, detail: `拒绝客户端加钻请求 +${gemDelta}`, platform: 'web', anomaly: 'gem_inflation_attempt' },
+        data: {
+          playerId: odID,
+          type: 'sync_rejected',
+          currency: goldDelta > 0 ? 'gold' : 'gem',
+          amount: 0,
+          balanceBefore: player.gold,
+          balanceAfter: player.gold,
+          gemsAfter: player.gems,
+          goldAfter: player.gold,
+          detail: `拒绝客户端余额上报（gem+${gemDelta} / gold+${goldDelta}）`,
+          platform: 'web',
+          anomaly: 'client_balance_report_rejected',
+        },
       }).catch(() => {});
     }
-
-    // 金币：对局奖励仍由客户端计算，保留正差入账，但必须限制在合理的单次与每日额度内，
-    // 否则等于开放一个任意加金币的接口。
-    const GOLD_SINGLE_CAP = 1000;
-    const GOLD_DAILY_CAP = 8000;
-    let creditable = 0;
-    if (goldDelta > 0) {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todaySum = await prisma.transaction.aggregate({
-        where: { playerId: odID, type: 'earn_gold', createdAt: { gte: todayStart } },
-        _sum: { amount: true },
-      });
-      const used = Number(todaySum._sum.amount || 0);
-      const room = Math.max(0, GOLD_DAILY_CAP - used);
-      creditable = Math.min(goldDelta, GOLD_SINGLE_CAP, room);
-    }
-
-    if (creditable > 0) {
-      await prisma.$transaction([
-        prisma.player.update({ where: { id: odID }, data: { gold: { increment: creditable }, balanceVersion: { increment: 1 } } }),
-        prisma.transaction.create({
-          data: { playerId: odID, type: 'earn_gold', currency: 'gold', amount: creditable, balanceAfter: player.gold + creditable, detail: '客户端同步（对局奖励）', platform: 'web' },
-        }),
-      ]);
-    }
-
-    const fresh = await prisma.player.findUnique({ where: { id: odID } });
-    return { success: true, gems: fresh?.gems ?? player.gems, gold: fresh?.gold ?? player.gold, balanceVersion: fresh?.balanceVersion ?? player.balanceVersion, goldCredited: creditable };
+    return {
+      success: true,
+      refused: true,
+      gems: player.gems,
+      gold: player.gold,
+      balanceVersion: player.balanceVersion,
+      goldCredited: 0,
+    };
   } catch (e: any) {
     return { error: e.message || 'sync balance failed' };
   }
@@ -1111,12 +1175,22 @@ export async function disenchantPlayerCard(
   baseId: string,
   gems: number,
   gold: number,
+  rewardId: string = '',
 ) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
     const id = String(baseId || '').trim();
     if (!id) return { error: 'invalid card' };
+    // 【RK-19/SEC-15/16】分解重放幂等：断线重连或双设备重复投递同一 reward_id，
+    // 绝不能二次扣卡二次发钻。externalId 与 addGold / addGemsFromXsolla 同语义。
+    const extId = rewardId
+      ? (String(rewardId).startsWith('disenchant:') ? String(rewardId) : `disenchant:${rewardId}`)
+      : '';
+    if (extId) {
+      const dup = await prisma.transaction.findFirst({ where: { externalId: extId } });
+      if (dup) return { success: true, alreadyProcessed: true, gems: player.gems, gold: player.gold };
+    }
     const gemReward = Math.max(0, Math.floor(Number(gems) || 0));
     const goldReward = Math.max(0, Math.floor(Number(gold) || 0));
 
@@ -1139,8 +1213,9 @@ export async function disenchantPlayerCard(
       prisma.transaction.create({
         data: {
           playerId: odID, type: 'card_disenchant', currency: 'gem',
-          amount: gemReward, balanceAfter: newGems,
-          sku: id,
+          amount: gemReward, balanceBefore: player.gems, balanceAfter: newGems,
+          gemsAfter: newGems, goldAfter: newGold,
+          sku: id, externalId: extId || null,
           detail: `分解卡牌 ${id}（+${goldReward}金）`, platform: 'web',
         },
       }),
@@ -1252,7 +1327,12 @@ export async function purchasePlayerAsset(
 }
 
 /** 保存玩家存档（PlayerData + Collection + 战斗历史） */
-export async function savePlayerArchive(odID: string, data: any) {
+export async function savePlayerArchive(
+  odID: string,
+  data: any,
+  baseUpdatedAt: string = '',
+  baseVersion: number = 0,
+) {
   try {
     if (!data || typeof data !== 'object') return { error: 'Invalid save data' };
     // 默认档（新设备刚进来、还没开局）不上传 —— 与 Flutter 版一致：
@@ -1280,6 +1360,31 @@ export async function savePlayerArchive(odID: string, data: any) {
     // 会把所有人写成全英雄。识别方式很直接 —— 上传列表恰好等于全英雄目录
     // 就判定为旧客户端，保留库里那份；其余情况取并集（只增不减）。
     const existing = await prisma.playerSave.findUnique({ where: { playerId: odID } });
+
+    // 【多端覆盖防护】可选乐观锁：客户端带上它上次拉取到的版本标记，
+    // 云端已被别的设备更新过就返回 conflict（路由转 409），让客户端先拉取合并，
+    // 而不是静默把另一台设备的进度冲掉。旧客户端不传 → 行为不变。
+    // 兼容两种协议：baseVersion(unix 秒整数，Godot 客户端当前发的) 与
+    // baseUpdatedAt(ISO 字符串)。二者任一命中即可。
+    const baseIso = String(baseUpdatedAt || '').trim();
+    const serverIso = existing ? existing.updatedAt.toISOString() : '';
+    if (existing && (baseIso || baseVersion > 0)) {
+      const serverSec = Math.floor(existing.updatedAt.getTime() / 1000);
+      const isoMatches = baseIso !== '' && baseIso === serverIso;
+      const secMatches = baseVersion > 0 && baseVersion === serverSec;
+      if (!isoMatches && !secMatches) {
+        return {
+          conflict: true,
+          error: 'save version conflict',
+          serverUpdatedAt: serverIso,
+          serverVersion: serverSec,
+        };
+      }
+    }
+
+    // 【存档白名单】资金与战绩是服务端权威（Player 表），不接受客户端整包改写。
+    // 旧客户端上传里若带这些字段，只保留在存档的展示副本，绝不参与任何入账。
+    // 这里只做字段收敛，不删除客户端自有进度字段。
     const existingPd = (existing?.data as any)?.playerData;
     const stored: string[] = Array.isArray(existingPd?.unlockedHeroes)
       ? (existingPd.unlockedHeroes as string[])
@@ -1423,21 +1528,65 @@ export async function spendGems(
   }
 }
 
-export async function addGold(odID: string, amount: number, detail: string = '') {
+/**
+ * 服务端权威加金币（客户端待入账队列 flush 的落点）。
+ *
+ * 【RK-01/F2 / SEC-15/16】客户端不再本地造钱，任务/成就/战令/分解/兑换/对局
+ * 奖励统统带一个稳定 reward_id 进 pending 队列，联网后由本接口入账。
+ * 因此这里必须幂等：同一 reward_id 重放（断线重连、双设备、用户狂点）只加一次。
+ * 幂等键走 Transaction.externalId（已有 @@index），与 Xsolla/IAP 复用同一套语义。
+ *
+ * amount 必须有服务端上限：这是 defense-in-depth，真正的额度判断在业务方
+ * （谁有资格发这笔奖励）。上限只保证「即便业务方被绕过，单次也不会铸出天量金币」。
+ */
+export async function addGold(
+  odID: string,
+  amount: number,
+  detail: string = '',
+  rewardId: string = '',
+  ctx: TxnContext = {},
+) {
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
-    const newBalance = player.gold + amount;
+    const n = Math.floor(Number(amount) || 0);
+    if (n <= 0) return { error: 'invalid amount' };
+    // 单笔硬上限（保底/任务/战令/对局奖励都远低于此；挡住手滑或伪造的巨额）
+    const GOLD_SINGLE_CAP = 5000;
+    if (n > GOLD_SINGLE_CAP) return { error: 'amount exceeds cap', gold: player.gold };
+
+    // 幂等：externalId 前缀 reward: 与 detail 里客户端传的 "reward:<id>" 对齐，
+    // 也兼容调用方直接传裸 id（补上前缀）。
+    const extId = rewardId
+      ? (String(rewardId).startsWith('reward:') ? String(rewardId) : `reward:${rewardId}`)
+      : (String(detail).startsWith('reward:') ? String(detail) : '');
+    if (extId) {
+      const dup = await prisma.transaction.findFirst({ where: { externalId: extId } });
+      if (dup) {
+        // 已入账：返回当前权威余额，绝不重复加
+        return { success: true, alreadyProcessed: true, gold: player.gold, balanceVersion: player.balanceVersion };
+      }
+    }
+
+    const newBalance = player.gold + n;
     await prisma.$transaction([
       prisma.player.update({
         where: { id: odID, balanceVersion: player.balanceVersion },
         data: { gold: newBalance, balanceVersion: { increment: 1 } },
       }),
       prisma.transaction.create({
-        data: { playerId: odID, type: 'earn_gold', currency: 'gold', amount, balanceAfter: newBalance, detail, platform: 'web' },
+        data: {
+          playerId: odID, type: 'earn_gold', currency: 'gold', amount: n,
+          balanceBefore: player.gold, balanceAfter: newBalance,
+          gemsAfter: player.gems, goldAfter: newBalance,
+          detail, externalId: extId || null,
+          platform: ctx.platform || 'web',
+          deviceId: ctx.deviceId ?? null, ipAddress: ctx.ipAddress ?? null,
+          userAgent: ctx.userAgent ?? null, clientVersion: ctx.clientVersion ?? null,
+        },
       }),
     ]);
-    return { success: true, gold: newBalance, balanceVersion: player.balanceVersion + 1 };
+    return { success: true, gold: newBalance, balanceVersion: player.balanceVersion + 1, rewardId: extId || undefined };
   } catch (e: any) {
     return { error: e.message || 'add gold failed' };
   }

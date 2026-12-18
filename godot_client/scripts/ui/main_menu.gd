@@ -56,9 +56,47 @@ func _ready() -> void:
 		"boot_ms": Analytics.boot_ms(),
 		"is_guest": not Api.has_account(),
 	})
+	# F10 / SEC-12：首启数据上报同意弹窗。三态默认「未询问」；
+	# 拒绝仍可完整离线游玩，不阻断首局（可稍后再说，下次进首页再问）。
+	if not SaveData.consent_asked():
+		_ask_consent.call_deferred()
 	TutorialOverlay.maybe_show(self)
 	# 版本更新提醒：拉服务端最新版本，比本地新就弹一次（断网静默）
 	UpdateCheck.maybe_prompt(self)
+
+
+## 首启同意弹窗：允许 / 拒绝 / 稍后再说。不预勾、可撤回（设置页可改）。
+func _ask_consent() -> void:
+	if not is_inside_tree() or SaveData.consent_asked():
+		return
+	var layer := _overlay(118, 480.0)
+	# 稍后再说 = 本次不决定：这个弹窗允许通过点空白处关闭（_overlay 自带），
+	# 下次进首页仍会再问；「允许/拒绝」才是正式决定。
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_child(UI.title(Locale.t("consent.title", {}, "Usage data"),
+			UI.FS_H3, UI.GOLD))
+	var body := UI.label(Locale.t("consent.body", {},
+			"Anonymous play events help us improve the game. Decline keeps everything offline."),
+			UI.FS_SMALL, UI.TEXT_DIM)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(430, 0)
+	box.add_child(body)
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	var later := UI.ghost_button(Locale.t("consent.later", {}, "Later"))
+	later.pressed.connect(func() -> void: layer.queue_free())
+	row.add_child(later)
+	var decline := UI.button(Locale.t("consent.decline", {}, "Decline"))
+	decline.pressed.connect(func() -> void:
+		layer.queue_free()
+		Analytics.set_consent(false))
+	row.add_child(decline)
+	var allow := UI.primary_button(Locale.t("consent.allow", {}, "Allow"))
+	allow.pressed.connect(func() -> void:
+		layer.queue_free()
+		Analytics.set_consent(true))
+	row.add_child(allow)
+	box.add_child(row)
 	# Xsolla Login widget 授权完会带着 ?token= 跳回站根（Godot 没有 /auth/xsolla 这种子路由），
 	# 所以首页也要认这个参数，兑换成功后清掉地址栏再刷新一次
 	if AppConfig.is_web:
@@ -816,8 +854,9 @@ func _do_checkin(btn: Button) -> void:
 			Meta.gold = int(res.get("goldTotal", Meta.gold))
 			Meta.currency_changed.emit(Meta.gold, Meta.gems, Meta.dust)
 			Meta.save_game()
-		elif gold > 0:
-			Meta.add_gold(gold)
+		# 【SEC-08/RK-07】服务端成功但缺 goldTotal：不再本地 add_gold 兜底——
+		# 「失败/缺字段就本地发钱」是造值通道。余额以服务端为准，
+		# 下一次余额对齐（sync_balance_from_server）会跟上。
 		if gold > 0:
 			Meta.log_txn("checkin", gold, "gold", "daily")
 		btn.text = Locale.t("home.checkin_done", {"streak": str(streak)}, "Checked in")
