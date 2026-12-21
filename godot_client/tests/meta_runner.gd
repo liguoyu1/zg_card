@@ -15,11 +15,18 @@ var _had_save := false
 var _decks_path := "user://decks.json"
 var _decks_bak := "user://decks.testbak"
 var _had_decks := false
+var _audio_backup: Dictionary = {}
 
 
 func _ready() -> void:
 	print("=== Warring States Card · meta tests ===")
 	_isolate_save()
+	# 无头测试不验证声音：临时把内存里的音乐/音效音量归零（不写盘）。
+	# 否则主菜单冒烟会启动 BGM，退出时引擎报 resources still in use 的 ERROR，掩盖真实报错。
+	for key in ["music", "sfx"]:
+		_audio_backup[key] = SaveData.get_setting(key, 0.35 if key == "music" else 0.8)
+		SaveData.data["settings"][key] = 0.0
+	Audio.apply_settings()
 	# 无头测试没有网络：关掉消费同步，否则 await 请求会卡住整条链
 	# （实测会让 667 项只剩 428 项跑完）。测试验的是本地经济规则本身。
 	Meta.spend_sync_enabled = false
@@ -53,6 +60,12 @@ func _ready() -> void:
 	_test_font()
 
 	_restore_save()
+	for key in _audio_backup:
+		SaveData.data["settings"][key] = _audio_backup[key]
+	Audio.apply_settings()
+	# 让界面冒烟的 queue_free 在退出前真正执行完。
+	await get_tree().process_frame
+	await get_tree().process_frame
 	print("---")
 	if _failures.is_empty():
 		print("ALL PASS (%d checks)" % _checks)
@@ -948,6 +961,11 @@ func _test_screens() -> void:
 				"%s 内容区没铺开（宽 %s）" % [key, str(content_node.size.x) if content_node is Control else "n/a"])
 		# 界面里要有可点的按钮，否则等于空页
 		check(_count_buttons(instance) > 0, "%s 界面没有任何按钮" % key)
+		if key == "collection":
+			# 数量/筛选汇总标签必须先创建再加入行容器，否则 add_child(null) 只会在日志里报错。
+			var count_label: Variant = instance.get("_count_label")
+			check(count_label is Label and (count_label as Label).is_inside_tree(),
+					"卡牌图鉴数量标签必须挂进场景树")
 		instance.queue_free()
 
 	# 主菜单要能跳进元系统各页

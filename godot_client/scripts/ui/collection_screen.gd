@@ -72,11 +72,11 @@ func _build() -> void:
 	var action_spacer := Control.new()
 	action_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action_row.add_child(action_spacer)
-	action_row.add_child(_count_label)
 	# 数量文案不放进网格：网格按列宽均分，它会占掉一格把「编辑卡组」挤出行，
 	# 而且窄屏下这段文字会被截断（只剩一个「已」字）。单独一行右对齐。
 	_count_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_row.add_child(_count_label)
 	content.add_child(action_row)
 
 	# 窄屏改上下排：网格占上半屏，详情面板在下半屏。
