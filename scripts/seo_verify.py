@@ -15,55 +15,16 @@ from __future__ import annotations
 import re
 import sys
 import pathlib
+import subprocess
 from html.parser import HTMLParser
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-WEB = ROOT / "web"
-BASE = "https://wscard.games"
+import seo_manifest
+from seo_manifest import BASE, CANON, CLUSTER, NOINDEX, WEB, XLANG, indexable_pages, page_lastmods
 
-# 文件 → 规范路径
-CANON = {
-    "index.html": "/",
-    "landing.html": "/en",
-    "landing-jp.html": "/ja",
-    "landing-kr.html": "/ko",
-    "landing-th.html": "/th",
-    "landing-vi.html": "/vi",
-    "landing-de.html": "/de",
-    "zh-tw.html": "/zh-tw",
-    "about.html": "/about",
-    "download.html": "/download",
-    "promo.html": "/promo",
-    "privacy.html": "/privacy",
-    "terms.html": "/terms",
-    "data-deletion.html": "/data-deletion",
-    "blog/index.html": "/blog",
-    "blog/rules-zh.html": "/blog/rules-zh",
-    "blog/getting-started-guide.html": "/blog/getting-started-guide",
-    "blog/seven-schools-guide.html": "/blog/seven-schools-guide",
-}
+ROOT = seo_manifest.ROOT
 
-# 参与 hreflang 集群的语言页（文件 → 语言码）
-CLUSTER = {
-    "index.html": "zh-Hans",
-    "landing.html": "en",
-    "landing-jp.html": "ja",
-    "landing-kr.html": "ko",
-    "landing-th.html": "th",
-    "landing-vi.html": "vi",
-    "landing-de.html": "de",
-    "zh-tw.html": "zh-Hant",
-}
-XLANG = [("zh-Hans", "/"), ("zh-Hant", "/zh-tw"), ("en", "/en"), ("ja", "/ja"),
-         ("ko", "/ko"), ("th", "/th"), ("vi", "/vi"), ("de", "/de"), ("x-default", "/en")]
-
-# 不参与收录（noindex）但需要能访问的页
-NOINDEX = {"landing-eu.html", "landing-sea.html", "promo.html"}
-
-SITEMAP_EXPECTED = {"/", "/en", "/ja", "/ko", "/th", "/vi", "/de", "/zh-tw",
-                    "/about", "/download", "/blog", "/blog/rules-zh",
-                    "/blog/getting-started-guide", "/blog/seven-schools-guide",
-                    "/privacy", "/terms", "/data-deletion"}
+# 期望进 sitemap 的规范 URL：由页面清单推导，新增页面忘了登记会被这条拦下
+SITEMAP_EXPECTED = set(indexable_pages())
 
 ASSET_EXT = (".webp", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".css", ".js", ".xml", ".txt", ".apk")
 
@@ -165,6 +126,22 @@ def main() -> int:
         path = CANON.get(rel)
         if path and path in locs:
             errors.append(f"sitemap: 收录了 noindex 页 {path}")
+
+    # 4.1 lastmod：必须跟得上实际改动，否则 Bing 认为 sitemap 没有新内容
+    want_lastmod = page_lastmods()
+    got_lastmod = dict(re.findall(r"<loc>([^<]+)</loc>\s*<lastmod>([^<]+)</lastmod>", sm))
+    for path, want in want_lastmod.items():
+        got = got_lastmod.get(BASE + path) or got_lastmod.get(BASE + path + "/")
+        if got is None:
+            continue  # 缺条目已在上面报过
+        if got < want:
+            errors.append(f"sitemap: {path} lastmod={got} 落后于实际改动 {want}（跑 scripts/gen_sitemap.py）")
+
+    # 4.2 sitemap 必须由生成器产出，且与页面清单逐字一致
+    gen = subprocess.run([sys.executable, str(ROOT / "scripts" / "gen_sitemap.py"), "--check"],
+                         capture_output=True, text=True)
+    if gen.returncode != 0:
+        errors.append("sitemap: 内容与生成器输出不一致（跑 python3 scripts/gen_sitemap.py）")
 
     if errors:
         print(f"❌ 发现 {len(errors)} 处不一致：")

@@ -149,3 +149,27 @@ unzip -p dist/*.ipa 'Payload/*.app/Info.plist' | plutil -extract CFBundleVersion
 - 改动卡牌/效果后必须跑：`./.flutter-sdk/bin/flutter test`
 - 卡牌效果需同时满足：`test/unit/card_effect_coverage_test.dart`（全部卡牌有处理器）与 `test/unit/card_effect_functional_test.dart`（处理器真的改变状态，`NOOP(0)`）
 - 注意 `android/`、`ios/`、`test/` 在 `.gitignore` 中，提交这些目录需 `git add -f`
+
+## 七、发布后 SEO 收尾（强制，否则 Bing 会一直报错）
+
+`web/` 里改了任何页面（新增文章、改标题、加语言页）都必须走完这套流程，否则
+Bing Webmaster 会持续报「pages not submitted via IndexNow」「new pages missing from sitemaps」。
+`lastmod` 只认**已提交**的 git 提交日，所以先把页面改动提交，再生成并提交 sitemap：
+
+```bash
+git add <本次改动的 web/ 文件> && git commit -m "..."   # 先提交页面本身
+python3 scripts/gen_sitemap.py     # 按已提交的 git 日期生成 sitemap.xml；未提交改动不计入
+python3 scripts/seo_verify.py      # 必须通过；失败不得 push
+git add web/sitemap.xml && git commit -m "chore(seo): 更新 sitemap"
+git push origin main               # 部署（只推送已提交的内容）
+sh scripts/seo_publish.sh          # 等线上生效 → 只把变更页推给 IndexNow
+```
+
+- 新增页面：先登记进 `scripts/seo_manifest.py` 的 `CANON`（不在表里的页面会被
+  `seo_verify.py` 判失败），sitemap 与 hreflang 由生成器产出，**不要手改 sitemap.xml**。
+- 未提交的工作区改动不会进 sitemap，也不会随 push 上线；只暂存本次发布需要的文件，
+  不要把无关脏改动一起提交。提交页面后若忘了重新生成 sitemap，`seo_verify.py` 会失败。
+- 新增 App 路由（`lib/routing/app_router.dart`）：必须把前缀加进 `nginx.conf` 里
+  `^/(battle|collection|progress|shop|auth|legal|pay-return)` 那条正则，否则直接访问会 404。
+- 未登记的路径一律真 404，`/g/`（Godot 灰度客户端）带 `X-Robots-Tag: noindex`：
+  这两条是为了不让 Bing 把 App 画面状态当成「sitemap 漏收的新页面」。

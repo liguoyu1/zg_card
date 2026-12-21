@@ -87,3 +87,6 @@ web/dl/
 
 # 本地发布产物（scripts/package_release.sh 输出）
 dist/
+
+# SEO 推送状态（IndexNow 已提交的 URL + lastmod）
+.seo/

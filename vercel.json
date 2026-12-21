@@ -41,6 +41,17 @@
     { "source": "/blog", "destination": "/blog/index.html" },
     { "source": "/blog/rules-zh", "destination": "/blog/rules-zh.html" },
     { "source": "/blog/getting-started-guide", "destination": "/blog/getting-started-guide.html" },
-    { "source": "/blog/seven-schools-guide", "destination": "/blog/seven-schools-guide.html" }
+    { "source": "/blog/seven-schools-guide", "destination": "/blog/seven-schools-guide.html" },
+    { "source": "/(battle|collection|progress|shop|auth|legal|pay-return)(/.*)?", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(battle|collection|progress|shop|auth|legal|pay-return)(/.*)?",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }]
+    },
+    {
+      "source": "/g/(.*)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }]
+    }
   ]
 }
