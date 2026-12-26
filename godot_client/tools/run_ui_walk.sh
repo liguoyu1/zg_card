@@ -23,7 +23,17 @@ python3 tools/ui_walk_mock.py >/tmp/ui_walk_mock.log 2>&1 &
 MOCK_PID=$!
 sleep 1
 export ZG_API_BASE=http://127.0.0.1:8792
-"$GODOT" --headless --path "$ROOT" tests/e2e_ui_walk.tscn
+if [ -z "${WALK_ONLY:-}" ]; then
+  "$GODOT" --headless --path "$ROOT" tests/e2e_ui_walk.tscn
+else
+  "$GODOT" --headless --path "$ROOT" tests/e2e_ui_walk.tscn
+fi
 RC=$?
+if [ -z "${WALK_ONLY:-}" ]; then
+  # 非 Button 手势专项：设置页两条音量滑条（value_changed → SaveData 持久化）
+  "$GODOT" --headless --quit-after 400 --path "$ROOT" tests/e2e_gestures.tscn
+  GRC=$?
+  [ "$RC" -eq 0 ] && RC=$GRC
+fi
 echo "UI_WALK_EXIT=$RC"
 exit $RC

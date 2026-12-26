@@ -75,3 +75,8 @@
 ## 八、第三轮：全量滚动走查收口（dead=0，exit 0）
 - 全量 19 屏：**buttons_clicked=167 / responded=154 / noop_active_selection=13 / skipped_locked_or_dimmed=20 / dead=0 / tutorial_ok=true / WALK_EXIT=0**，0 个 SCRIPT ERROR。
 - 13 个 noop_active 均为按设计无变化：12 个默认已激活的筛选项/tab/已选英雄卡 + 1 个战斗页空手时的武器攻击按钮；套件已按类别显式记录并透明输出（不隐藏）。
+
+## 九、非 Button 手势专项：音量滑条（2026-12-26 21:41）
+- 新增 `tests/e2e_gestures.gd/.tscn`，已接入 `tools/run_ui_walk.sh` 全量模式（结束后同样自动恢复真实存档）。
+- 实测设置页 2 条 HSlider：音效 0.80→0.25 持久化 `sfx=0.25` PASS；音乐 0.35→0.75 持久化 `music=0.75` PASS；`GESTURE SUMMARY ok=true`，退出码 0。
+- 真实存档已恢复（沙盒测试，音量 0.8/0.35）。
