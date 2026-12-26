@@ -29,6 +29,7 @@ import com.google.android.gms.ads.appopen.AppOpenAd;
 import com.google.android.gms.ads.nativead.NativeAd;
 import com.google.android.gms.ads.nativead.NativeAdOptions;
 import com.google.android.gms.ads.AdLoader;
+import com.google.android.gms.ads.identifier.AdvertisingIdClient;
 
 /**
  * AdMob 广告（Android 侧），由 GDScript 用 JavaClassWrapper 直接调用。
@@ -69,6 +70,19 @@ public final class AdRunner {
 	// 真机实测：仓库里 Flutter 配置的 9905321196 / 9793640552 在 AdMob 后台被判定
 	// "Ad unit doesn't match format"，DEBUG 构建先用测试位验证完整展示/奖励链路。
 	private static final String TEST_UNIT_INTERSTITIAL = "ca-app-pub-3940256099942544/1033173712";
+	/** 调试：读取当前 Android 广告标识符 GAID/AAID（仅打日志，不落盘、不上传）。 */
+	public static void logAdvertisingId() {
+		new Thread(() -> {
+			try {
+				AdvertisingIdClient.Info info = AdvertisingIdClient.getAdvertisingIdInfo(appContext);
+				if (info == null) { Log.w(TAG, "GAID info=null"); return; }
+				Log.i(TAG, "GAID id=" + info.getId() + " limitAdTracking=" + info.isLimitAdTrackingEnabled());
+			} catch (Throwable t) {
+				Log.w(TAG, "GAID read failed: " + t);
+			}
+		}, "zg-gaid").start();
+	}
+
 	/** 单发探测：新的 and_wscard_insert（5061457541）是否确实是 Interstitial 格式。只发 1 个请求。 */
 	public static void probeInsert() {
 		init();

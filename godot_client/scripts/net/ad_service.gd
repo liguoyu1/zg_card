@@ -470,6 +470,7 @@ static func _debug_selftest_run() -> void:
 	# 调试：探测三个广告位 ID 的真实格式（日志 tag AdRunner PROBE ...）
 	var _cls := _android_class()
 	if _cls != null:
+		_cls.call("logAdvertisingId")
 		_cls.call("probeInsert")
 	await tree.create_timer(4.0).timeout
 	# 先验激励（AdMob 后台真实在跑的主变现位），再验插屏
