@@ -39,8 +39,9 @@ import com.google.android.gms.ads.AdLoader;
  * 所以这里做成一个纯静态工具类，jar 由 build.gradle 直接编进包。
  *
  * 广告位与源端 Flutter 版一致：
- *   插屏（战后离开结算页）and_wscard_high   = ca-app-pub-8497428839827677/9905321196
- *   激励（战后翻倍）        and_wscard_reward = ca-app-pub-8497428839827677/9793640552
+ *   插屏（对局前/结算后）  and_wscard_insert = ca-app-pub-8497428839827677/5061457541（真机确认：新 Interstitial 位）
+ *   激励（战后翻倍）        and_wscard_reward = ca-app-pub-8497428839827677/9793640552（实际格式 Rewarded Interstitial）
+ *   注：and_wscard_high 9905321196 实为 Native 原生广告（不可当插屏）；and_wscard_line 4732885569 为 Banner。
  *
  * GDScript 用法（scripts/net/ad_service.gd）：
  *   var cls = JavaClassWrapper.wrap("games.yidian.wscard.admob.AdRunner")
@@ -60,12 +61,27 @@ import com.google.android.gms.ads.AdLoader;
 public final class AdRunner {
 	private static final String TAG = "AdRunner";
 
-	private static final String UNIT_INTERSTITIAL = "ca-app-pub-8497428839827677/9905321196";
+	private static final String UNIT_INTERSTITIAL = "ca-app-pub-8497428839827677/5061457541";
 	private static final String UNIT_REWARDED = "ca-app-pub-8497428839827677/9793640552";
+	// 历史位：high 实为 Native，line 为 Banner，当前 UI 未用；仅保留给格式探测/后续原生位。
+	private static final String UNIT_NATIVE_HIGH = "ca-app-pub-8497428839827677/9905321196";
 	// Google 官方测试广告位（仅 debuggable 构建使用；正式包永远用上面的真实广告位）。
 	// 真机实测：仓库里 Flutter 配置的 9905321196 / 9793640552 在 AdMob 后台被判定
 	// "Ad unit doesn't match format"，DEBUG 构建先用测试位验证完整展示/奖励链路。
 	private static final String TEST_UNIT_INTERSTITIAL = "ca-app-pub-3940256099942544/1033173712";
+	/** 单发探测：新的 and_wscard_insert（5061457541）是否确实是 Interstitial 格式。只发 1 个请求。 */
+	public static void probeInsert() {
+		init();
+		MAIN.post(() -> {
+			final String unit = UNIT_INTERSTITIAL;
+			Log.i(TAG, "PROBE insert interstitial -> " + unit);
+			InterstitialAd.load(appContext, unit, new AdRequest.Builder().build(), new InterstitialAdLoadCallback() {
+				@Override public void onAdLoaded(@NonNull InterstitialAd ad) { Log.i(TAG, "PROBE insert interstitial OK"); }
+				@Override public void onAdFailedToLoad(@NonNull LoadAdError e) { Log.w(TAG, "PROBE insert interstitial FAIL : " + e.getMessage()); }
+			});
+		});
+	}
+
 	// 调试用：探测同一广告位 ID 在 AdMob 后台究竟是哪种格式（真机日志回执）
 	public static void probeFormats() {
 		init();
@@ -352,12 +368,6 @@ public final class AdRunner {
 
 	private static void loadInterstitial() {
 		if (interstitial != null || interstitialLoading || appContext == null) {
-			return;
-		}
-		if (!debuggableBuild()) {
-			// 真机探测：and_wscard_high(9905321196) 不是 Interstitial 格式（Interstitial/Rewarded/
-			// RewardedInterstitial/Banner 全被拒）；在确认其真实格式前不再发错误请求，避免无效流量。
-			Log.i(TAG, "skip real interstitial unit (format unconfirmed)");
 			return;
 		}
 		interstitialLoading = true;

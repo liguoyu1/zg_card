@@ -6,7 +6,7 @@
 // 直接编进 App target，用 Documents/zg_ads/ 下的 JSON 文件与 GDScript 通话。
 //
 // 广告位与源端 Flutter 版一一对应（ad_service_admob.dart）：
-//   插屏（对局开始前）：ios_wscard_high   = ca-app-pub-8497428839827677/7520324291
+//   插屏（对局开始前）：ios_wscard_insert = ca-app-pub-8497428839827677/8065702867（新 Interstitial 位；旧 high 实为 Native）
 //   激励（战后翻倍）  ：ios_wscard_reward = ca-app-pub-8497428839827677/6764152533
 //
 // 文件协议：
@@ -23,7 +23,7 @@
 #import <UIKit/UIKit.h>
 
 static NSString *const kWSAdDir = @"zg_ads";
-static NSString *const kWSAdUnitInterstitial = @"ca-app-pub-8497428839827677/7520324291";
+static NSString *const kWSAdUnitInterstitial = @"ca-app-pub-8497428839827677/8065702867";
 static NSString *const kWSAdUnitRewarded = @"ca-app-pub-8497428839827677/6764152533";
 
 @interface WSAdMobBridge : NSObject <GADFullScreenContentDelegate>

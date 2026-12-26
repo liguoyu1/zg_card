@@ -23,8 +23,8 @@ class AdMobAdUnits {
 
   /// 插屏广告单元 ID（对局开始前展示）。
   static String get interstitial {
-    if (Platform.isAndroid) return 'ca-app-pub-8497428839827677/9905321196';
-    if (Platform.isIOS) return 'ca-app-pub-8497428839827677/7520324291';
+    if (Platform.isAndroid) return 'ca-app-pub-8497428839827677/5061457541';
+    if (Platform.isIOS) return 'ca-app-pub-8497428839827677/8065702867';
     throw UnsupportedError('AdMob 仅支持 Android / iOS');
   }
 

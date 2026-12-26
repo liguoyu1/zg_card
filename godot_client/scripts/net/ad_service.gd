@@ -9,7 +9,7 @@
 ## 智能链接并满足最短展示时长）才发奖**，没播成一律 `game.ad_failed`，绝不「点了就发」。
 ##
 ## 广告位与源端常量对齐（`AdMobAdUnits` / Adsterra zone）：
-##   插屏（对局开始前）  iOS 7520324291   Android 9905321196
+##   插屏（对局开始前）  iOS 8065702867   Android 5061457541（新 Interstitial 位；旧 high 为 Native）
 ##   激励（战后翻倍）    iOS 6764152533   Android 9793640552
 ##   Web 激励            Adsterra zone 30760816
 class_name AdService
@@ -470,7 +470,7 @@ static func _debug_selftest_run() -> void:
 	# 调试：探测三个广告位 ID 的真实格式（日志 tag AdRunner PROBE ...）
 	var _cls := _android_class()
 	if _cls != null:
-		_cls.call("probeFormats")
+		_cls.call("probeInsert")
 	await tree.create_timer(4.0).timeout
 	# 先验激励（AdMob 后台真实在跑的主变现位），再验插屏
 	_debug_selftest_write("stage=requesting_rewarded available=%s\n" % str(available()))

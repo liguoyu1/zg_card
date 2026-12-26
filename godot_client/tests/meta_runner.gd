@@ -1925,13 +1925,13 @@ func _test_pending_payment() -> void:
 			"Android manifest 不得再出现 iOS 专用 App ID ~6670277053")
 	check(admob_manifest.contains("com.google.android.gms.permission.AD_ID"),
 			"Android manifest 需显式声明 AD_ID 权限")
-	check(admob_java_src.contains("ca-app-pub-8497428839827677/9905321196")
+	check(admob_java_src.contains("ca-app-pub-8497428839827677/5061457541")
 			and admob_java_src.contains("ca-app-pub-8497428839827677/9793640552"),
-			"Android 激励/插屏广告位 ID 必须与 Flutter AdMobAdUnits 一致")
+			"Android 激励/插屏广告位 ID（*_insert 5061457541 / reward 9793640552）必须与 Flutter AdMobAdUnits 一致")
 	var ios_bridge_src := FileAccess.get_file_as_string("res://ios_native/AdMobBridge.m")
 	check(ios_bridge_src.contains("ca-app-pub-8497428839827677/6764152533")
-			and ios_bridge_src.contains("ca-app-pub-8497428839827677/7520324291"),
-			"iOS 激励/插屏广告位 ID 必须与 Flutter AdMobAdUnits 一致")
+			and ios_bridge_src.contains("ca-app-pub-8497428839827677/8065702867"),
+			"iOS 激励/插屏广告位 ID（*_insert 8065702867 / reward 6764152533）必须与 Flutter AdMobAdUnits 一致")
 	var patch_ios_src := FileAccess.get_file_as_string("res://tools/patch_ios_project.py")
 	check(patch_ios_src.contains("ca-app-pub-8497428839827677~6670277053"),
 			"iOS Info.plist GADApplicationIdentifier 必须为 Flutter iOS 的 ~6670277053")
