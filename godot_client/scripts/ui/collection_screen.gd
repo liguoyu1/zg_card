@@ -16,6 +16,14 @@ var _side: Control
 var _preview: CardView = null
 var _selected: CardData = null
 var _count_label: Label
+## 竖屏点卡牌弹出的详情浮层（宽屏为右侧常驻详情栏，不用浮层）
+var _popup: Control = null
+## 筛选面板默认收起：一进卡牌库先看到完整卡队列，需要过滤时再展开
+var _filters_open: bool = false
+var _filter_toggle: Button = null
+var _filter_details: VBoxContainer = null
+var _filter_arrow: Label = null
+var _filter_summary: Label = null
 ## 同屏渲染上限：196 张卡全部实例化时 draw calls 634、单帧 26ms，
 ## 手机上直接掉帧。先渲染 48 张，其余按需追加（不改任何筛选/排序规则）。
 const PAGE_SIZE_WIDE := 35
@@ -35,18 +43,75 @@ func _init() -> void:
 
 func _build() -> void:
 	_render_limit = _page_size()
-	content.add_child(topbar(Locale.t("card_library.title", {}, "Card Library")))
+	var topbar_row := topbar(Locale.t("card_library.title", {}, "Card Library"))
+	content.add_child(topbar_row)
 
-	content.add_child(_group_caption(Locale.t("card_library.group_class", {}, "Class")))
-	var filters := UI.auto_grid(76, 9, 6)
-	_add_filter_button(filters, "all", Locale.t("card_library.all", {}, "All"))
+	# 筛选区 + 网格 + 详情在竖屏下合计 > 960；整页纵向滚动，
+	# 避免详情面板和底部操作按钮被顶出视口。
+	# 宽屏不做外层 ScrollContainer：外层滚动会让内层网格/详情按最小高度算，
+	# 两侧都坍成 36px 空条。宽屏只让「网格」与「详情」各自独立滚动；
+	# 窄屏（上下排）才需要整页纵向滚动。
+	var stacked := narrow()
+	var page: Control
+	var page_body: VBoxContainer
+	if stacked:
+		var page_scroll := ScrollContainer.new()
+		page_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		page_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		content.add_child(page_scroll)
+		page = page_scroll
+		page_body = UI.vbox(12)
+		page_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page_scroll.add_child(page_body)
+	else:
+		page_body = UI.vbox(12)
+		page_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(page_body)
+		page = page_body
+
+	# ── 统一筛选面板（P2 重构）：三组平级过滤条件合成一块面板，
+	# 只保留一个面板级标题，组内左侧固定标签 + 右侧 chip 行（无框 filter_chip）。
+	var filter_panel := UI.panel(UI.PANEL, UI.R_LG, UI.BORDER_SOFT)
+	filter_panel.add_theme_stylebox_override("panel", UI.stylebox(UI.PANEL, UI.R_LG, UI.BORDER_SOFT, 1, 6))
+	var fbox := UI.vbox(2)
+	filter_panel.add_child(fbox)
+
+	# 折叠条：一行「筛选 + 当前条件摘要 + 展开/收起」，默认收起。
+	# 卡队列在 720p 下优先占满首屏，不先吃三行筛选表单。
+	# 整行都是可点按钮：点「筛选」标题、摘要还是右侧箭头都能展开/收起，
+	# 不再出现「点了筛选两个字没反应」的情况。
+	_filter_toggle = UI.ghost_button("", UI.FS_SMALL)
+	_filter_toggle.custom_minimum_size = Vector2(0, UI.touch_min_h(34))
+	_filter_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bar_row := HBoxContainer.new()
+	bar_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bar_row.add_theme_constant_override("separation", 8)
+	bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar_title := UI.label(Locale.t("card_library.filter", {}, "Filter"), UI.FS_SMALL, UI.GOLD)
+	bar_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_row.add_child(bar_title)
+	_filter_summary = UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
+	_filter_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_filter_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar_row.add_child(_filter_summary)
+	_filter_arrow = UI.label("▼", UI.FS_SMALL, UI.GOLD)
+	_filter_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_row.add_child(_filter_arrow)
+	_filter_toggle.add_child(bar_row)
+	fbox.add_child(_filter_toggle)
+
+	_filter_details = UI.vbox(2)
+	fbox.add_child(_filter_details)
+
+	var class_row := _filter_row(_filter_details, Locale.t("card_library.group_class", {}, "Class"))
+	_add_filter_button(class_row, "all", Locale.t("card_library.all", {}, "All"))
 	for owner in Enums.OWNERS:
-		_add_filter_button(filters, owner, Locale.class_name_of(owner))
-	content.add_child(filters)
+		_add_filter_button(class_row, owner, Locale.class_name_of(owner))
 
 	# 拥有状态：卡池是「初始卡 + 每周试用 8 张 + 商店购买」，其余只能看不能用
-	content.add_child(_group_caption(Locale.t("card_library.group_status", {}, "Ownership")))
-	var status_row := UI.auto_grid(88, 8, 6)
+	var status_row := _filter_row(_filter_details, Locale.t("card_library.group_status", {}, "Ownership"))
 	_add_status_button(status_row, "all", Locale.t("card_library.all", {}, "All"))
 	_add_status_button(status_row, "owned", Locale.t("card_library.owned", {}, "Owned"))
 	_add_status_button(status_row, "trial", Locale.t("card_library.trial", {}, "Trial"))
@@ -54,78 +119,89 @@ func _build() -> void:
 	_add_status_button(status_row, "wishlist", Locale.t("card_library.wishlist_count",
 			{"count": str(Meta.favorites.size())},
 			"Wishlist (%d)" % Meta.favorites.size()))
-	content.add_child(status_row)
 
-	content.add_child(_group_caption(Locale.t("card_library.group_type", {}, "Card Type")))
-	var type_row := UI.auto_grid(84, 8, 6)
+	var type_row := _filter_row(_filter_details, Locale.t("card_library.group_type", {}, "Card Type"))
 	_add_type_button(type_row, -1, Locale.t("card_library.all_cards", {}, "All Cards"))
 	_add_type_button(type_row, Enums.MINION, Locale.t("card_library.type_minion", {}, "Minion"))
 	_add_type_button(type_row, Enums.SPELL, Locale.t("card_library.type_spell", {}, "Spell"))
 	_add_type_button(type_row, Enums.WEAPON, Locale.t("card_library.type_weapon", {}, "Weapon"))
-	content.add_child(type_row)
-	# 编辑卡组是功能入口不是筛选器：从类型行移出，与数量标签合成动作行
-	var deck_btn := UI.button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
-	deck_btn.custom_minimum_size = Vector2(112, 38)
+	page_body.add_child(filter_panel)
+	_filter_toggle.pressed.connect(func() -> void:
+		_filters_open = not _filters_open
+		_sync_filter_toggle())
+	_sync_filter_toggle()
+
+	# 编辑卡组是功能入口不是筛选器：提到 topbar 右侧（与页面标题同层）
+	var deck_btn := UI.ghost_button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
+	deck_btn.custom_minimum_size = Vector2(112, UI.touch_min_h(42))
 	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
-	var action_row := UI.hbox(10)
-	action_row.add_child(deck_btn)
-	var action_spacer := Control.new()
-	action_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	action_row.add_child(action_spacer)
-	# 数量文案不放进网格：网格按列宽均分，它会占掉一格把「编辑卡组」挤出行，
-	# 而且窄屏下这段文字会被截断（只剩一个「已」字）。单独一行右对齐。
+	topbar_row.add_child(deck_btn)
+
+	# 数量文案提到顶栏右侧，与「编辑卡组」同层，省出整行高度给卡队列与详情
 	_count_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_count_label.clip_text = true
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	action_row.add_child(_count_label)
-	content.add_child(action_row)
+	topbar_row.add_child(_count_label)
 
 	# 窄屏改上下排：网格占上半屏，详情面板在下半屏。
 	# 原来固定左右双栏（网格 + 352 宽的详情），竖屏 540 逻辑宽里
 	# 网格被压到 3 列小卡、详情面板半截跑出屏幕，两边都不可用。
-	var stacked := narrow()
 	var body: BoxContainer = UI.vbox(12) if stacked else UI.hbox(18)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if stacked else Control.SIZE_EXPAND_FILL
 
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if stacked:
+		# 窄屏只保留「整页」一个滚动：网格按已加载卡牌自然撑开，不在页面里
+		# 再嵌一层可滚动区（触屏上两层滚动会互相抢手势，也会让卡牌被详情板盖住）。
+		scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid = GridContainer.new()
 	# 首帧就按方向给定列数：默认 7 列在窄屏第一帧会画到屏幕外，
 	# 之后靠 resized 才纠正是「先闪一下五列被切」的来源。
-	_grid.columns = 4 if narrow() else 7
-	get_viewport().size_changed.connect(_relayout)
+	_grid.columns = 4 if narrow() else 5
+	# 幂等连接：走查/热切换时可能两代页面短暂重叠或同实例重复进入 _ready，
+	# 直接 connect 会报 "Signal 'size_changed' is already connected"。
+	var _relayout_cb := Callable(self, "_relayout")
+	if get_viewport().size_changed.is_connected(_relayout_cb):
+		get_viewport().size_changed.disconnect(_relayout_cb)
+	get_viewport().size_changed.connect(_relayout_cb)
 	# 列数必须按网格实际可用宽度算：viewport 宽减掉导航栏和边距只是估算，
 	# iOS 横屏（1560 逻辑宽）下会多算 108px，最后整列卡被右侧详情面板压掉一半
 	scroll.resized.connect(_relayout)
-	_grid.add_theme_constant_override("h_separation", 12)
+	# 窄屏列间距收到 8：给竖向滚动条留出 8px，否则滚动条一出现整页就宽出视口
+	_grid.add_theme_constant_override("h_separation", 8 if stacked else 12)
 	_grid.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(_grid)
 	body.add_child(scroll)
 	# 滚到底自动追加：不再靠「加载更多」按钮，也不会一次把全部卡实例化
 	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _maybe_extend())
-
-	var side := UI.panel(UI.SIDE, 14, UI.LINE)
-	_side = side
-	side.resized.connect(func() -> void: _fit_preview())
-	side.custom_minimum_size = Vector2(0 if stacked else 352, 0)
 	if stacked:
-		# 上下排时详情不能吃满剩余高度，给网格留出可视区
-		side.custom_minimum_size.y = 300
-	# 必须显式撑满：HBox 里默认只按内容高度撑开，侧栏会变成 396 高的
-	# 一块矮板，底下露出网格背景；卡面也因为这个错误的高度被压到最小。
-	side.size_flags_vertical = Control.SIZE_EXPAND_FILL if not stacked else Control.SIZE_FILL
-	# 详情里塞了大卡面，矮窗口要能滚，否则卡底被裁（又一次"显示不全"）
-	var side_scroll := ScrollContainer.new()
-	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	side_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_detail = UI.vbox(10)
-	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side_scroll.add_child(_detail)
-	side.add_child(side_scroll)
-	body.add_child(side)
-	content.add_child(body)
+		# 整页滚到接近底部时同样触发下一页加载
+		(page as ScrollContainer).get_v_scroll_bar().value_changed.connect(
+				func(_v: float) -> void: _maybe_extend())
+
+	# 详情面板：宽屏常驻右栏；竖屏（手机）不放在页面最下面，
+	# 改为点卡牌时弹出居中详情浮层（见 _open_card_popup）。
+	if not stacked:
+		var side := UI.panel(UI.SIDE, UI.R_LG, UI.LINE)
+		_side = side
+		side.resized.connect(func() -> void: _fit_preview())
+		# 1360 以下右栏 312：网格滚动条出现后仍能把整行收进 1280 视口
+		var side_width := 312 if get_viewport_rect().size.x < 1360.0 else 360
+		side.custom_minimum_size = Vector2(side_width, 0)
+		# 显式撑满：HBox 里默认只按内容高度撑开，侧栏会变成矮板
+		side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_detail = UI.vbox(4)
+		_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var side_sb := UI.stylebox(UI.SIDE, UI.R_LG, UI.LINE, 1, 12)
+		side.add_theme_stylebox_override("panel", side_sb)
+		side.add_child(_detail)
+		body.add_child(side)
+	page_body.add_child(body)
 
 	_relayout()
 	_fill_grid()
@@ -135,38 +211,65 @@ func _build() -> void:
 	_relayout_soon()
 
 
-## 筛选分组小标：统一走 UI.section（金杠小节头），不再自建
-func _group_caption(text: String) -> Control:
-	return UI.section(text)
+## 更新筛选折叠态与按钮摘要（折叠时也能一眼看到正在用哪些过滤）
+func _sync_filter_toggle() -> void:
+	if _filter_toggle == null or _filter_details == null:
+		return
+	_filter_details.visible = _filters_open
+	var parts: Array[String] = []
+	if _owner_filter != "all":
+		parts.append(Locale.class_name_of(_owner_filter))
+	if _status_filter != "all":
+		parts.append(_status_filter)
+	if _type_filter >= 0:
+		parts.append(_type_name(_type_filter))
+	var summary := " · ".join(parts)
+	if summary == "":
+		summary = Locale.t("card_library.all", {}, "All")
+	if _filter_summary != null:
+		_filter_summary.text = summary
+	if _filter_arrow != null:
+		_filter_arrow.text = "▲" if _filters_open else "▼"
 
 
-func _add_filter_button(row: GridContainer, owner: String, text: String) -> void:
-	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(80, 38)
-	if _owner_filter == owner:
-		_chip_selected(b, Color(UI.class_color(owner), 0.35))
+## 筛选面板内一行：左侧固定 64px 标签 + 右侧自适应 chip 网格
+func _filter_row(parent: VBoxContainer, label_text: String) -> HFlowContainer:
+	# 用 HFlowContainer 而不是 auto_grid：GridContainer 在父容器窄时会把
+	# 列宽压到注释里的最小值 40 以下，把 44px chip 挤变形；FlowContainer
+	# 保持每个 chip 的 custom_minimum_size（≥44），放不下就自动折行。
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 6)
+	row.add_theme_constant_override("v_separation", 6)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tag := UI.label(label_text, UI.FS_SMALL, UI.TEXT_DIM)
+	tag.custom_minimum_size = Vector2(64, 30)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+	parent.add_child(row)
+	return row
+
+
+func _add_filter_button(row: HFlowContainer, owner: String, text: String) -> void:
+	var b := UI.filter_chip(text, _owner_filter == owner, UI.class_color(owner))
+	b.custom_minimum_size = Vector2(44, UI.touch_min_h(30))
 	b.pressed.connect(func() -> void:
 		_owner_filter = owner
 		_rebuild())
 	row.add_child(b)
 
 
-func _add_status_button(row: GridContainer, status: String, text: String) -> void:
-	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(88, 38)
-	if _status_filter == status:
-		_chip_selected(b, Color(UI.GOLD, 0.25))
+func _add_status_button(row: HFlowContainer, status: String, text: String) -> void:
+	var b := UI.filter_chip(text, _status_filter == status)
+	b.custom_minimum_size = Vector2(44, UI.touch_min_h(30))
 	b.pressed.connect(func() -> void:
 		_status_filter = status
 		_rebuild())
 	row.add_child(b)
 
 
-func _add_type_button(row: GridContainer, type_id: int, text: String) -> void:
-	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(88, 38)
-	if _type_filter == type_id:
-		_chip_selected(b, Color(UI.GOLD, 0.25))
+func _add_type_button(row: HFlowContainer, type_id: int, text: String) -> void:
+	var b := UI.filter_chip(text, _type_filter == type_id)
+	b.custom_minimum_size = Vector2(44, UI.touch_min_h(30))
 	b.pressed.connect(func() -> void:
 		_type_filter = type_id
 		_rebuild())
@@ -247,14 +350,69 @@ func _fill_grid() -> void:
 			view.locked = true
 		view.clicked.connect(func(uid: String) -> void:
 			_selected = Database.template(uid)
-			_fill_detail())
+			if narrow():
+				_open_card_popup()
+			else:
+				_fill_detail())
 		_grid.add_child(view)
 	# 「加载更多」必须挂在网格外：塞进 GridContainer 会占掉一个格子，
 	# 网格列宽重算后卡面被压窄、卡面内部布局错位（实测美术偏移、卡名被裁）。
 	_update_load_more(cards.size())
 
 
+## 竖屏：点卡牌弹出居中详情浮层（宽屏仍是右侧常驻详情栏）
+func _open_card_popup() -> void:
+	if _selected == null or not narrow():
+		return
+	if _popup != null and is_instance_valid(_popup):
+		_fill_detail()
+		return
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.z_index = 100
+	add_child(dim)
+	_popup = dim
+	# 点暗底空白处关闭；点面板内部由面板消费，不会误关
+	dim.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+			_close_card_popup())
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	dim.add_child(center)
+	var vp := get_viewport_rect().size
+	var panel := UI.dialog_panel(minf(500.0, vp.x - 56.0))
+	center.add_child(panel)
+	var box := UI.vbox(8)
+	panel.add_child(box)
+	var head := UI.hbox(6)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+	var close := UI.ghost_button("✕", UI.FS_BODY)
+	close.custom_minimum_size = Vector2(UI.touch_min_h(44), UI.touch_min_h(44))
+	UI.set_tip(close, Locale.t("common.close", {}, "Close"))
+	close.pressed.connect(func() -> void: _close_card_popup())
+	head.add_child(close)
+	box.add_child(head)
+	_detail = UI.vbox(4)
+	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(_detail)
+	_fill_detail()
+
+
+func _close_card_popup() -> void:
+	if _popup != null and is_instance_valid(_popup):
+		_popup.queue_free()
+	_popup = null
+	_detail = null
+
+
 func _fill_detail() -> void:
+	if _detail == null or not is_instance_valid(_detail):
+		return
 	for child in _detail.get_children():
 		child.queue_free()
 	if _selected == null:
@@ -262,18 +420,9 @@ func _fill_detail() -> void:
 				"Select a card to see details"), UI.FS_SMALL, UI.TEXT_DIM))
 		return
 	var c := _selected
-	_detail.add_child(UI.title(Locale.card_name(c), UI.FS_H3, UI.TEXT))
-	# 类型/稀有度 + 身材压成一行：原来占两行约 60px，
-	# 而首屏总共只有 430px，卡面和描述因此被挤出可视区。
-	# 稀有度单独上色（白/蓝/紫/橙），其余元信息保持暗灰——
-	# 此前整行 FS_TINY 同色，稀有度这个收集信号被淹没。
-	var rarity_col := Color("#b9c2cc")
-	if c.rarity == Enums.RARE:
-		rarity_col = Color("#4a9dd6")
-	elif c.rarity == Enums.EPIC:
-		rarity_col = Color("#a86fd6")
-	elif c.rarity == Enums.LEGENDARY:
-		rarity_col = Color("#e8a33d")
+	var head := UI.vbox(2)
+	head.add_child(UI.title(Locale.card_name(c), UI.FS_H3, UI.TEXT))
+	var rarity_col := Enums.rarity_color(c.rarity)
 	var meta_row := UI.hbox(6)
 	meta_row.add_child(UI.label(Locale.class_name_of(c.owner), UI.FS_SMALL, UI.TEXT_DIM))
 	meta_row.add_child(UI.label("·", UI.FS_SMALL, UI.TEXT_DIM))
@@ -283,9 +432,8 @@ func _fill_detail() -> void:
 	if c.is_minion():
 		meta_row.add_child(UI.label("%d⚔%d ✚%d" % [c.cost, c.attack, c.health],
 				UI.FS_SMALL, UI.TEXT_DIM))
-	_detail.add_child(meta_row)
+	head.add_child(meta_row)
 
-	# 拥有状态（同一行里带上重复张数，省一行高度留给卡面）
 	var owned := Decks.owned_ids()
 	var trial := Decks.trial_ids()
 	var state_text := Locale.t("card_library.unowned", {}, "Not owned")
@@ -303,67 +451,56 @@ func _fill_detail() -> void:
 		if counts > 1:
 			state_row.add_child(UI.label(Locale.t("card_library.owned_count_x",
 					{"n": str(counts)}, "Owned ×%d" % counts), UI.FS_TINY, UI.OK_GREEN))
-	_detail.add_child(state_row)
+	head.add_child(state_row)
+	_detail.add_child(head)
 
-	# 卡面：宽度跟侧栏实际宽度走，锁 2:3 并居中 —— 整张卡完整可见，
-	# 不再用固定 300×424 逼玩家滚动才能看到下半张。
-	var avail_w := 300.0
-	if _detail != null and _detail.size.x > 1.0:
-		avail_w = _detail.size.x
-	elif _side != null and _side.size.x > 1.0:
-		avail_w = _side.size.x - 36.0
-	# 窄屏预览压到 140 宽：上下排版时详情面板只有 300 高，
-	# 300 宽的大卡面（424 高）必然被裁掉下半张
-	var cw := clampf(avail_w - 4.0, 120.0, 300.0 if not narrow() else 140.0)
-	# 窄屏（上下排版）不画大卡面：详情面板只有 300 高，
-	# 300 宽卡面 424 高必然裁掉下半张；卡名/身材/描述上面都已给出。
-	if not narrow():
-		_preview = CardView.new()
-	# 卡面内不再重复画规则描述：详情面板上方已用文字完整给出，
-	# 卡面再画一遍既重复又放不下（170 宽只有 2 行，末尾被切）。
-	# 关掉后卡面只需容纳插画与攻防，才能整张放进首屏而不裁底。
-		_preview.setup(c, "preview", false)
-		_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_detail.add_child(_preview)
-		_fit_preview()
-		_fit_preview_soon()
+	# 横向详情：左卡面、右描述与操作，避免纵向堆叠超出视口，
+	# 用户无需在详情区上下滚动就能看到全部内容。
+	var lower := UI.hbox(10)
+	# 卡面用满幅立绘的 small 版式：detail 区已在右侧单独写卡名/描述，
+	# 若用 preview 版式会为不画的描述预留一大块空底，卡面像没画完。
+	_preview = CardView.new()
+	_preview.setup(c, "small", false)
+	_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lower.add_child(_preview)
 
-	# 规则描述：卡面已不画，这里是唯一的完整文本来源，必须可换行、不截断
-	var desc_text := UI.label(Locale.card_desc(c), UI.FS_SMALL, UI.TEXT)
-	desc_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail.add_child(desc_text)
+	var info := UI.vbox(6)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_child(UI.multiline_label(Locale.card_desc(c), UI.FS_SMALL, UI.TEXT))
+	info.add_child(UI.multiline_label(Locale.card_flavor(c), UI.FS_TINY, UI.TEXT_DIM))
 
-	var flavor := UI.label(Locale.card_flavor(c), UI.FS_TINY, UI.TEXT_DIM)
-	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail.add_child(flavor)
-
-	# 动作区：看过卡面之后再决定怎么处理，所以统一压到最下面、逐行铺满
+	var actions := UI.hbox(6)
 	if owned.has(c.base_id) and c.rarity == Enums.COMMON:
-		var dust_btn := UI.ghost_button(Locale.t("card_library.dust_action", {},
-				"Disenchant"), UI.FS_SMALL)
-		dust_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(38))
+		var dust_btn := UI.accent_button(Locale.t("card_library.dust_action", {},
+				"Disenchant"), "danger", UI.FS_TINY)
+		dust_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(34))
 		dust_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dust_btn.pressed.connect(func() -> void: _disenchant(c))
-		_detail.add_child(dust_btn)
-
+		actions.add_child(dust_btn)
 	var fav := Meta.is_favorite(c.base_id)
 	var fav_btn := UI.button(Locale.t("card_library.wishlist_remove" if fav
 			else "card_library.wishlist_add", {}, "Remove from wishlist" if fav
-			else "Add to wishlist"), UI.FS_SMALL)
-	fav_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(38))
+			else "Add to wishlist"), UI.FS_TINY)
+	fav_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(34))
 	fav_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var base_id := c.base_id
 	fav_btn.pressed.connect(func() -> void:
 		Meta.toggle_favorite(base_id)
 		_fill_detail())
-	_detail.add_child(fav_btn)
-
+	actions.add_child(fav_btn)
 	if not owned.has(c.base_id):
-		var go := UI.button(Locale.t("shop.title", {}, "Shop"), UI.FS_SMALL)
-		go.custom_minimum_size = Vector2(0, UI.touch_min_h(38))
+		var go := UI.pill_button(Locale.t("shop.title", {}, "Shop"), UI.FS_TINY)
+		go.custom_minimum_size = Vector2(0, UI.touch_min_h(34))
 		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		go.pressed.connect(func() -> void: Router.go("shop"))
-		_detail.add_child(go)
+		actions.add_child(go)
+	info.add_child(actions)
+	lower.add_child(info)
+	_detail.add_child(lower)
+	_fit_preview()
+	_fit_preview_soon()
+	_fit_preview.call_deferred()
+
 
 ## 布局还没跑完时子节点高度全是 0，等两帧再量一次，卡面尺寸才是终值
 func _fit_preview_soon() -> void:
@@ -377,41 +514,14 @@ func _fit_preview_soon() -> void:
 func _fit_preview() -> void:
 	if _preview == null or not is_instance_valid(_preview):
 		return
-	var avail_w := 300.0
-	if _detail != null and is_instance_valid(_detail) and _detail.size.x > 1.0:
-		avail_w = _detail.size.x
-	elif _side != null and is_instance_valid(_side) and _side.size.x > 1.0:
-		avail_w = _side.size.x - 36.0
-	var cw := clampf(avail_w - 4.0, 150.0, 300.0)
-	var others := 0.0
-	var rows := 0
-	if _side != null and is_instance_valid(_side) and _side.size.y > 160.0:
-		# 只量卡面「上方」的内容（卡名/类型/状态）留给卡面多少空间。
-		# 下方的风味与按钮在可滚动容器里，允许滚出首屏——
-		# 以前把按钮也算进预留、还额外加 rows*10+20 的余量，
-		# 1280 宽桌面上卡面被压到 132 宽，整栏右侧全是空白。
-		if _detail != null and is_instance_valid(_detail):
-			var passed := false
-			for ch in _detail.get_children():
-				if ch == _preview:
-					passed = true
-					continue
-				if passed or not (ch is Control):
-					continue
-				others += (ch as Control).size.y
-				rows += 1
-		if others > 20.0:
-			# 只补真实的分隔间距（每行 10），不再额外加 48 这种拍出来的余量：
-			# 原来 others 被放大 98px，可用高度算成 124，而下面的下限又把它
-			# 抬到 271 —— 卡面必然溢出面板，卡底攻防圈被裁掉（显示不全）。
-			others += 10.0 * float(rows)
-			# 卡面下方还要放「规则描述 + 风味 + 按钮」，按实际行数预留，
-			# 不能再拍一个固定值（之前固定 56，实际需求 120+，卡面被裁底）。
-			var below := 150.0
-			var by_h := (_side.size.y - others - below) / CardView.ASPECT
-			# 下限 132 → 110：110 宽时卡名仍可读（缩字号后），插画和攻防完整。
-			# 原则：首屏必须是「整张卡」，宁可小也不能缺一块。
-			cw = clampf(minf(cw, by_h), 110.0, 300.0)
+	var cw := 128.0
+	if not narrow():
+		var left_h := maxf(120.0, get_viewport_rect().size.y - 340.0)
+		# 上限 122（不是 130）：详情栏最小宽随之收 8px，1280 宽下网格才放得下 6 列
+		cw = clampf(minf(122.0, left_h / CardView.ASPECT), 64.0, 122.0)
+	elif _popup != null and is_instance_valid(_popup):
+		# 浮层内容宽约 384：左卡面 120 + 间距 + 右栏描述/操作，一屏放得下
+		cw = 120.0
 	_preview.resize_to(Vector2(cw, round(cw * CardView.ASPECT)))
 
 
@@ -429,7 +539,9 @@ func _relayout() -> void:
 	var vw := get_viewport_rect().size.x
 	var avail := vw - 352.0 - 18.0 - 168.0
 	if _scroll != null and is_instance_valid(_scroll) and _scroll.size.x > 0.0:
-		avail = _scroll.size.x
+		# 减去竖向滚动条宽度：按含滚动条的宽度算列数，网格最小宽会多出 8px，
+		# 把外侧详情面板连带整页顶出视口 6px
+		avail = _scroll.size.x - 10.0
 	# 网格自身宽度可能已经包含「被内容撑出去」的部分，超过视口时按视口算，
 	# 否则列数会按溢出后的宽度算，最后一列永远被屏幕切掉
 	if vw > 0.0 and avail > vw:
@@ -442,7 +554,8 @@ func _relayout() -> void:
 		if _grid.columns != nc:
 			_grid.columns = nc
 		return
-	var cols := clampi(int((avail + 12.0) / (GRID_CARD.x + 12.0)), 3, 12)
+	# 上限 6 列：超过 6 列在 720p 下卡面挤成窄条，右侧详情面板也显得空
+	var cols := clampi(int((avail + 12.0) / (GRID_CARD.x + 12.0)), 3, 6)
 	if _grid.columns != cols:
 		_grid.columns = cols
 
@@ -477,6 +590,8 @@ func _type_name(t: int) -> String:
 
 
 func _rebuild() -> void:
+	# 详情浮层挂在 self 上而不是 content 下，重建页面时要一并关掉
+	_close_card_popup()
 	_render_limit = _page_size()
 	for child in content.get_children():
 		child.queue_free()
@@ -486,9 +601,6 @@ func _rebuild() -> void:
 ## 选中态筛选按钮：三个状态都要覆盖。
 ## 只写 normal 时，鼠标悬停/按下会回落到主题默认样式，选中的高亮会「闪掉」，
 ## 同类按钮之间表现也不一致。
-static func _chip_selected(b: Button, bg: Color) -> void:
-	for st in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(st, UI.stylebox(bg, 8, UI.GOLD, 1, 10))
 
 ## 「加载更多」：放在 content 末尾（网格之外）。
 ## 塞进 GridContainer 会占一个格子并改变列宽，卡面被压窄后内部排版错位。

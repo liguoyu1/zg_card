@@ -211,6 +211,10 @@ func web_page_url() -> String:
 ## 弹窗被拦时退回同页跳转——功能不能因为拦截就断掉，
 ## 那种情况下仍靠启动时的 status 参数恢复。
 func web_redirect(url: String) -> void:
+	var rnode := get_tree().root.get_node_or_null("Router") if is_inside_tree() else null
+	if rnode != null and bool(rnode.get("test_intercept")):
+		rnode.call("open_external", url)
+		return
 	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
 		OS.shell_open(url)
 		return
@@ -527,7 +531,8 @@ func transactions(days: int = 0) -> Array:
 	transactions_ok = false
 	if player_id == "":
 		return []
-	var res := await fetch("/api/balance/transactions/%s?days=%d" % [player_id.uri_encode(), days])
+	# 资金流水是隐私数据：服务端要求 Bearer token 且只能读自己的（线上实测补上的鉴权）
+	var res := await fetch("/api/balance/transactions/%s?days=%d" % [player_id.uri_encode(), days], true)
 	if not _ok(res):
 		return []
 	transactions_ok = true
@@ -604,7 +609,9 @@ func create_payment_token(sku: String, nonce: String = "") -> Dictionary:
 	var res := await post("/api/payment/create-token",
 			{"odID": player_id, "sku": sku,
 			 "returnUrl": ret}, true)
-	return res["data"] if _ok(res) and res["data"] is Dictionary else {}
+	# 保留服务端的 {error: ...}：以前 _ok() 为 false 就返回 {}，上层只能报笼统的「购买失败」，
+	# 分不清「没绑邮箱」「登录失效」「网关不可用」。调用方必须检查 url 字段再用。
+	return res["data"] if res["data"] is Dictionary else {}
 
 
 ## 查这次支付有没有入账。
@@ -833,9 +840,23 @@ func _perform(method: String, url: String, headers: PackedStringArray, payload: 
 		var parsed = JSON.parse_string(text)
 		data = parsed if parsed != null else {}
 	var ok := outcome == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300
+	# 2xx 但正文不是对象/数组（网关错误页、字面量 false、纯文本…）→ 按无效响应处理：
+	# 以前 ok 仍是 true，调用方 res["data"].has(...) 会在 bool 上抛 SCRIPT ERROR。
+	# 本服务所有合法响应只可能是 JSON Object 或 Array。
+	if ok and text.strip_edges() != "" and not (data is Dictionary or data is Array):
+		ok = false
 	if ok and data is Dictionary and data.has("error"):
 		ok = false
-	return {"ok": ok, "code": code, "data": data, "error": "" if ok else str(data.get("error", "http_%d" % code))}
+	# 兜底：网关/限流可能返回非对象 JSON（false / 字符串 / 数组），
+	# 原来的 data.get 会在 bool 上直接抛 SCRIPT ERROR，把整条请求链打断。
+	var err_text := "http_%d" % code
+	if data is Dictionary:
+		err_text = str(data.get("error", err_text))
+	elif outcome != HTTPRequest.RESULT_SUCCESS:
+		err_text = "outcome_%d" % outcome
+	elif not ok:
+		err_text = "invalid_response"
+	return {"ok": ok, "code": code, "data": data, "error": "" if ok else err_text}
 
 
 func _ok(res: Dictionary) -> bool:

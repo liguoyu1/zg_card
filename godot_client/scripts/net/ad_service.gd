@@ -36,6 +36,35 @@ const POLL_STEP := 0.25
 
 static var _seq := 0
 
+## 结果页离开时的插屏：至少间隔 90 秒才再放一次，避免每次结算都弹。
+const INTERSTITIAL_COOLDOWN_SEC := 90.0
+static var _last_interstitial_msec := -1000000
+## 调试预览：macOS/Windows/Linux 桌面没有 AdMob SDK。只在 DEBUG 构建且环境变量
+## DSH_AD_TEST=1 时启用「测试广告」浮层（明确标注 TEST AD），用来演练/验收广告
+## 交互与发奖链路；正式构建、未设环境变量时永远不出现，不会冒充真实广告。
+static func preview_enabled() -> bool:
+	if OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("web"):
+		return false
+	return OS.is_debug_build() and OS.get_environment("DSH_AD_TEST") == "1"
+
+## 当前能否提供「看广告得奖励」：真机原生广告可用，或桌面调试开了测试广告预览。
+static func can_reward() -> bool:
+	return available() or preview_enabled()
+
+## 当前能否展示插屏：Android / iOS 原生，或桌面调试预览。Web 保留原产品口径不主动弹。
+static func interstitial_capable() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios") or preview_enabled()
+
+## 启动时调用一次：Android 立即初始化 AdMob SDK 并预载插屏（修复以前首次点击必失败）。
+## iOS 由原生 AdMobBridge 自己在启动后 1.2s 初始化；Web/桌面 no-op。
+static func warmup() -> void:
+	if OS.has_feature("android"):
+		var cls := _android_class()
+		if cls != null:
+			cls.call("init")
+	elif OS.has_feature("ios"):
+		preload_interstitial()
+
 
 ## 这台设备/这个渠道有没有可用的广告位
 static func available() -> bool:
@@ -63,6 +92,9 @@ static func show_rewarded(placement: String = PLACEMENT_GOLD_BONUS) -> bool:
 		ok = await _web_rewarded(placement)
 	elif OS.has_feature("android"):
 		ok = await _android_show("rewarded")
+	elif preview_enabled():
+		ok = await _preview_show("rewarded")
+		return ok   # 预览不写广告报表，避免假数据污染 /api/ad-event 统计
 	# 口径与 Flutter 版一致（ad_service_web.dart:65-99）：
 	# opened / blocked / no_hook / adblocked 四态。
 	# 以前写的是 shown / unavailable 两态，和 Flutter 的数据混在同一张表里
@@ -116,6 +148,20 @@ static func show_interstitial() -> void:
 		_web_call("__adTriggerInterstitial")
 	elif OS.has_feature("android"):
 		await _android_show("interstitial")
+	elif preview_enabled():
+		await _preview_show("interstitial")
+
+
+## 结算页「离开时」的插屏：带冷却，失败/不可用/被冷却直接放行，不挡玩家操作。
+## 只在 Android / iOS 原生或桌面调试预览生效；Web 维持不主动弹的既有产品口径。
+static func show_result_interstitial() -> void:
+	if not interstitial_capable():
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_interstitial_msec < int(INTERSTITIAL_COOLDOWN_SEC * 1000.0):
+		return
+	_last_interstitial_msec = now
+	await show_interstitial()
 
 
 ## 启动时预载插屏（源端 `_preloadInterstitial()`），失败不影响游戏启动
@@ -280,3 +326,157 @@ static func _write_json(path: String, data: Dictionary) -> bool:
 	f.store_string(JSON.stringify(data))
 	f.close()
 	return true
+
+
+# ────────────────────────────── 桌面调试：测试广告预览浮层 ──────────────────────────────
+# 仅 DSH_AD_TEST=1 的 DEBUG 桌面构建可用；深色全屏遮罩 + 明确「测试广告」标识 +
+# 倒计时。激励：看完倒计时后按钮变「领取奖励并关闭」才返回 true，中途跳过返回 false；
+# 插屏：关闭即返回。用它来验收结算页「看广告双倍」与「离场插屏」的完整交互。
+static func _preview_show(op: String) -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return false
+	var rewarded := op == "rewarded"
+	var need := 5.0 if rewarded else 3.0
+	var layer := CanvasLayer.new()
+	layer.layer = 200
+	tree.root.add_child(layer)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(root)
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.024, 0.035, 0.985)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	col.custom_minimum_size = Vector2(600, 0)
+	center.add_child(col)
+	var tag := Label.new()
+	tag.text = "测试广告 · TEST AD · 仅本地调试"
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag.add_theme_font_size_override("font_size", UI.FS_SMALL)
+	tag.add_theme_color_override("font_color", UI.GOLD)
+	col.add_child(tag)
+	var title := Label.new()
+	title.text = "激励视频广告位" if rewarded else "插屏广告位"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", UI.title_font())
+	title.add_theme_font_size_override("font_size", UI.FS_H1)
+	title.add_theme_color_override("font_color", UI.TEXT)
+	col.add_child(title)
+	var unit := Label.new()
+	unit.text = ("Android and_wscard_reward / iOS ios_wscard_reward" if rewarded
+			else "Android and_wscard_high / iOS ios_wscard_high")
+	unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	unit.add_theme_font_size_override("font_size", UI.FS_TINY)
+	unit.add_theme_color_override("font_color", UI.TEXT_DIM)
+	col.add_child(unit)
+	var note := Label.new()
+	note.text = "AdMob 仅支持 Android / iOS 真机；macOS 等桌面系统没有 AdMob SDK。\n这里用明确标注的测试广告走完整交互：真实广告请安装 Android / iOS 原生包。"
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", UI.FS_SMALL)
+	note.add_theme_color_override("font_color", UI.TEXT_DIM)
+	col.add_child(note)
+	var count := Label.new()
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	count.add_theme_font_override("font", UI.title_font())
+	count.add_theme_font_size_override("font_size", UI.FS_H2)
+	count.add_theme_color_override("font_color", UI.GOLD)
+	col.add_child(count)
+	var bar := ProgressBar.new()
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 8)
+	col.add_child(bar)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	col.add_child(row)
+	var skip_btn := UI.button("跳过（不发放奖励）" if rewarded else "关闭", UI.FS_BODY)
+	skip_btn.name = "AdPreviewSkip"
+	skip_btn.custom_minimum_size = Vector2(200, 44)
+	row.add_child(skip_btn)
+	var claim_btn := UI.button("领取奖励并关闭", UI.FS_BODY)
+	claim_btn.name = "AdPreviewClaim"
+	claim_btn.custom_minimum_size = Vector2(200, 44)
+	claim_btn.disabled = true
+	claim_btn.visible = rewarded
+	row.add_child(claim_btn)
+	var result := {"done": false, "ok": false, "finished": false}
+	skip_btn.pressed.connect(func() -> void:
+		result["done"] = true
+		result["ok"] = not rewarded)   # 激励未看完点跳过 → 不发奖
+	claim_btn.pressed.connect(func() -> void:
+		if bool(result["finished"]):
+			result["done"] = true
+			result["ok"] = true)
+	var t0 := Time.get_ticks_msec()
+	while not bool(result["done"]):
+		await tree.create_timer(0.05).timeout
+		if not is_instance_valid(layer) or not is_instance_valid(root):
+			return false
+		var el := float(Time.get_ticks_msec() - t0) / 1000.0
+		var left := maxf(need - el, 0.0)
+		bar.value = clampf(el / need, 0.0, 1.0)
+		if left > 0.0:
+			count.text = "广告倒计时 %d 秒" % int(ceil(left))
+			count.add_theme_color_override("font_color", UI.GOLD)
+		elif not bool(result["finished"]):
+			result["finished"] = true
+			claim_btn.disabled = false
+			if rewarded:
+				count.text = "已完整观看 · 可领取奖励"
+				count.add_theme_color_override("font_color", UI.OK_GREEN)
+				skip_btn.text = "放弃奖励"
+			else:
+				count.text = "可关闭"
+				count.add_theme_color_override("font_color", UI.OK_GREEN)
+	layer.queue_free()
+	return bool(result["ok"])
+
+
+# ────────────────────────────── Android DEBUG 真机/模拟器广告自检 ──────────────────────────────
+# 只在 DEBUG 构建生效：若应用 user:// 目录下存在 ad_selftest.flag（验收时用 adb run-as 放入），
+# 启动后依次走一遍真实原生 AdMob 插屏与激励（真实广告位 ID），把每一步结果写进
+# user://ad_selftest_result.txt，供自动化抓取。正式构建 / 无 flag 时完全不执行。
+static func debug_selftest_if_requested() -> void:
+	if not OS.is_debug_build() or not OS.has_feature("android"):
+		return
+	if not FileAccess.file_exists("user://ad_selftest.flag"):
+		return
+	_debug_selftest_run()
+
+
+static func _debug_selftest_write(text: String) -> void:
+	var f := FileAccess.open("user://ad_selftest_result.txt", FileAccess.WRITE)
+	if f != null:
+		f.store_string(text)
+		f.close()
+
+
+static func _debug_selftest_run() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	_debug_selftest_write("stage=boot available=%s\n" % str(available()))
+	await tree.create_timer(4.0).timeout
+	warmup()
+	_debug_selftest_write("stage=warmup_done available=%s\n" % str(available()))
+	await tree.create_timer(6.0).timeout   # 等 AdMob SDK 初始化 & 插屏预载
+	# 调试：探测三个广告位 ID 的真实格式（日志 tag AdRunner PROBE ...）
+	var _cls := _android_class()
+	if _cls != null:
+		_cls.call("probeFormats")
+	await tree.create_timer(4.0).timeout
+	# 先验激励（AdMob 后台真实在跑的主变现位），再验插屏
+	_debug_selftest_write("stage=requesting_rewarded available=%s\n" % str(available()))
+	var rew: bool = await _android_show("rewarded")
+	_debug_selftest_write("stage=rewarded_done ok=%s\n" % str(rew))
+	await tree.create_timer(2.0).timeout
+	_debug_selftest_write("stage=requesting_interstitial available=%s\n" % str(available()))
+	var inter: bool = await _android_show("interstitial")
+	_debug_selftest_write("stage=done rewarded=%s interstitial=%s available=%s\n" % [str(rew), str(inter), str(available())])

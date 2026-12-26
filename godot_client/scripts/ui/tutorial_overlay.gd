@@ -35,7 +35,9 @@ func _ready() -> void:
 	_build()
 	# 淡入 + 上浮（对齐源端 AnimationController 420ms easeOut）
 	modulate.a = 0.0
-	var card := get_node_or_null("Card") as Control
+	# Card 挂在 CenterContainer(wrap) 下面，不是 TutorialOverlay 的直接子节点。
+	# 旧代码 get_node_or_null("Card") 找不到 → 卡片空着、dim 又吞掉所有点击，玩家只看到一坨黑框且无法操作。
+	var card := find_child("Card", true, false) as Control
 	if card != null:
 		card.position.y += 14
 	var t := create_tween()
@@ -68,7 +70,8 @@ func _build() -> void:
 
 
 func _fill_step() -> void:
-	var card := get_node_or_null("Card") as PanelContainer
+	# 必须递归查：Card 的父节点是 wrap(CenterContainer)
+	var card := find_child("Card", true, false) as PanelContainer
 	if card == null:
 		return
 	for c in card.get_children():
@@ -91,9 +94,8 @@ func _fill_step() -> void:
 			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			box.add_child(title)
 			box.add_child(UI.vspace(14))
-			var desc := UI.label(Locale.t("tutorial.welcome_desc", {}, ""), UI.FS_BODY, UI.TEXT_DIM)
+			var desc := UI.multiline_label(Locale.t("tutorial.welcome_desc", {}, ""), UI.FS_BODY, UI.TEXT_DIM)
 			desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			box.add_child(desc)
 			_actions(box, Locale.t("tutorial.next", {}, "Next"), false)
 		1:
@@ -127,9 +129,8 @@ func _step_page(box: VBoxContainer, glyph_text: String, title_text: String,
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(title)
 	box.add_child(UI.vspace(14))
-	var desc := UI.label(desc_text, UI.FS_BODY, UI.TEXT_DIM)
+	var desc := UI.multiline_label(desc_text, UI.FS_BODY, UI.TEXT_DIM)
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(desc)
 	_actions(box, btn_text, finish)
 

@@ -13,7 +13,7 @@ extends ScreenBase
 
 ## 已拥有商品的置灰系数。与 Flutter 版一致（商店里 Opacity(0.5) + onTap 置空），
 ## 灰但不隐形 —— 玩家要能看清自己买到了什么。
-const OWNED_DIM := Color(0.5, 0.5, 0.5)
+const OWNED_DIM := Color(0.78, 0.78, 0.78)
 
 const RARITY_FILTERS := ["all", "common", "rare", "epic", "legendary"]
 
@@ -27,14 +27,14 @@ var _purchasing := false
 func _build() -> void:
 	var bar := topbar(Locale.t("home.shop", {}, "Shop"), "menu")
 	# 战令入口放商店：首页只留基础玩法，付费轨跟充值/兑换在同一屏更好找
-	var bp := UI.button(Locale.t("bp.title", {}, "Battle Pass"), UI.FS_SMALL)
-	bp.custom_minimum_size = Vector2(130, 40)
+	var bp := UI.pill_button(Locale.t("bp.title", {}, "Battle Pass"), UI.FS_SMALL)
+	bp.custom_minimum_size = Vector2(120, 40)
 	bp.pressed.connect(func() -> void: Router.go("battle_pass"))
-	var ledger := UI.button(Locale.t("txn.title", {}, "Transactions"), UI.FS_SMALL)
-	ledger.custom_minimum_size = Vector2(130, 40)
+	var ledger := UI.pill_button(Locale.t("txn.title", {}, "Transactions"), UI.FS_SMALL)
+	ledger.custom_minimum_size = Vector2(120, 40)
 	ledger.pressed.connect(func() -> void: Router.go("transactions"))
-	var checkin := UI.button(Locale.t("shop.checkin", {}, "Daily Check-in"), UI.FS_SMALL)
-	checkin.custom_minimum_size = Vector2(150, 40)
+	var checkin := UI.pill_button(Locale.t("shop.checkin", {}, "Daily Check-in"), UI.FS_SMALL)
+	checkin.custom_minimum_size = Vector2(140, 40)
 	checkin.pressed.connect(func() -> void: _claim_checkin(checkin))
 	if narrow():
 		# 窄屏：返回+标题单独一行，三个入口均分第二行。
@@ -44,7 +44,7 @@ func _build() -> void:
 		var entries := UI.hbox(8)
 		for b in [bp, ledger, checkin]:
 			var btn: Button = b
-			btn.custom_minimum_size = Vector2(0, 40)
+			btn.custom_minimum_size = Vector2(0, 44)
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			entries.add_child(btn)
 		content.add_child(entries)
@@ -55,7 +55,7 @@ func _build() -> void:
 		content.add_child(bar)
 
 	var head := UI.hbox(12)
-	_currency = UI.label("", UI.FS_H2, UI.GOLD)
+	_currency = UI.label("", UI.FS_H3, UI.TEXT)
 	_currency.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_currency)
 	# 支付渠道贴在余额右边，玩家一眼知道这台机器会走哪个通道
@@ -217,11 +217,10 @@ func _on_purchase_failed(reason: String) -> void:
 func _refresh_currency() -> void:
 	if _currency == null:
 		return
-	# 与首页对齐：三币种齐全（此前商店缺「尘」）
-	_currency.text = "%s %d    %s %d    %s %d" % [
+	# 与首页对齐：只显示金币 / 钻石两种货币
+	_currency.text = "%s %d    %s %d" % [
 		Locale.t("common.gold", {}, "Gold"), Meta.gold,
-		Locale.t("common.gem", {}, "Diamonds"), Meta.gems,
-		Locale.t("common.dust", {}, "Dust"), Meta.dust]
+		Locale.t("common.gem", {}, "Diamonds"), Meta.gems]
 
 
 func _rebuild_body() -> void:
@@ -246,7 +245,7 @@ func _build_restore() -> void:
 	_list_box.add_child(UI.vspace(10))
 	var btn := UI.ghost_button(Locale.t("shop.restore_purchases", {}, "Restore purchases"),
 			UI.FS_SMALL)
-	btn.custom_minimum_size = Vector2(0, 40)
+	btn.custom_minimum_size = Vector2(0, 44)
 	btn.pressed.connect(_on_restore_purchases)
 	_list_box.add_child(btn)
 
@@ -340,9 +339,7 @@ func _buy_cardback(id: String, currency: String) -> void:
 # ── 钻石充值（IAP / Xsolla）───────────────────────────────
 
 func _build_gems() -> void:
-	_list_box.add_child(UI.section("%s · %s" % [
-			Locale.t("shop.gems_title", {}, "Gems"),
-			Iap.channel_name()]))
+	_list_box.add_child(UI.section(Locale.t("shop.gems_title", {}, "Gems")))
 
 	# 自适应列数：宽屏 5 列等分，窄屏自动落成 2 列。
 	# 原来用 HBox 横排 5 档，在 720 逻辑宽的手机基准下总宽超过一屏，
@@ -359,7 +356,7 @@ func _build_gems() -> void:
 		# 档位视觉递进：1500/3000 两档金边（只做观感分级，不改价格/赠送规则）
 		if tier_idx >= 3:
 			card.add_theme_stylebox_override("panel",
-					UI.stylebox(UI.PANEL, 14, Color(UI.GOLD, 0.55), 1, 14))
+					UI.stylebox(UI.PANEL, UI.R_LG, Color(UI.GOLD, 0.55), 1, 14))
 		var box := UI.vbox(6)
 		card.add_child(box)
 		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD)
@@ -372,7 +369,8 @@ func _build_gems() -> void:
 					UI.FS_SMALL, UI.OK_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
 		else:
 			box.add_child(UI.label(" ", UI.FS_SMALL, UI.TEXT_DIM))
-		var btn := UI.primary_button(ShopDefs.usd_text(float(tier["usd"])))
+		# 一屏只有价格档位，不能 5 个 L1 青铜牌并列：用普通 L3 次级按钮
+		var btn := UI.button(ShopDefs.usd_text(float(tier["usd"])), UI.FS_BODY)
 		btn.custom_minimum_size = Vector2(0, 46)
 		var sku := str(tier["sku"])
 		btn.pressed.connect(func() -> void: _on_buy_gems(sku))
@@ -516,7 +514,8 @@ func _prompt_account(title_text: String, desc_text: String) -> void:
 func _open_after_sales() -> void:
 	var url := "https://reportaproblem.apple.com" if Iap.channel() == "ios" \
 			else "https://help.xsolla.com"
-	OS.shell_open(url)
+	if not Router.open_external(url):
+		OS.shell_open(url)
 
 
 ## 商店内客服：与主页同一个接口，只是带上 category=payment 便于服务端分流
@@ -710,10 +709,8 @@ func _build_cards() -> void:
 
 	var filter_row := UI.hbox(6)
 	for r in RARITY_FILTERS:
-		var b := UI.button(Locale.t("rarity.%s" % r, {}, r), UI.FS_SMALL)
-		b.custom_minimum_size = Vector2(84, 38)
-		if _rarity == r:
-			_chip_selected(b, Color(UI.GOLD, 0.28))
+		var b := UI.filter_chip(Locale.t("rarity.%s" % r, {}, r), _rarity == r)
+		b.custom_minimum_size = Vector2(84, UI.touch_min_h(36))
 		var key: String = r
 		b.pressed.connect(func() -> void:
 			_rarity = key
@@ -721,9 +718,9 @@ func _build_cards() -> void:
 		filter_row.add_child(b)
 	_list_box.add_child(filter_row)
 
-	# 与钻石/英雄区一致改成横向等分：卡面尺寸保持 132×186，
-	# 但整行铺满内容宽度，不再在右侧空出半屏。
-	var grid := UI.auto_grid(150, ShopDefs.CYCLE_CARD_COUNT, 12)
+	# 收藏展示台（参考《炉石传说》商店/收藏）：每张卡自带稀有度光晕、
+	# 铸金包角与价格徽章底座，不再是一张裸卡下面挂一行小字。
+	var grid := UI.auto_grid(160, ShopDefs.CYCLE_CARD_COUNT, 12)
 	if batch.is_empty():
 		_list_box.add_child(UI.label(Locale.t("shop.no_recommend", {}, "No cards this batch"),
 				UI.FS_SMALL, UI.TEXT_DIM))
@@ -731,27 +728,101 @@ func _build_cards() -> void:
 	for c in batch:
 		if _rarity != "all" and MetaDefs._rarity_key(c.rarity) != _rarity:
 			continue
-		var holder := UI.vbox(3)
-		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var owned := Meta.card_count(c.base_id) > 0
-		var view := CardView.new()
-		view.setup(c, "small")
-		view.resize_to(Vector2(132, 186))
-		holder.add_child(view)
-		if owned:
-			# 已经有的卡不再卖：整张卡置灰、不显示价格、点了也不弹支付弹窗
-			holder.modulate = OWNED_DIM
-			holder.add_child(UI.label(Locale.t("shop.owned", {}, "Owned"),
-					UI.FS_TINY, UI.OK_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
-		else:
-			var card_ref: CardData = c
-			view.clicked.connect(func(_uid: String) -> void: _confirm_buy(card_ref))
-			# 原来只有一个裸数字，玩家看不出是金币还是钻石
-			var price := MetaDefs.card_price(c)
-			holder.add_child(UI.label("%s %d" % [Locale.t("common.gold", {}, "Gold"), price],
-					UI.FS_TINY, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+		var holder := _card_shop_tile(c)
 		grid.add_child(holder)
 	_list_box.add_child(grid)
+
+
+## 单张卡牌商品：稀有度光晕 + 展示卡 + 底座价格徽章。
+func _card_shop_tile(c: CardData) -> Control:
+	var rarity_col := Enums.rarity_color(c.rarity)
+	var owned := Meta.card_count(c.base_id) > 0
+
+	var tile := PanelContainer.new()
+	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := UI.stylebox(UI.PANEL_DEEP, UI.R_LG, Color(rarity_col, 0.30), 1, 10)
+	sb.shadow_color = Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.16)
+	sb.shadow_size = 14
+	sb.shadow_offset = Vector2(0, 4)
+	tile.add_theme_stylebox_override("panel", sb)
+
+	var box := UI.vbox(8)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	tile.add_child(box)
+
+	# 稀有度光带 + 分类标签
+	var top := UI.hbox(6)
+	var gem_mark := ColorRect.new()
+	gem_mark.color = rarity_col
+	gem_mark.custom_minimum_size = Vector2(8, 8)
+	gem_mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(gem_mark)
+	top.add_child(UI.label(Locale.rarity_name(c.rarity), UI.FS_TINY, rarity_col))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sp)
+	top.add_child(UI.label(Locale.class_name_of(c.owner), UI.FS_TINY, UI.TEXT_DIM))
+	box.add_child(top)
+
+	# 展示卡：带稀有度外辉的容器，hover 抬升
+	var stage := _CardShowcase.new()
+	stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stage.rarity_tint = rarity_col
+	var view := CardView.new()
+	view.setup(c, "small")
+	view.resize_to(Vector2(132, 186))
+	if owned:
+		view.modulate = OWNED_DIM
+	else:
+		view.clicked.connect(func(_uid: String) -> void: _confirm_buy(c))
+	stage.add_child(view)
+	box.add_child(stage)
+
+	# 底座：卡名 + 价格徽章 / 已拥有
+	box.add_child(UI.label(Locale.card_name(c), UI.FS_SMALL, UI.TEXT,
+			HORIZONTAL_ALIGNMENT_CENTER))
+	var foot := UI.hbox(6)
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	if owned:
+		foot.add_child(UI.label(Locale.t("shop.owned", {}, "Owned"),
+				UI.FS_SMALL, UI.OK_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
+	else:
+		var price := MetaDefs.card_price(c)
+		var buy := UI.pill_button("%s  %d" % [Locale.t("common.gold", {}, "Gold"), price],
+				UI.FS_SMALL)
+		buy.custom_minimum_size = Vector2(0, UI.touch_min_h(34))
+		buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buy.pressed.connect(func() -> void: _confirm_buy(c))
+		foot.add_child(buy)
+	box.add_child(foot)
+	return tile
+
+
+## 展示台底光：按稀有度画柔和椭圆光晕与包角，卡面悬浮其上
+class _CardShowcase extends Control:
+	var rarity_tint: Color = UI.GOLD
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(148, 204)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		# 底部稀有度细光带（辉光由 tile StyleBoxFlat.shadow 提供，不再叠圆形光晕）
+		draw_line(Vector2(14, size.y - 8), Vector2(size.x - 14, size.y - 8),
+				Color(rarity_tint, 0.55), 1.6, true)
+		# 四角包金
+		var arm := 10.0
+		var inset := 3.0
+		for sx in [1.0, -1.0]:
+			for sy in [1.0, -1.0]:
+				var x := inset if sx > 0 else size.x - inset
+				var y := inset if sy > 0 else size.y - inset
+				draw_line(Vector2(x, y + sy * arm), Vector2(x, y),
+						Color(rarity_tint, 0.75), 1.6, true)
+				draw_line(Vector2(x, y), Vector2(x + sx * arm, y),
+						Color(rarity_tint, 0.75), 1.6, true)
 
 
 func _confirm_buy(card: CardData) -> void:
@@ -893,6 +964,3 @@ func _close_overlay() -> void:
 ## 选中态筛选按钮：三个状态都要覆盖。
 ## 只写 normal 时，鼠标悬停/按下会回落到主题默认样式，选中的高亮会「闪掉」，
 ## 同类按钮之间表现也不一致。
-static func _chip_selected(b: Button, bg: Color) -> void:
-	for st in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(st, UI.stylebox(bg, 8, UI.GOLD, 1, 10))

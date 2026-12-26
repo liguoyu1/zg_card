@@ -62,6 +62,9 @@ func _ready() -> void:
 	_restore_save()
 	for key in _audio_backup:
 		SaveData.data["settings"][key] = _audio_backup[key]
+	# 测试期间 SaveData.save_game 可能已把「测试用 0 音量」写进 save.json，
+	# 恢复后必须写回真实音量，否则跑一次测试玩家就静音了
+	SaveData.save_game()
 	Audio.apply_settings()
 	# 让界面冒烟的 queue_free 在退出前真正执行完。
 	await get_tree().process_frame
@@ -419,6 +422,15 @@ func _test_rating() -> void:
 	check(Meta.history.size() == 1, "战绩记录条数不对")
 	Meta.record_match({"won": false, "hero_id": "H_001", "damage": 3})
 	check(Meta.streak == 0, "输一局后连胜应清零")
+	# 存档计数器漂移回归：totalMatches=4 / winCount=6 时胜率必须仍 <= 100%
+	Meta.stats["totalMatches"] = 4
+	Meta.stats["winCount"] = 6
+	check(Meta.win_rate() <= 100, "胜率不得超过 100%")
+	check(Meta.win_rate_percent() <= 100.0, "浮点胜率不得超过 100%")
+	var saved_history: Array = Meta.history.duplicate(true)
+	Meta.load_game()
+	check(int(Meta.stats.get("winCount", 0)) <= int(Meta.stats.get("totalMatches", 0)),
+			"读档后胜场不得大于场次")
 
 
 # ── 冒险 ───────────────────────────────────────────────────
@@ -1740,4 +1752,217 @@ func _test_pending_payment() -> void:
 	check(absf(released_scale - 1.0) < 0.001, "按压反馈：松手应复原，实际 %.3f" % released_scale)
 	check(absf(dragged_scale - 1.0) < 0.001,
 			"按压反馈：按住拖出按钮也必须复原（否则永久缩着），实际 %.3f" % dragged_scale)
+	# 按钮不得改 position：Container 子按钮被写 position 会导致导航 Tab 全叠到 y=0
+	var pos_before := press_btn.position
+	press_btn.button_down.emit()
+	await get_tree().create_timer(settle).timeout
+	press_btn.button_up.emit()
+	await get_tree().create_timer(settle).timeout
+	check(press_btn.position == pos_before,
+			"按压反馈：不得改按钮 position，实际 %s → %s" % [str(pos_before), str(press_btn.position)])
+	# 系统只有金币/钻石两种货币，顶栏与商店不得显示第三种「尘」
+	var menu_src := FileAccess.get_file_as_string("res://scripts/ui/main_menu.gd")
+	var shop_src := FileAccess.get_file_as_string("res://scripts/ui/shop_screen.gd")
+	check(not menu_src.contains("_dust_label"), "首页仍残留尘货币显示")
+	check(not shop_src.contains("common.dust"), "商店仍残留尘货币显示")
+	# 按钮形态分级：主行动/战斗/符文/胶囊不得全部共用同一套样式
+	var uk := FileAccess.get_file_as_string("res://scripts/ui/ui_kit.gd")
+	check(uk.contains("\"crimson\":") and uk.contains("\"rune\":") and uk.contains("\"pill\":"),
+			"按钮形态未分级（缺少 crimson/rune/pill）")
+	check(uk.contains("static func rune_button") and uk.contains("static func pill_button"),
+			"缺少符文/胶囊按钮工厂")
+	# 背景压暗不得再使用分段 draw_rect（会产生百叶窗横纹）
+	var bd := FileAccess.get_file_as_string("res://scripts/ui/backdrop.gd")
+	check(bd.contains("ShaderMaterial") and not bd.contains("var bands"),
+			"背景仍用分段矩形压暗，可能出现百叶窗条纹")
+	check(ResourceLoader.exists("res://shaders/backdrop_scrim.gdshader"),
+			"背景压暗 shader 未落盘")
+	check(uk.contains("static func filter_chip"), "缺少统一筛选 chip 工厂")
+	check(uk.contains("sb.set_border_width_all(0)"), "普通按钮未去描边")
+	# 顶栏图标按钮（设置/更多）也必须无描边
+	var icon_btn := uk.substr(uk.find("static func icon_button"))
+	check(icon_btn.substr(0, 1500).contains("sb.set_border_width_all(0)"),
+			"设置/更多图标按钮仍有边框")
+	# 更多菜单必须有退出游戏入口
+	var mm := FileAccess.get_file_as_string("res://scripts/ui/main_menu.gd")
+	check(mm.contains("get_tree().quit()") and mm.contains('"exit"'),
+			"更多菜单缺少退出游戏")
+	# 卡牌库筛选应可折叠/隐藏
+	var col := FileAccess.get_file_as_string("res://scripts/ui/collection_screen.gd")
+	check(col.contains("_filters_open") and col.contains("_filter_details.visible"),
+			"卡牌库筛选不支持折叠")
+	# 商店卡牌商品应是收藏展示台，不是裸卡 + 一行小字
+	var sh := FileAccess.get_file_as_string("res://scripts/ui/shop_screen.gd")
+	check(sh.contains("_card_shop_tile") and sh.contains("_CardShowcase"),
+			"商店卡牌商品未升级为展示台样式")
+	# ── 多机型布局回归（全站几何体检的源码级守门）──────────────────
+	# 窄屏可点/不可点由真实几何体检保证；这里锁死几个已踩过的根因写法规避回退。
+	var geo_bs := FileAccess.get_file_as_string("res://scripts/ui/battle_screen.gd")
+	check(geo_bs.contains("battle_zone.gd") and FileAccess.file_exists("res://scripts/ui/battle_zone.gd"),
+			"对战战场区未用只认分配高度的容器，会把手牌/底栏顶出视口")
+	check(geo_bs.contains("is_instance_valid(_fuse_bar)"),
+			"对战回合计时回调未守卫已释放控件")
+	# 战斗表现层：出牌飞卡 / 法术爆发 / 英雄技能 / 武器攻击 / 火星与宣告必须都在
+	for fn in ["_play_card_fx", "_hero_power_fx", "_hero_attack_fx", "_sparks",
+			"_announce", "_screen_flash", "_collect_hand_anchors"]:
+		check(geo_bs.contains("func " + fn), "对战缺少表现层函数 %s" % fn)
+	check(geo_bs.contains("_play_card_fx(ev)") and geo_bs.contains("_hero_power_fx(hp_pid)"),
+			"对战事件未接入出牌/英雄技能特效应答")
+	# 720p 短屏：对手手牌行让位给可读手牌（手牌数进英雄条）
+	check(geo_bs.contains("_opp_hand_row.visible = get_viewport_rect().size.y > 760.0")
+			and geo_bs.contains("budget_h = minf(budget_h, 188.0)"),
+			"720p 短屏未把手牌放大到可读尺寸 / 未隐藏对手手牌行")
+	# 不可出牌的手牌不能压得太黑
+	var cv_src := FileAccess.get_file_as_string("res://scripts/ui/card_view.gd")
+	check(cv_src.contains("Color(0.02, 0.03, 0.06, 0.18)"),
+			"手牌不可出状态遮罩过重，卡名与描述读不清")
+	# 战斗音效资源就位
+	for sfx in ["play_card", "attack_sword", "attack_hit", "power", "death", "turn_you"]:
+		check(ResourceLoader.exists("res://assets/audio/sfx/%s.wav" % sfx),
+				"战斗音效缺失: %s.wav" % sfx)
+	# 暂停菜单要能退出；暂停期间倒计时要冻结
+	check(geo_bs.contains("game.exit_battle") and geo_bs.contains("exit_b.pressed.connect"),
+			"暂停菜单缺少退出对战入口")
+	check(geo_bs.contains("if _ai_paused:\n\t\treturn"), "暂停未冻结回合计时")
+	check(geo_bs.contains("_confirm_overlay") and geo_bs.contains("common.cancel"),
+			"退出确认缺少描金弹窗/取消")
+	for key in ["game.exit_battle", "game.continue_btn", "game.confirm_exit_title"]:
+		for code in ["zh", "zh_TW", "en", "ja", "de", "es", "fr", "ru", "th", "ms", "fil"]:
+			var raw := FileAccess.get_file_as_string("res://assets/l10n/%s.json" % code)
+			check(raw.contains("\"%s\"" % key), "l10n/%s.json 缺少键 %s" % [code, key])
+	# 结算页：图片（立绘/奖励卡）、动态粒子、金币计数与音效
+	for fn in ["_build_result_view", "_result_portrait", "_result_card_block",
+			"_play_result_intro", "_count_up_gold", "_ResultParticles", "_EmblemIcon"]:
+		check(geo_bs.contains(fn), "结算页缺少 %s" % fn)
+	# PK 对称性：敌我英雄条共用同一套信息组件（法力水晶 / 速览 / 技能名），
+	# 对手额外展示可见牌背；对手头像不再压暗
+	check(geo_bs.contains("func _mana_pips") and geo_bs.contains("func _skill_chip")
+			and geo_bs.contains("func _mini_hand_backs"), "对称英雄条组件（法力/技能签/对手牌背）缺失")
+	check(geo_bs.contains("face.modulate = Color(1, 1, 1)") and not geo_bs.contains("Color(0.82, 0.8, 0.82)"),
+			"对手头像被压暗，敌我视觉规格不对称")
+	check(geo_bs.contains("name_line.add_child(_mini_hand_backs(p.hand.size()))")
+			and geo_bs.contains("name_line.add_child(_mana_pips(p))")
+			and geo_bs.contains("name_line.add_child(_skill_chip(p))"),
+			"短屏紧凑英雄条未同时给敌我挂上法力/技能/对手牌背")
+	check(geo_bs.contains("_fill_hero_panel(_opp_panel, engine.state.player(_opp_pid), false)")
+			and geo_bs.contains("_fill_hero_panel(_my_panel, engine.state.player(_my_pid), true)"),
+			"敌我英雄条未走同一个填充函数")
+	check(geo_bs.contains("Database.hero_texture(my_hero_id)") and geo_bs.contains("_count_up_gold(gold_lbl"),
+			"结算页未展示英雄立绘或金币计数动画")
+	check(geo_bs.contains("Audio.play_sfx(\"gold\", 0.05)"), "结算金币到账缺少音效")
+	# 战斗 VFX 美术层：贴图 / Shader / BattleVfx 模块必须成套在，并已被战斗页真实调用
+	check(FileAccess.file_exists("res://scripts/ui/battle_vfx.gd")
+			and FileAccess.file_exists("res://tools/make_vfx_textures.py"),
+			"战斗 VFX 模块或素材生成脚本缺失")
+	for tex in ["glow_soft", "spark_dot", "spark_star", "slash_arc", "energy_streak",
+			"smoke_puff", "ink_splash", "rune_ring", "petal", "yin_yang"]:
+		check(ResourceLoader.exists("res://assets/ui/vfx/%s.png" % tex), "VFX 贴图缺失: %s" % tex)
+	for shd in ["shockwave", "spell_vortex", "ink_disc"]:
+		check(ResourceLoader.exists("res://shaders/vfx/%s.gdshader" % shd), "VFX Shader 缺失: %s" % shd)
+	for call in ["BattleVfx.vortex(", "BattleVfx.ink_disc(", "BattleVfx.slash(",
+			"BattleVfx.runes(", "BattleVfx.shockwave(", "BattleVfx.motes(", "BattleVfx.trail("]:
+		check(geo_bs.contains(call), "战斗页未调用 %s" % call)
+	check(geo_bs.contains("\"yinyangjia\"") and geo_bs.contains("is_yinyang"),
+			"阴阳家法术缺少专属太极水纹特效")
+	# 「AI」字样彻底退出对战与结算：随机匿名昵称 / 「对手」替代
+	for code in ["zh", "zh_TW", "en", "ja", "de", "es", "fr", "ru", "th", "ms", "fil"]:
+		var raw := FileAccess.get_file_as_string("res://assets/l10n/%s.json" % code)
+		check(not raw.contains("AI ") and not raw.contains("AI击败") and not raw.contains(" AI "),
+				"l10n/%s.json 仍残留 AI 字样" % code)
+		for key in ["game.victory_vs", "game.defeat_vs", "game.draw_vs", "game.draw_result",
+				"game.opponent_word", "common.you"]:
+			check(raw.contains("\"%s\"" % key), "l10n/%s.json 缺少键 %s" % [code, key])
+	check(geo_bs.contains("OPP_NICK_POOL") and geo_bs.contains("func _roll_opp_nick")
+			and geo_bs.contains("\"· \" + nick_text"), "对战未显示随机匿名昵称")
+	check(geo_bs.contains("game.victory_vs") and geo_bs.contains("game.defeat_vs")
+			and geo_bs.contains("game.draw_result"), "结算副标题/平局标题未改为对手说法")
+	check(geo_bs.contains("payload.get(\"opp_name\"") and geo_bs.contains("game.opponent_word"),
+			"联机对手未支持真实昵称/「对手」兜底")
+	# 线上联机（2026-12-26 生产全链路实测发现并修复的三处）
+	var e2e_api_src := FileAccess.get_file_as_string("res://scripts/net/api_client.gd")
+	check(e2e_api_src.contains("data is Dictionary") and e2e_api_src.contains("var err_text := \"http_%d\" % code"),
+			"Api._perform 收到非对象 JSON 仍会在 data.get 上崩溃")
+	var _wait_idx := geo_bs.find("func _wait_for_seed")
+	var _seed_mark := geo_bs.find("只消费 start 就停", _wait_idx)
+	var _seed_break := geo_bs.find("break", _seed_mark) if _seed_mark >= 0 else -1
+	check(_wait_idx >= 0 and _seed_mark > _wait_idx and _seed_break > _seed_mark and _seed_break - _seed_mark < 400,
+			"客机 _wait_for_seed 必须只消费 start 并 break，否则 begin 被提前吃掉客机卡在换牌")
+	check(geo_bs.contains("\"opponentId\": _opp_id if _online else \"\""),
+			"联机战绩上报未带对手 id，云端记录会被写成 AI")
+	# 广告链路（2026-12-26）：原生 Android/iOS + 桌面调试测试广告预览；结算页广告位按平台可见
+	var adsvc_src := FileAccess.get_file_as_string("res://scripts/net/ad_service.gd")
+	check(adsvc_src.contains("DSH_AD_TEST") and adsvc_src.contains("func preview_enabled()")
+			and adsvc_src.contains("func can_reward()") and adsvc_src.contains("func warmup()")
+			and adsvc_src.contains("func show_result_interstitial()")
+			and adsvc_src.contains("INTERSTITIAL_COOLDOWN_SEC"),
+			"AdService 缺少广告预热/能力判断/测试广告预览/插屏冷却")
+	check(adsvc_src.contains("测试广告 · TEST AD") and adsvc_src.contains("func _preview_show"),
+			"桌面测试广告预览必须明确标注 TEST AD")
+	check(adsvc_src.contains("_android_show") and adsvc_src.contains("AdRunner")
+			and adsvc_src.contains("_ios_show"), "Android/iOS AdMob 调用路径缺失")
+	check(geo_bs.contains("AdService.can_reward()") and geo_bs.contains("AdService.show_result_interstitial()"),
+			"结算页广告位未按平台能力显示/离开结算未接插屏")
+	var boot_ad_src := FileAccess.get_file_as_string("res://scripts/ui/boot_screen.gd")
+	check(boot_ad_src.contains("AdService.warmup()"), "启动未预热广告 SDK（Android 首次点击必失败）")
+	var iap_src_chk := FileAccess.get_file_as_string("res://scripts/net/iap.gd")
+	check(iap_src_chk.contains("registered email") and iap_src_chk.contains("\"reason\": \"need_account\", \"error\": err")
+			and iap_src_chk.contains("\"reason\": \"login\", \"error\": err"),
+			"下单失败必须按服务端原因给出 need_account/login/gateway，而不是一律通用失败提示")
+	check(api_src.contains("保留服务端的 {error: ...}"), "create_payment_token 不得吞掉服务端错误原因")
+	var tut_src := FileAccess.get_file_as_string("res://scripts/ui/tutorial_overlay.gd")
+	check(tut_src.contains("find_child(\"Card\", true, false)") and not tut_src.contains("var card := get_node_or_null(\"Card\")"),
+			"新手引导 Card 必须递归查找：旧代码找不到卡片 → 空黑框 + dim 吞掉全部点击（登录新号/首启卡死）")
+	var admob_java_src := FileAccess.get_file_as_string("res://android_plugins/AdMobBridge/src/games/yidian/wscard/admob/AdRunner.java")
+	check(admob_java_src.contains("resumePending") and admob_java_src.contains("resolveActivity")
+			and admob_java_src.contains("Godot") and admob_java_src.contains("sdkReady"),
+			"Android AdRunner 未修复首次请求必失败（sdkReady/Activity 时机）")
+	# AdMob App ID：Android 与 iOS 是两套不同的 App ID，必须分别与 Flutter 工程一致。
+	# 旧 Android manifest 误用了 iOS 的 ~6670277053 → SDK 初始化失败 → 客户端没有任何广告。
+	var admob_manifest := FileAccess.get_file_as_string("res://android/build/src/main/AndroidManifest.xml")
+	check(admob_manifest.contains("ca-app-pub-8497428839827677~3371702432"),
+			"Android AdMob App ID 必须是 Flutter Android 的 ~3371702432")
+	check(not admob_manifest.contains("ca-app-pub-8497428839827677~6670277053"),
+			"Android manifest 不得再出现 iOS 专用 App ID ~6670277053")
+	check(admob_manifest.contains("com.google.android.gms.permission.AD_ID"),
+			"Android manifest 需显式声明 AD_ID 权限")
+	check(admob_java_src.contains("ca-app-pub-8497428839827677/9905321196")
+			and admob_java_src.contains("ca-app-pub-8497428839827677/9793640552"),
+			"Android 激励/插屏广告位 ID 必须与 Flutter AdMobAdUnits 一致")
+	var ios_bridge_src := FileAccess.get_file_as_string("res://ios_native/AdMobBridge.m")
+	check(ios_bridge_src.contains("ca-app-pub-8497428839827677/6764152533")
+			and ios_bridge_src.contains("ca-app-pub-8497428839827677/7520324291"),
+			"iOS 激励/插屏广告位 ID 必须与 Flutter AdMobAdUnits 一致")
+	var patch_ios_src := FileAccess.get_file_as_string("res://tools/patch_ios_project.py")
+	check(patch_ios_src.contains("ca-app-pub-8497428839827677~6670277053"),
+			"iOS Info.plist GADApplicationIdentifier 必须为 Flutter iOS 的 ~6670277053")
+	check(geo_bs.contains("_announce_nodes"), "连发法术的大字宣告未去重，会叠字")
+	check(geo_bs.contains("outline_size") and geo_bs.contains("font_outline_color"),
+			"伤害数字缺少描边，卡面上读不清")
+	var geo_hs := FileAccess.get_file_as_string("res://scripts/ui/hero_select.gd")
+	check(geo_hs.contains("_difficulty_row") and geo_hs.contains("side_w := 316"),
+			"英雄选择难度行/侧栏宽度未按窄屏收口")
+	var geo_ac := FileAccess.get_file_as_string("res://scripts/ui/account_screen.gd")
+	check(geo_ac.contains("minf(520.0, get_viewport_rect().size.x - 76.0)"),
+			"账号弹窗固定 520 宽，540 逻辑宽机型会横向溢出")
+	var geo_mm := FileAccess.get_file_as_string("res://scripts/ui/main_menu.gd")
+	check(geo_mm.contains('get_theme_constant("margin_left")'),
+			"首页立绘宽度上限未按实际边距计算，高屏会顶出 53px")
+	var geo_col := FileAccess.get_file_as_string("res://scripts/ui/collection_screen.gd")
+	check(geo_col.contains("SCROLL_MODE_DISABLED") and geo_col.contains("_maybe_extend"),
+			"卡牌库窄屏应只保留整页一个滚动并同时触发分页加载")
+	# 竖屏（手机）点卡牌 -> 弹出居中详情浮层；宽屏才保留右侧常驻详情栏
+	check(geo_col.contains("_open_card_popup") and geo_col.contains("_close_card_popup")
+			and geo_col.contains("if not stacked:"),
+			"卡牌库竖屏应弹出卡牌详情浮层，而不是把详情排在页面底部")
+	# 弹窗描金框底板必须中心不透明，否则文字透出底层页面
+	var geo_pf := UI.tex("res://assets/ui/panel_frame.webp")
+	var geo_opaque := false
+	if geo_pf != null:
+		var geo_img := geo_pf.get_image()
+		if geo_img != null:
+			geo_opaque = geo_img.get_pixel(geo_img.get_width() / 2, geo_img.get_height() / 2).a > 0.9
+	check(geo_opaque, "弹窗底板 panel_frame 中心必须不透明（透明会让弹窗文字压在卡面上）")
+	var geo_hs2 := FileAccess.get_file_as_string("res://scripts/ui/hero_stats_screen.gd")
+	check(geo_hs2.contains("var _chip_row: Container"),
+			"英雄统计筛选行误按 HBoxContainer 接响应式容器，窄屏会抛类型错误")
 	press_btn.queue_free()

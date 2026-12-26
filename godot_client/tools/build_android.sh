@@ -44,32 +44,39 @@ done
 patch_manifest() {
   local MF="android/build/src/main/AndroidManifest.xml"
   [ -f "$MF" ] || { echo "! 没有 $MF，跳过支付回跳注入"; return 0; }
-  if grep -q 'zgcard://' "$MF" 2>/dev/null; then
-    echo "▸ 支付回跳 scheme 已存在，跳过注入"
+  if grep -q 'android:name="\.ZgPaymentReturn"' "$MF" 2>/dev/null; then
+    echo "▸ 支付回跳入口 .ZgPaymentReturn 已存在，跳过注入"
     return 0
   fi
   python3 - "$MF" <<'PYEOF'
-import sys, re
+import sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-# 必须挂在 activity-alias(.GodotAppLauncher) 上，不能挂 .GodotApp：
-# 后者是 exported="false"，外部 intent 根本进不来，scheme 会静默失效。
-# .GodotAppLauncher 是 exported="true" 的对外入口，也是 LAUNCHER 所在。
-filter_xml = """
+# 不能把过滤器挂在 .GodotApp 上（exported=false，外部 intent 进不来）；
+# 也不能只挂在 .GodotAppLauncher 上：Godot 4.7.2 导出时生成的 release overlay
+# 对同名 alias 使用 tools:node="mergeOnlyAttributes"，会把 main 里新增的子
+# intent-filter 丢掉（最终 APK 缺 zgcard://payment-return，Android 付款后回不来）。
+# 因此用独立的 exported alias .ZgPaymentReturn，存活于 manifest merge。
+alias = """
+        <activity-alias
+            android:name=".ZgPaymentReturn"
+            android:targetActivity=".GodotApp"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="zgcard" android:host="payment-return" />
             </intent-filter>
+        </activity-alias>
 """
-m = re.search(r'(<activity-alias[^>]*?\.GodotAppLauncher[^>]*>)(.*?)(</activity-alias>)', s, re.S)
-if not m:
-    print("! 没找到 .GodotAppLauncher alias，未注入", file=sys.stderr)
-    sys.exit(1)
-s = s[:m.end(2)] + filter_xml + s[m.end(2):]
-open(p, 'w', encoding='utf-8').write(s)
-print("▸ 已注入 zgcard://payment-return intent-filter")
+if "ZgPaymentReturn" not in s:
+    if "    </application>" not in s:
+        print("! 缺少 </application>，未注入", file=sys.stderr)
+        sys.exit(1)
+    s = s.replace("    </application>", alias + "    </application>", 1)
+    open(p, "w", encoding="utf-8").write(s)
+print("▸ 已注入 zgcard://payment-return 入口 .ZgPaymentReturn")
 PYEOF
 }
 
@@ -164,12 +171,14 @@ fi
 
 # 模板就位后立刻注入支付回跳 scheme：必须早于 godot --export，
 # 因为导出会拿这份 Manifest 去建包；晚一步就白注入了。
-if [ "$NEED_GRADLE" = "1" ] && [ -d "android/build" ]; then
+# 注意：不能只在 NEED_GRADLE=1 时做——增量导出时 NEED_GRADLE 常为 0，
+# 曾导致改了 AdRunner.java 却继续打旧 jar、改了 manifest 却没重新注入。
+if [ -d "android/build" ]; then
   patch_manifest
 fi
 
 # Gradle 构建前把广告插件 jar 编好并放进模板 libs（build.gradle 直接 implementation 它）
-if [ "$NEED_GRADLE" = "1" ]; then
+if [ -d "android/build" ]; then
   if [ -f "android_plugins/AdMobBridge/src/games/yidian/wscard/admob/AdRunner.java" ]; then
     echo "▸ 编译 AdMob 插件 jar"
     JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk}" \
@@ -214,14 +223,23 @@ fi
 # ── 支付回跳 scheme 校验 ───────────────────────────────────
 # 缺这个 filter，Android 玩家付完款会被扔在浏览器里回不来，
 # 而且钻石不进 App 账号 —— 属于「钱付了、货没到」，必须在打包时就拦住。
-if [ "$FORMAT" = "aab" ]; then
-  DL_CHECK="$(unzip -p "$EXPORT_PATH" base/manifest/AndroidManifest.xml 2>/dev/null | strings || true)"
-else
-  DL_CHECK="$(unzip -p "$EXPORT_PATH" AndroidManifest.xml 2>/dev/null | strings || true)"
-fi
+# 注意：二进制 AXML 的字符串池是 UTF-16LE，`strings` 默认只扫 ASCII/UTF-8 序列，
+# 会漏掉 payment-return / zgcard（实测新包明明有也报缺失）。这里按 UTF-16LE + UTF-8 双编码查字节。
+DL_CHECK="$(python3 - "$EXPORT_PATH" "$FORMAT" <<'PYEOF'
+import sys, zipfile
+path, fmt = sys.argv[1], sys.argv[2]
+entry = 'base/manifest/AndroidManifest.xml' if fmt == 'aab' else 'AndroidManifest.xml'
+try:
+    b = zipfile.ZipFile(path).read(entry)
+except Exception as e:
+    print('read_error:' + str(e)); sys.exit(0)
+ok = lambda s: (s.encode('utf-8') in b) or (s.encode('utf-16le') in b)
+print('ok' if (ok('payment-return') and ok('zgcard')) else 'missing')
+PYEOF
+)"
 case "$DL_CHECK" in
-  *payment-return*) echo "▸ 支付回跳 scheme 校验通过" ;;
-  *) echo "✗ 包里缺少 zgcard://payment-return，Android 支付无法唤回 App"; exit 1 ;;
+  ok) echo "▸ 支付回跳 scheme 校验通过（zgcard://payment-return 在最终包清单内）" ;;
+  *) echo "✗ 包里缺少 zgcard://payment-return，Android 支付无法唤回 App（$DL_CHECK）"; exit 1 ;;
 esac
 
 echo "▸ 完成：$(du -h "$EXPORT_PATH" | cut -f1)  $EXPORT_PATH"

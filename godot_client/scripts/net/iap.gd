@@ -71,7 +71,16 @@ func buy_gems(sku: String) -> Dictionary:
 	var nonce := _new_pay_nonce()
 	var res := await Api.create_payment_token(sku, nonce)
 	if res.is_empty() or str(res.get("url", "")) == "":
-		return {"ok": false, "reason": "gateway"}
+		# 把服务端拒绝原因映射成玩家可行动的提示，而不是永远一句「购买失败」。
+		var err := str(res.get("error", ""))
+		var low := err.to_lower()
+		if low.contains("registered email") or low.contains("绑定邮箱"):
+			# 线下本地 account.json 可能残留旧邮箱，但服务端该账号并未绑定邮箱：
+			# 以服务端判定为准，引导去绑定邮箱/换已注册账号，而不是让玩家反复点。
+			return {"ok": false, "reason": "need_account", "error": err}
+		if low.contains("unauthorized") or low.contains("invalid token"):
+			return {"ok": false, "reason": "login", "error": err}
+		return {"ok": false, "reason": "gateway", "error": err}
 	var url := str(res["url"])
 	# 落盘「这次支付从什么时候开始」，作为对账兜底：
 	# 万一支付窗口被拦、玩家又在别的窗口付了款，回来还能凭它查一次结果。
@@ -92,7 +101,8 @@ func buy_gems(sku: String) -> Dictionary:
 		#
 		# 这里不开新线程也不等待：OS.shell_open 是即时的，付完款的过程全在浏览器里。
 		_paying_now = true
-		OS.shell_open(url)
+		if not Router.open_external(url):
+			OS.shell_open(url)
 	return {"ok": true, "channel": "xsolla", "url": url, "pending": true}
 
 

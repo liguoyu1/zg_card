@@ -8,6 +8,10 @@ extends Node
 signal scene_changed(screen: String)
 
 var payload: Dictionary = {}
+## 自动化走查专用（正式运行永远为 false）：为 true 时 go() 只记录目标屏幕，不真切场景；
+## open_external() 记录外链而不调用 OS.shell_open，避免自动化点按钮时打开浏览器/邮件。
+var test_intercept: bool = false
+var test_calls: Array = []
 ## 当前屏的键（menu/collection/... ），主 Tab 判断与导航高亮都用它
 var current: String = "menu"
 
@@ -30,7 +34,18 @@ func _ready() -> void:
 	_layer.add_child(_veil)
 
 
+func open_external(url: String) -> bool:
+	if test_intercept:
+		test_calls.append({"action": "open_url", "url": url})
+		return true
+	return false
+
+
 func go(screen: String, data: Dictionary = {}) -> void:
+	if test_intercept:
+		test_calls.append({"action": "go", "screen": screen, "data": data})
+		payload = data
+		return
 	if _busy:
 		# 超过 3 秒还认为在转场，说明上一次协程被打断，强制放行，否则全屏点击无响应
 		if Time.get_ticks_msec() - _busy_at < 3000:

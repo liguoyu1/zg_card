@@ -59,7 +59,8 @@ func _build() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	var col := UI.vbox(10)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(col)
@@ -69,7 +70,7 @@ func _build() -> void:
 	if subtitle_key != "":
 		var sub := UI.label(Locale.t(subtitle_key, {}, ""), UI.FS_SMALL, UI.TEXT_DIM)
 		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sub.custom_minimum_size = Vector2(940, 0)
+		sub.custom_minimum_size = Vector2(0 if get_viewport_rect().size.x < 760.0 else 940, 0)
 		col.add_child(sub)
 	if updated_key != "":
 		col.add_child(UI.label(Locale.t(updated_key, {}, ""), UI.FS_TINY, UI.TEXT_DIM))
@@ -102,14 +103,16 @@ func _section(title_text: String, body: String) -> Control:
 	v.add_child(UI.label(title_text, UI.FS_H3, UI.TEXT))
 	var body_label := UI.label(body, UI.FS_SMALL, UI.TEXT_DIM)
 	body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body_label.custom_minimum_size = Vector2(920, 0)
+	body_label.custom_minimum_size = Vector2(0 if get_viewport_rect().size.x < 760.0 else 920, 0)
 	v.add_child(body_label)
 	return panel
 
 
 func _open_site() -> void:
-	OS.shell_open(SITE + "/privacy")
+	if not Router.open_external(SITE + "/privacy"):
+		OS.shell_open(SITE + "/privacy")
 
 
 func _open_mail() -> void:
-	OS.shell_open("mailto:support@wscard.games?subject=data%20request")
+	if not Router.open_external("mailto:support@wscard.games?subject=data%20request"):
+		OS.shell_open("mailto:support@wscard.games?subject=data%20request")
