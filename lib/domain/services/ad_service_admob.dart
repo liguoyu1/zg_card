@@ -4,8 +4,8 @@
 // Web 平台仍然走 Adsterra（ad_service_web.dart），互不影响。
 //
 // 广告位映射（与 Google AdMob 后台一一对应）：
-//   插屏（对局开始前）：and_wscard_high  / ios_wscard_high
-//   激励（战后翻倍）  ：and_wscard_reward / ios_wscard_reward
+//   插屏（对局开始前）：and_wscard_insert / ios_wscard_insert（旧 high 实为 Native，已弃用为插屏）
+//   激励（战后翻倍）  ：and_wscard_reward / ios_wscard_reward（AdMob 实际格式为 RewardedInterstitial）
 //   and_wscard_line / ios_wscard_line 为横幅位，当前 UI 未使用，故此处不加载。
 library;
 
@@ -54,9 +54,9 @@ class AdMobAdService implements AdService {
   }
 
   InterstitialAd? _interstitialAd;
-  RewardedAd? _rewardedAd;
+  RewardedInterstitialAd? _rewardedAd;
   Completer<InterstitialAd?>? _interstitialCompleter;
-  Completer<RewardedAd?>? _rewardedCompleter;
+  Completer<RewardedInterstitialAd?>? _rewardedCompleter;
 
   // 广告播放前的音频状态，用于在广告结束后恢复。
   bool _mutedBeforeAd = false;
@@ -133,7 +133,7 @@ class AdMobAdService implements AdService {
   // 激励视频
   // ---------------------------------------------------------------------------
 
-  Future<RewardedAd?> _loadRewarded() async {
+  Future<RewardedInterstitialAd?> _loadRewarded() async {
     final cached = _rewardedAd;
     if (cached != null) return cached;
     if (_rewardedCompleter != null) {
@@ -144,12 +144,12 @@ class AdMobAdService implements AdService {
         return null;
       }
     }
-    final completer = Completer<RewardedAd?>();
+    final completer = Completer<RewardedInterstitialAd?>();
     _rewardedCompleter = completer;
-    RewardedAd.load(
+    RewardedInterstitialAd.load(
       adUnitId: AdMobAdUnits.rewarded,
       request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
+      rewardedInterstitialAdLoadCallback: RewardedInterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           _rewardedCompleter = null;
           _rewardedAd = ad;
@@ -176,7 +176,7 @@ class AdMobAdService implements AdService {
 
     var earned = false;
     _onAdStarted();
-    ad.fullScreenContentCallback = FullScreenContentCallback<RewardedAd>(
+    ad.fullScreenContentCallback = FullScreenContentCallback<RewardedInterstitialAd>(
       onAdShowedFullScreenContent: (_) {},
       onAdDismissedFullScreenContent: (ad) {
         _onAdFinished();
