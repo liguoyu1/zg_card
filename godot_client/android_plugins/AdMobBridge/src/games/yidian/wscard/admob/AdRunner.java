@@ -25,6 +25,7 @@ import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoa
 import com.google.android.gms.ads.AdListener;
 import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
+import com.google.android.gms.ads.appopen.AppOpenAd;
 
 /**
  * AdMob 广告（Android 侧），由 GDScript 用 JavaClassWrapper 直接调用。
@@ -77,6 +78,10 @@ public final class AdRunner {
 				InterstitialAd.load(appContext, unitR, new AdRequest.Builder().build(), new InterstitialAdLoadCallback() {
 					@Override public void onAdLoaded(@NonNull InterstitialAd ad) { Log.i(TAG, "PROBE interstitial OK " + tail); }
 					@Override public void onAdFailedToLoad(@NonNull LoadAdError e) { Log.w(TAG, "PROBE interstitial FAIL " + tail + " : " + e.getMessage()); }
+				});
+				AppOpenAd.load(appContext, unitR, new AdRequest.Builder().build(), new AppOpenAd.AppOpenAdLoadCallback() {
+					@Override public void onAdLoaded(@NonNull AppOpenAd ad) { Log.i(TAG, "PROBE appopen OK " + tail); }
+					@Override public void onAdFailedToLoad(@NonNull LoadAdError e) { Log.w(TAG, "PROBE appopen FAIL " + tail + " : " + e.getMessage()); }
 				});
 			}
 			for (final String tail : tails) {
