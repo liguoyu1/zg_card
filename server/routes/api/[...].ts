@@ -1,6 +1,6 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, recordMatch, listMatches, disenchantPlayerCard, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
-import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder } from '../../utils/database';
+import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder, expireStalePaymentOrders } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken, isXsollaTestUserId, isDryRunNotification, XSOLLA_TEST_USER_ID } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
 import { txnContextFrom, toCents } from '../../utils/txn_context';
@@ -470,6 +470,8 @@ export default defineEventHandler(async (event) => {
       const orderId = String(q.order ?? '').trim();
       if (!invoiceId && !orderId) return { error: 'invoice or order required' };
 
+      // 惰性清理该玩家超时未支付的 pending 单（默认 24h），避免一直显示「进行中」
+      await expireStalePaymentOrders(token.playerId).catch(() => {});
       // 只允许查自己的单，避免拿别人 invoice 探余额
       const order = await prisma.paymentOrder.findFirst({
         where: {
@@ -511,6 +513,7 @@ export default defineEventHandler(async (event) => {
 
       const q = getQuery(event);
       const take = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+      await expireStalePaymentOrders(token.playerId).catch(() => {});
       const rows = await prisma.paymentOrder.findMany({
         where: { playerId: token.playerId },
         orderBy: { createdAt: 'desc' },
@@ -565,6 +568,8 @@ export default defineEventHandler(async (event) => {
       // 先落一条 pending 订单再去拿支付令牌。
       // 顺序很关键：如果反过来（先建令牌再落库），令牌创建成功但那一步失败了，
       // 玩家付了钱我们对这笔单子一无所知。先落库，最坏是多一条 pending 记录。
+      // 顺手清理该玩家超过 TTL 的旧 pending 单，避免重复点击累积
+      await expireStalePaymentOrders(token.playerId).catch(() => {});
       const order = await prisma.paymentOrder.create({
         data: {
           playerId: token.playerId,

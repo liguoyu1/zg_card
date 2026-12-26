@@ -391,3 +391,47 @@ model PaymentOrder {
   @@index([invoiceId])
   @@index([status, createdAt])
 }
+
+// ── 联机匹配 / 对局中继（PostgreSQL 持久化，替代旧进程内数组/Map）────────────────
+// 必须登记在 schema 里：Railway 启动会跑 prisma db push，未登记的表会被 drop。
+model MatchmakingQueue {
+  odId      String @id @map("od_id")
+  odName    String @default("") @map("od_name")
+  odHeroId  String @default("") @map("od_hero_id")
+  rating    Float  @default(1000)
+  joinedAt  BigInt @map("joined_at")
+
+  @@index([rating, joinedAt])
+  @@map("matchmaking_queue")
+}
+
+model PendingMatch {
+  odId      String @id @map("od_id")
+  opponent  Json
+  roomId    String @map("room_id")
+  createdAt BigInt @map("created_at")
+
+  @@map("pending_matches")
+}
+
+model GameRoom {
+  matchId    String @id @map("match_id")
+  players    Json
+  heroIds    Json   @map("hero_ids")
+  createdAt  BigInt @map("created_at")
+  lastAction BigInt @map("last_action")
+
+  @@map("game_rooms")
+}
+
+model GameRoomAction {
+  id      BigInt @id @default(autoincrement())
+  matchId String @map("match_id")
+  seq     Int
+  odId    String @map("od_id")
+  action  Json?
+  ts      BigInt
+
+  @@index([matchId, seq])
+  @@map("game_room_actions")
+}

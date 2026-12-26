@@ -743,111 +743,210 @@ export async function getRankings(opts: { metric?: unknown; period?: unknown; od
   };
 }
 
+// ─── 匹配队列 / 对局房间：PostgreSQL 持久化（服务重启/多实例不丢）────────────────
+// 之前登记在进程内数组/Map，Railway 重新部署后排队与进行中的对局全部丢失。
+// 这里用幂等建表（与 player_saves / support_tickets 同款）落库；单条 advisory lock 串行化匹配，
+// 避免两名玩家同时 check 抢到同一人或互相锁死。
+let _realtimeTablesReady: Promise<void> | null = null;
+
+async function ensureRealtimeTables() {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "matchmaking_queue" (
+      "od_id" TEXT NOT NULL,
+      "od_name" TEXT NOT NULL DEFAULT '',
+      "od_hero_id" TEXT NOT NULL DEFAULT '',
+      "rating" DOUBLE PRECISION NOT NULL DEFAULT 1000,
+      "joined_at" BIGINT NOT NULL,
+      CONSTRAINT "matchmaking_queue_pkey" PRIMARY KEY ("od_id")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "matchmaking_queue_rating_idx" ON "matchmaking_queue" ("rating", "joined_at");`);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "pending_matches" (
+      "od_id" TEXT NOT NULL,
+      "opponent" JSONB NOT NULL,
+      "room_id" TEXT NOT NULL,
+      "created_at" BIGINT NOT NULL,
+      CONSTRAINT "pending_matches_pkey" PRIMARY KEY ("od_id")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "game_rooms" (
+      "match_id" TEXT NOT NULL,
+      "players" JSONB NOT NULL,
+      "hero_ids" JSONB NOT NULL,
+      "created_at" BIGINT NOT NULL,
+      "last_action" BIGINT NOT NULL,
+      CONSTRAINT "game_rooms_pkey" PRIMARY KEY ("match_id")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "game_room_actions" (
+      "id" BIGSERIAL PRIMARY KEY,
+      "match_id" TEXT NOT NULL,
+      "seq" INTEGER NOT NULL,
+      "od_id" TEXT NOT NULL,
+      "action" JSONB,
+      "ts" BIGINT NOT NULL
+    );
+  `);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "game_room_actions_match_seq_idx" ON "game_room_actions" ("match_id", "seq");`);
+}
+
+function ensureRealtimeTablesOnce(): Promise<void> {
+  if (!_realtimeTablesReady) {
+    _realtimeTablesReady = ensureRealtimeTables().catch((e) => {
+      _realtimeTablesReady = null;
+      console.error('[realtime] ensure tables failed:', e?.message || e);
+      throw e;
+    });
+  }
+  return _realtimeTablesReady;
+}
+
 export async function joinMatchQueue(entry: { odID: string; odName: string; odHeroId: string; rating: number }) {
-  matchQueue.push(entry);
-  return { status: 'queued', queueSize: matchQueue.length };
+  await ensureRealtimeTablesOnce();
+  const now = Date.now();
+  const rating = Number(entry.rating) || 1000;
+  const rows: any[] = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      INSERT INTO "matchmaking_queue" ("od_id", "od_name", "od_hero_id", "rating", "joined_at")
+      VALUES (${entry.odID}, ${entry.odName || ''}, ${entry.odHeroId || ''}, ${rating}, ${now})
+      ON CONFLICT ("od_id") DO UPDATE
+      SET "od_name" = EXCLUDED."od_name", "od_hero_id" = EXCLUDED."od_hero_id",
+          "rating" = EXCLUDED."rating", "joined_at" = EXCLUDED."joined_at"`;
+    return await tx.$queryRaw`SELECT COUNT(*)::int AS n FROM "matchmaking_queue"`;
+  });
+  return { status: 'queued', queueSize: Number(rows[0]?.n || 0) };
 }
 
 export async function leaveMatchQueue(odID: string) {
-  const idx = matchQueue.findIndex(e => e.odID === odID);
-  if (idx >= 0) matchQueue.splice(idx, 1);
+  await ensureRealtimeTablesOnce();
+  await prisma.$executeRaw`DELETE FROM "matchmaking_queue" WHERE "od_id" = ${odID}`;
   return { success: true };
 }
 
 export async function checkMatchStatus(odID: string, odHeroId: string, rating: number) {
-  // 1. 先查是否有待通知的匹配结果（别人匹配到的对手）
-  const pending = pendingMatches.get(odID);
-  if (pending) {
-    pendingMatches.delete(odID);
-    return { matched: true, opponent: pending.opponent, roomId: pending.roomId };
-  }
+  await ensureRealtimeTablesOnce();
+  const now = Date.now();
+  const myRating = Number(rating) || 1000;
+  const heroId = odHeroId || '';
 
-  // 2. 移除自己的旧队列条目
-  const selfIdx = matchQueue.findIndex(e => e.odID === odID);
-  if (selfIdx >= 0) matchQueue.splice(selfIdx, 1);
+  const result = await prisma.$transaction(async (tx) => {
+    // 串行化匹配/取结果，保证「待通知」只被取走一次、同一候选不会被两人同时配走
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(4815162342)`;
 
-  // 3. 尝试匹配其他排队玩家
-  for (let i = 0; i < matchQueue.length; i++) {
-    const entry = matchQueue[i];
-    if (entry.odID !== odID && Math.abs(entry.rating - rating) < 200) {
-      matchQueue.splice(i, 1);
-      const matchId = crypto.randomUUID();
-      createRoom(matchId, { odID, odHeroId }, { odID: entry.odID, odHeroId: entry.odHeroId });
-
-      // 给对手存一份待通知结果
-      pendingMatches.set(entry.odID, {
-        opponent: { odID, odHeroId, odName: '对手' },
-        roomId: matchId,
-      });
-
-      return { matched: true, opponent: entry, roomId: matchId };
+    // 1. 先取走待通知结果（DELETE ... RETURNING 原子，避免并发重复消费）
+    const pend: any[] = await tx.$queryRaw`
+      DELETE FROM "pending_matches" WHERE "od_id" = ${odID}
+      RETURNING "opponent", "room_id"`;
+    if (pend.length > 0) {
+      return { matched: true, opponent: pend[0].opponent, roomId: String(pend[0].room_id) };
     }
-  }
-  return { matched: false };
+
+    // 2. 移除自己的旧队列条目
+    await tx.$executeRaw`DELETE FROM "matchmaking_queue" WHERE "od_id" = ${odID}`;
+
+    // 3. 找分差 < 200 的候选
+    const cand: any[] = await tx.$queryRaw`
+      SELECT "od_id", "od_name", "od_hero_id", "rating", "joined_at"
+      FROM "matchmaking_queue"
+      WHERE "od_id" <> ${odID} AND ABS("rating" - ${myRating}) < 200
+      ORDER BY "joined_at" ASC LIMIT 1`;
+    if (cand.length === 0) return { matched: false };
+    const e = cand[0];
+    await tx.$executeRaw`DELETE FROM "matchmaking_queue" WHERE "od_id" = ${e.od_id}`;
+
+    const matchId = crypto.randomUUID();
+    const playersJson = JSON.stringify([odID, String(e.od_id)]);
+    const heroesJson = JSON.stringify([heroId, String(e.od_hero_id || '')]);
+    await tx.$executeRaw`
+      INSERT INTO "game_rooms" ("match_id", "players", "hero_ids", "created_at", "last_action")
+      VALUES (${matchId}, ${playersJson}::jsonb, ${heroesJson}::jsonb, ${now}, ${now})
+      ON CONFLICT ("match_id") DO NOTHING`;
+
+    // 被通知方是候选 e（先排队的人），其对手必须是本次发起 check 的玩家（odID/heroId），
+    // 不能写成候选自己（旧线上实测 checkA.opponent.odID 错成了 A 自己）。
+    const opponent = { odID: odID, odHeroId: heroId, odName: '对手' };
+    await tx.$executeRaw`
+      INSERT INTO "pending_matches" ("od_id", "opponent", "room_id", "created_at")
+      VALUES (${e.od_id}, ${JSON.stringify(opponent)}::jsonb, ${matchId}, ${now})
+      ON CONFLICT ("od_id") DO UPDATE
+      SET "opponent" = EXCLUDED."opponent", "room_id" = EXCLUDED."room_id", "created_at" = EXCLUDED."created_at"`;
+
+    return {
+      matched: true,
+      opponent: { odID: String(e.od_id), odHeroId: String(e.od_hero_id || ''), odName: String(e.od_name || '对手'), rating: Number(e.rating) },
+      roomId: matchId,
+    };
+  });
+  return result;
 }
 
-// ─── 游戏房间 + 动作中继 ───
 interface GameRoom {
   matchId: string;
-  players: string[];     // [odID, odID]
-  heroIds: string[];     // [heroId, heroId]
+  players: string[];
+  heroIds: string[];
   created: number;
   lastAction: number;
 }
 
-interface StoredAction {
-  seq: number;
-  odID: string;
-  action: any;
-  ts: number;
-}
-
-const rooms = new Map<string, GameRoom>();
-const roomActions = new Map<string, StoredAction[]>();
-
-export function createRoom(matchId: string, p1: { odID: string; odHeroId: string }, p2: { odID: string; odHeroId: string }): GameRoom {
-  const room: GameRoom = {
-    matchId,
-    players: [p1.odID, p2.odID],
-    heroIds: [p1.odHeroId, p2.odHeroId],
-    created: Date.now(),
-    lastAction: Date.now(),
-  };
-  rooms.set(matchId, room);
-  roomActions.set(matchId, []);
-  return room;
+export async function createRoom(matchId: string, p1: { odID: string; odHeroId: string }, p2: { odID: string; odHeroId: string }): Promise<GameRoom> {
+  await ensureRealtimeTablesOnce();
+  const now = Date.now();
+  const players = [p1.odID, p2.odID];
+  const heroIds = [p1.odHeroId || '', p2.odHeroId || ''];
+  await prisma.$executeRaw`
+    INSERT INTO "game_rooms" ("match_id", "players", "hero_ids", "created_at", "last_action")
+    VALUES (${matchId}, ${JSON.stringify(players)}::jsonb, ${JSON.stringify(heroIds)}::jsonb, ${now}, ${now})
+    ON CONFLICT ("match_id") DO UPDATE SET "last_action" = EXCLUDED."last_action"`;
+  return { matchId, players, heroIds, created: now, lastAction: now };
 }
 
 export async function submitGameAction(matchId: string, odID: string, seq: number, action: any) {
-  const room = rooms.get(matchId);
-  if (!room) return { error: 'room not found' };
-  if (!room.players.includes(odID)) return { error: 'not in room' };
+  await ensureRealtimeTablesOnce();
+  if (!matchId) return { error: 'room not found' };
+  const rows: any[] = await prisma.$queryRaw`SELECT "players" FROM "game_rooms" WHERE "match_id" = ${matchId} LIMIT 1`;
+  if (rows.length === 0) return { error: 'room not found' };
+  const players: string[] = Array.isArray(rows[0].players) ? rows[0].players.map(String) : [];
+  if (!players.includes(odID)) return { error: 'not in room' };
 
-  const actions = roomActions.get(matchId) || [];
-  const stored: StoredAction = { seq, odID, action, ts: Date.now() };
-  actions.push(stored);
-  room.lastAction = Date.now();
-
-  // 只保留最近 200 个动作
-  while (actions.length > 200) actions.shift();
-
-  return { success: true, seq };
+  const ts = Date.now();
+  const actionJson = JSON.stringify(action === undefined ? null : action);
+  const seqNum = Number(seq) || 0;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      INSERT INTO "game_room_actions" ("match_id", "seq", "od_id", "action", "ts")
+      VALUES (${matchId}, ${seqNum}, ${odID}, ${actionJson}::jsonb, ${ts})`;
+    await tx.$executeRaw`UPDATE "game_rooms" SET "last_action" = ${ts} WHERE "match_id" = ${matchId}`;
+    // 每个房间只保留最近 200 个动作（与旧内存实现一致）
+    await tx.$executeRaw`
+      DELETE FROM "game_room_actions"
+      WHERE "match_id" = ${matchId} AND "id" NOT IN (
+        SELECT "id" FROM "game_room_actions" WHERE "match_id" = ${matchId} ORDER BY "id" DESC LIMIT 200
+      )`;
+  });
+  return { success: true, seq: seqNum };
 }
 
 export async function pollGameActions(matchId: string, afterSeq: number) {
-  const room = rooms.get(matchId);
-  if (!room) return { actions: [], room: null };
-
-  const actions = roomActions.get(matchId) || [];
-  const newActions = actions.filter(a => a.seq > afterSeq);
-
+  await ensureRealtimeTablesOnce();
+  if (!matchId) return { actions: [], room: null };
+  const roomsRows: any[] = await prisma.$queryRaw`
+    SELECT "match_id", "players", "hero_ids", "created_at" FROM "game_rooms" WHERE "match_id" = ${matchId} LIMIT 1`;
+  if (roomsRows.length === 0) return { actions: [], room: null };
+  const r = roomsRows[0];
+  const after = Number(afterSeq) || 0;
+  const actionRows: any[] = await prisma.$queryRaw`
+    SELECT "seq", "od_id", "action", "ts" FROM "game_room_actions"
+    WHERE "match_id" = ${matchId} AND "seq" > ${after} ORDER BY "id" ASC LIMIT 200`;
   return {
-    actions: newActions,
+    actions: actionRows.map((a) => ({ seq: Number(a.seq), odID: String(a.od_id), action: a.action, ts: Number(a.ts) })),
     room: {
-      matchId: room.matchId,
-      players: room.players,
-      heroIds: room.heroIds,
-      created: room.created,
+      matchId: String(r.match_id),
+      players: Array.isArray(r.players) ? r.players.map(String) : [],
+      heroIds: Array.isArray(r.hero_ids) ? r.hero_ids.map(String) : [],
+      created: Number(r.created_at),
     },
   };
 }
@@ -1809,6 +1908,22 @@ export async function closeConnections() {
  * 若只认精确匹配，玩家付了钱订单永远停在 pending，对账时看不出该不该补发。
  * 限定 pending 状态 + 同一用户，保证不会误改已完成的单。
  */
+/** 惰性清理超时未支付的 pending 订单（默认 24h，可用 PAYMENT_PENDING_TTL_HOURS 覆盖）。
+ *  只把仍为 pending 且超过 TTL 的单标为 expired，不动 paid/failed；不删除历史，
+ *  留下完整对账轨迹。真实迟到的支付到达时 markPaymentOrder 仍可按交易号/最近单收口。 */
+export async function expireStalePaymentOrders(playerId?: string, ttlMs?: number) {
+  const hours = Number(process.env.PAYMENT_PENDING_TTL_HOURS || 24);
+  const ttl = ttlMs ?? (Number.isFinite(hours) && hours > 0 ? hours * 60 * 60 * 1000 : 24 * 60 * 60 * 1000);
+  const cutoff = new Date(Date.now() - ttl);
+  const where: any = { status: 'pending', createdAt: { lt: cutoff } };
+  if (playerId) where.playerId = playerId;
+  const res = await prisma.paymentOrder.updateMany({
+    where,
+    data: { status: 'expired', note: 'expired: pending over TTL' },
+  });
+  return { expired: res.count, ttlMs: ttl };
+}
+
 export async function markPaymentOrder(
   playerId: string,
   transactionId: string,
