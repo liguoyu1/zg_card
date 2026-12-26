@@ -71,3 +71,7 @@
 - 唯一 dead：`[battle] <icon:@Button@…>` —— 战斗页的武器攻击按钮（`_weapon_btn`，空文字、无武器时为不可操作态，`_on_weapon_attack` 无武器直接返回），属「空手状态按设计无响应」，不是功能缺陷；待走查按 button 语义/空手禁用态归类后即可归零。
 - 28 条 `Lambda capture at index 0 was freed` 仍只在英雄选择页快速重建/释放时出现（日志噪声、非 SCRIPT ERROR）。
 - 上一轮 collection 的 `size_changed already connected` 已修复，本轮不再出现。
+
+## 八、第三轮：全量滚动走查收口（dead=0，exit 0）
+- 全量 19 屏：**buttons_clicked=167 / responded=154 / noop_active_selection=13 / skipped_locked_or_dimmed=20 / dead=0 / tutorial_ok=true / WALK_EXIT=0**，0 个 SCRIPT ERROR。
+- 13 个 noop_active 均为按设计无变化：12 个默认已激活的筛选项/tab/已选英雄卡 + 1 个战斗页空手时的武器攻击按钮；套件已按类别显式记录并透明输出（不隐藏）。

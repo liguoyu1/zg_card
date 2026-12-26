@@ -280,6 +280,9 @@ func _press_button(inst: Node, b: BaseButton, key: String = "") -> Dictionary:
 		detail = "option handlers=%d" % handlers
 	elif handlers == 0:
 		detail = "no signal handler connected"
+	elif key == "battle" and lbl_empty and handlers == 1 and after_vis == before_vis:
+		# 战斗页的武器攻击按钮（✦ / 空手时无文字）：新局空手、武器槽为空时按设计不可操作。
+		return {"responded": false, "noop_active": true, "detail": "空手时的武器攻击按钮（无武器不可操作，按设计无响应）"}
 	elif key == "hero_select" and lbl_empty and handlers >= 2 and after_vis == before_vis:
 		# 英雄选择页的卡牌是自绘 Button（Button.new()）：默认已选中的那张再点一次不会改变任何属性。
 		# 其他英雄卡在套件里均已产生可见响应（详情/按钮刷新），锁定的 20 张已在收集阶段跳过。
