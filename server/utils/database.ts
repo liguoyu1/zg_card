@@ -913,7 +913,9 @@ export async function submitGameAction(matchId: string, odID: string, seq: numbe
 
   const ts = Date.now();
   const actionJson = JSON.stringify(action === undefined ? null : action);
-  const seqNum = Number(seq) || 0;
+  // seq 可能超过 32 位（客户端用毫秒时间戳）；数据库列为 BIGINT，按整数写入
+  const seqNum = Math.trunc(Number(seq) || 0);
+  if (!Number.isSafeInteger(seqNum)) return { error: 'invalid seq' };
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`
       INSERT INTO "game_room_actions" ("match_id", "seq", "od_id", "action", "ts")

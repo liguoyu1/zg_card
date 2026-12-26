@@ -427,7 +427,8 @@ model GameRoom {
 model GameRoomAction {
   id      BigInt @id @default(autoincrement())
   matchId String @map("match_id")
-  seq     Int
+  /// 客户端 seq 是毫秒时间戳（约 1.8e12），必须是 BIGINT；INTEGER 会溢出导致动作全部写不进去
+  seq     BigInt
   odId    String @map("od_id")
   action  Json?
   ts      BigInt

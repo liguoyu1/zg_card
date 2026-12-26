@@ -46,3 +46,10 @@ test('联机 4 张表必须登记在 Prisma schema（否则 prisma db push 会�
     assert.match(schema, new RegExp(`@@map\\("${t}"\\)`), `missing table mapping ${t}`);
   }
 });
+
+test('对局动作 seq 必须为 BIGINT（客户端传毫秒时间戳，INTEGER 会溢出丢动作）', () => {
+  const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
+  const m = schema.match(/model GameRoomAction \{([\s\S]*?)\n\}/);
+  assert.ok(m, 'GameRoomAction model missing');
+  assert.match(m![1], /\bseq\s+BigInt\b/);
+});
