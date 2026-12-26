@@ -26,6 +26,9 @@ import com.google.android.gms.ads.AdListener;
 import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.appopen.AppOpenAd;
+import com.google.android.gms.ads.nativead.NativeAd;
+import com.google.android.gms.ads.nativead.NativeAdOptions;
+import com.google.android.gms.ads.AdLoader;
 
 /**
  * AdMob 广告（Android 侧），由 GDScript 用 JavaClassWrapper 直接调用。
@@ -83,6 +86,16 @@ public final class AdRunner {
 					@Override public void onAdLoaded(@NonNull AppOpenAd ad) { Log.i(TAG, "PROBE appopen OK " + tail); }
 					@Override public void onAdFailedToLoad(@NonNull LoadAdError e) { Log.w(TAG, "PROBE appopen FAIL " + tail + " : " + e.getMessage()); }
 				});
+				if ("9905321196".equals(tail)) {
+					new AdLoader.Builder(appContext, unitR)
+						.forNativeAd(new NativeAd.OnNativeAdLoadedListener() {
+							@Override public void onNativeAdLoaded(@NonNull NativeAd ad) { Log.i(TAG, "PROBE native OK " + tail); }
+						})
+						.withAdListener(new AdListener() {
+							@Override public void onAdFailedToLoad(@NonNull LoadAdError e) { Log.w(TAG, "PROBE native FAIL " + tail + " : " + e.getMessage()); }
+						})
+						.build().loadAd(new AdRequest.Builder().build());
+				}
 			}
 			for (final String tail : tails) {
 				final String unit = "ca-app-pub-8497428839827677/" + tail;
