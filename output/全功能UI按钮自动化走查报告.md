@@ -80,3 +80,8 @@
 - 新增 `tests/e2e_gestures.gd/.tscn`，已接入 `tools/run_ui_walk.sh` 全量模式（结束后同样自动恢复真实存档）。
 - 实测设置页 2 条 HSlider：音效 0.80→0.25 持久化 `sfx=0.25` PASS；音乐 0.35→0.75 持久化 `music=0.75` PASS；`GESTURE SUMMARY ok=true`，退出码 0。
 - 真实存档已恢复（沙盒测试，音量 0.8/0.35）。
+
+## 十、手势专项扩展：语言下拉框（2026-12-26 22:5x）
+- `tests/e2e_gestures.gd` 增加 OptionButton 语言下拉框专项：选中与当前不同的语言并触发 `item_selected` → 设置页重建、`Locale.code` 立即从 `zh` 切到 `en`，PASS。
+- 实跑输出：`GESTURE sliders_found=2`（音效/音乐滑杆两项 PASS）、`GESTURE optionbuttons_found=1`、`GESTURE language zh→en PASS`、`GESTURE SUMMARY ok=true`，退出码 0；真实存档已恢复（沙盒测试，音量 .8/.35）。
+- 服务端遗留项本轮盘点：匹配队列/对局房间仍为 `server/utils/database.ts` 进程内 `Map`（约 805 行起），未迁移持久化；pending 订单过期与退款/拒付 webhook 仍未处理，涉及支付正确性需单独立项并补测后再上线，本轮未改动。

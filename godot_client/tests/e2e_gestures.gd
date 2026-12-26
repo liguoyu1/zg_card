@@ -31,9 +31,41 @@ func _ready() -> void:
 		var good := which != "none" and absf(stored - target) < 0.02 and absf(s.value - target) < 0.001
 		print("GESTURE slider[%d] value %.2f→%.2f persisted(%s)=%.2f %s" % [i, before_sfx if which == "sfx" else before_mus, s.value, which, stored, "PASS" if good else "FAIL"])
 		ok = ok and good
+	# 语言下拉框（OptionButton）：选一个与当前不同的语言，触发 item_selected，断言 Locale.code 立即切换
+	var pickers: Array = []
+	_collect_options(inst, pickers)
+	print("GESTURE optionbuttons_found=%d" % pickers.size())
+	if not pickers.is_empty():
+		var ob: OptionButton = pickers[0]
+		var cur: String = Locale.code
+		var target_idx := -1
+		for i in ob.item_count:
+			if str(ob.get_item_metadata(i)) != cur:
+				target_idx = i
+				break
+		if target_idx >= 0:
+			var want := str(ob.get_item_metadata(target_idx))
+			ob.select(target_idx)
+			ob.emit_signal("item_selected", target_idx)
+			await get_tree().create_timer(0.35).timeout
+			var got: String = Locale.code
+			var good_lang := got == want
+			print("GESTURE language %s→%s %s" % [cur, got, "PASS" if good_lang else "FAIL"])
+			ok = ok and good_lang
+		else:
+			print("GESTURE language FAIL no alternate option")
+			ok = false
 	print("GESTURE SUMMARY ok=%s" % str(ok))
-	inst.queue_free()
+	if is_instance_valid(inst):
+		inst.queue_free()
 	get_tree().quit(0 if ok else 1)
+
+
+func _collect_options(node: Node, out: Array) -> void:
+	if node is OptionButton and (node as CanvasItem).is_visible_in_tree():
+		out.append(node)
+	for c in node.get_children():
+		_collect_options(c, out)
 
 func _collect_sliders(node: Node, out: Array) -> void:
 	if node is HSlider and (node as CanvasItem).is_visible_in_tree():
