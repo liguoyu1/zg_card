@@ -67,7 +67,8 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
       if (pendingAt != null) {
         // 轮询订单入账状态（结算延迟），最多约 20s；查询失败自动重试
         for (var i = 0; i < 11 && !credited; i++) {
-          credited = await BalanceService.checkXsollaCredited(auth.playerId, pendingAt);
+          credited = await BalanceService.checkXsollaCredited(auth.playerId, pendingAt,
+              token: auth.token);
           if (!credited && i < 10) {
             await Future.delayed(const Duration(seconds: 2));
           }

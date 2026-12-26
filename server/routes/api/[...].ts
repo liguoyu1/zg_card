@@ -340,13 +340,24 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === 'POST' && path.endsWith('/balance/add-gems')) {
-      const { odID, amount, detail, receiptId } = await readBody(event);
-      return await addGems(odID, amount, detail, receiptId);
+      // 【SEC-16 / 线上实测 P0】这个 HTTP 入口曾经无鉴权、无金额校验，任何人都能给任意账号凭空加钻。
+      // 服务端自己的奖励（注册/邀请）都直接调数据库层 addGems()，客户端没有合法调用方；
+      // 真正需要“客户端触发入账”的只有 IAP 核销与 Xsolla webhook 两条已验签通道。
+      // 因此直接关闭该入口，而不是只加 token（否则任何登录用户仍可给自己刷钻）。
+      console.warn('[SEC] blocked client call to /api/balance/add-gems');
+      setResponseStatus(event, 403);
+      return { error: 'Forbidden: add-gems is disabled' };
     }
 
     if (method === 'POST' && path.endsWith('/balance/spend-gems')) {
+      // 【线上实测 P0】曾经无鉴权、信任 body.odID → 可恶意掏空任意玩家钻石。身份只认 Bearer token。
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token || !token.playerId) return { error: 'Invalid token' };
       const { odID, amount, detail } = await readBody(event);
-      return await spendGems(odID, amount, detail, reqCtx(event));
+      if (odID && String(odID) !== token.playerId) return { error: 'Forbidden' };
+      return await spendGems(token.playerId, Number(amount) || 0, String(detail || ''), reqCtx(event));
     }
 
     if (method === 'POST' && path.endsWith('/balance/add-gold')) {
@@ -364,8 +375,14 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === 'POST' && path.endsWith('/balance/spend-gold')) {
+      // 【线上实测 P0】同 spend-gems：必须登录，身份只认 token。
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token || !token.playerId) return { error: 'Invalid token' };
       const { odID, amount, detail } = await readBody(event);
-      return await spendGold(odID, amount, detail, reqCtx(event));
+      if (odID && String(odID) !== token.playerId) return { error: 'Forbidden' };
+      return await spendGold(token.playerId, Number(amount) || 0, String(detail || ''), reqCtx(event));
     }
 
     if (method === 'GET' && path.includes('/balance/get/')) {
@@ -374,7 +391,14 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === 'GET' && path.includes('/balance/transactions/')) {
-      const odID = path.split('/').pop()!;
+      // 【线上实测 P1】曾经无鉴权按 odID 返回任意玩家的完整资金流水（金额/余额/设备/IP）。
+      // 现在必须带自己的 Bearer token；Godot 客户端的 Api.transactions 已同步带鉴权。
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token || !token.playerId) return { error: 'Invalid token' };
+      const odID = decodeURIComponent(path.split('/').pop() || '');
+      if (odID !== token.playerId) return { error: 'Forbidden' };
       const days = Number(getQuery(event).days) || 0;
       return await getTransactions(odID, Math.min(Math.max(days, 0), 3650));
     }
@@ -409,7 +433,13 @@ export default defineEventHandler(async (event) => {
     // === Xsolla 支付 ===
     // 查询该玩家在指定时间后是否有 Xsolla 入账记录（webhook 校验+发钻成功的直接结果）
     if (path.startsWith('/api/payment/recent/') && method === 'GET') {
-      const odID = path.split('/').pop()!;
+      // 【线上实测 P1】曾无鉴权泄漏任意玩家的充值到账情况；现在必须登录且只能查自己。
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token || !token.playerId) return { error: 'Invalid token' };
+      const odID = decodeURIComponent(path.split('/').pop() || '');
+      if (odID !== token.playerId) return { error: 'Forbidden' };
       const after = Number(getQuery(event).after) || 0;
       const txn = await prisma.transaction.findFirst({
         where: {
@@ -449,15 +479,11 @@ export default defineEventHandler(async (event) => {
         orderBy: { createdAt: 'desc' },
       });
       if (!order) {
-        // 查不到不等于失败：可能订单是这版代码之前建的。
-        // 用同一用户最近的入账流水兜底，能给玩家一个可信答复。
-        const txn = await prisma.transaction.findFirst({
-          where: { playerId: token.playerId, detail: 'Xsolla购买' },
-          orderBy: { createdAt: 'desc' },
-        });
-        return txn
-          ? { status: 'paid', credited: true, gems: txn.amount, createdAt: txn.createdAt }
-          : { status: 'unknown', credited: false, gems: 0 };
+        // 【支付正确性】查不到这笔订单就如实回 unknown。
+        // 旧逻辑会拿「该玩家最近任意一笔 Xsolla 入账流水」冒充本单已付款：
+        // 玩家上一单到账后再点一次购买、订单号传错/未落库时，会看到 paid+credited=true 的假成功。
+        // 现在客户端收到 unknown 后会继续走 payment_recent(after=发起支付时刻) 兜底，不会误报。
+        return { status: 'unknown', credited: false, gems: 0 };
       }
       return {
         status: order.status,
@@ -518,8 +544,16 @@ export default defineEventHandler(async (event) => {
       const { sku, returnUrl } = await readBody(event);
       if (!GEM_SKU_MAP[sku]) return { error: 'Invalid SKU' };
 
-      const player = await getPlayerProfile(token.playerId);
-      if (!(player as any)?.email) return { error: 'Registered email account required' };
+      // 【线上实测 P0】getPlayerProfile 是给排行榜/联机用的安全白名单，显式 select 不含 email，
+      // 这里曾误用它判断邮箱 → email 恒为 undefined → 所有账号下单都报
+      // "Registered email account required"，充值入口 100% 失败。
+      // 付款相关字段必须直接查库取：email / sandboxPayment / name。
+      const payPlayer = await prisma.player.findUnique({
+        where: { id: token.playerId },
+        select: { email: true, sandboxPayment: true, name: true },
+      });
+      const player = payPlayer;
+      if (!payPlayer?.email) return { error: 'Registered email account required' };
       // 沙盒/生产由账号决定，不接受客户端传参：
       // 沙盒订单不扣真钱，但 webhook 照样回调、服务端照样发钻石，
       // 让客户端说了算等于把「改个请求头换免费钻石」这个口子敞开。

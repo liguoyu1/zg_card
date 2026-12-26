@@ -39,8 +39,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       if (mounted) setState(() => _loading = false);
       return;
     }
-    final list =
-        await BalanceService.getTransactions(auth.playerId, days: _days);
+    final list = await BalanceService.getTransactions(auth.playerId,
+        days: _days, token: auth.token);
     final events = await SaveManager.loadEvents();
     if (!mounted) return;
     setState(() {

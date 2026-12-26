@@ -117,10 +117,12 @@ class BalanceService {
 
   /// 拉取交易流水（默认最近 3 天；0 表示全部历史）
   static Future<List<Map<String, dynamic>>> getTransactions(String odID,
-      {int days = 3}) async {
+      {int days = 3, String token = ''}) async {
     try {
-      final resp = await http
-          .get(Uri.parse('$_baseUrl/api/balance/transactions/$odID?days=$days'));
+      final resp = await http.get(
+        Uri.parse('$_baseUrl/api/balance/transactions/$odID?days=$days'),
+        headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : null,
+      );
       if (resp.statusCode != 200) return [];
       final body = jsonDecode(resp.body);
       if (body is! List) return [];
@@ -132,11 +134,15 @@ class BalanceService {
   }
 
   /// 查询该玩家在 [afterMs] 之后是否有 Xsolla 入账记录（webhook 校验+发钻成功的直接结果）
-  static Future<bool> checkXsollaCredited(String odID, int afterMs) async {
+  static Future<bool> checkXsollaCredited(String odID, int afterMs,
+      {String token = ''}) async {
     try {
       final uri = Uri.parse(
           '$_baseUrl/api/payment/recent/$odID?after=$afterMs');
-      final resp = await http.get(uri);
+      final resp = await http.get(
+        uri,
+        headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : null,
+      );
       if (resp.statusCode != 200) return false;
       final body = jsonDecode(resp.body);
       return body['credited'] == true;
