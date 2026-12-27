@@ -1018,6 +1018,34 @@ func _test_screens() -> void:
 			check(str(mid.get("hero")) == hero_now, "C 位人像与当前主将不一致")
 		check(int(menu.get("_slot")) == int(roster.find(menu.get("_hero"))),
 				"C 位索引与当前主将不对应")
+	# 英雄台不再有左右箭头，改成 6 秒自动走 + 滑动翻页：
+	# 自动轮播只能换台上的人，不能写存档（否则几分钟没人动就把对战主将换掉了）。
+	var stage_host: Variant = menu.get("_stage_host")
+	check(stage_host is Control, "英雄台根节点丢了")
+	if stage_host is Control:
+		var arrows := 0
+		for c in (stage_host as Control).get_children():
+			if c is Button:
+				arrows += 1
+		check(arrows == 0, "英雄台不应再有左右箭头按钮，实际 %d 个" % arrows)
+		check((stage_host as Control).gui_input.get_connections().size() > 0,
+				"英雄台本体没有挂滑动处理器")
+	var auto_timer: Variant = menu.get("_auto_timer")
+	check(auto_timer is Timer, "英雄台缺少自动轮播计时器")
+	if auto_timer is Timer:
+		check(is_equal_approx((auto_timer as Timer).wait_time, 6.0),
+				"自动轮播间隔应为 6 秒，实际 %.2f" % (auto_timer as Timer).wait_time)
+		check((auto_timer as Timer).autostart or (auto_timer as Timer).is_inside_tree(),
+				"自动轮播计时器没有被启动")
+	if roster is Array and roster.size() >= 3:
+		var saved_before := str(SaveData.last_hero())
+		var slot_before := int(menu.get("_slot"))
+		menu.set("_rotating", false)
+		menu.call("_auto_advance")
+		check(int(menu.get("_slot")) == wrapi(slot_before + 1, 0, roster.size()),
+				"自动轮播应把 C 位向前推进一位")
+		check(str(SaveData.last_hero()) == saved_before,
+				"自动轮播不应改写存档里的主将")
 	var labels := ""
 	for b in _buttons(menu):
 		labels += b.text + "|"

@@ -23,6 +23,9 @@ var _stage_narrow: bool = false
 ## 舞台根节点：窄屏时它的高度是算出来的定值，否则人物会溢出到按钮上
 var _stage_host: Control = null
 var _rotating: bool = false
+## 英雄台自己走：每 6 秒把下一位请上 C 位，手动滑动/点击后重新计时。
+const AUTO_ADVANCE_SECS := 6.0
+var _auto_timer: Timer = null
 var _news_icon: Button = null
 var _checkin_icon: Button = null
 var _news_more: LinkButton = null
@@ -409,23 +412,21 @@ func _hero_stage(narrow: bool = false) -> Control:
 	col.add_child(UI.vspace(22))
 	_stage_row = row
 
-	# 轮播左右箭头：细线图标，静息几乎透明，悬停才亮
-	var nav_l := _stage_nav("back", func() -> void: _rotate(-1))
-	nav_l.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	nav_l.offset_left = 8
-	nav_l.offset_right = 56
-	nav_l.offset_top = -24
-	nav_l.offset_bottom = 24
-	p.add_child(nav_l)
-	var nav_r := _stage_nav("arrow_right", func() -> void: _rotate(1))
-	nav_r.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	nav_r.offset_left = -56
-	nav_r.offset_right = -8
-	nav_r.offset_top = -24
-	nav_r.offset_bottom = 24
-	p.add_child(nav_r)
+	# 轮播不摆箭头：舞台上整块接管左右滑动，箭头会跟立绘抢视线，手机上也点不准。
+	# 空白处的甩动交给舞台本体，人物块自己拦下事件（下面的 _hero_figure）。
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	_bind_swipe(p, Callable())
 
 	_rebuild_figures(false)
+
+	_auto_timer = Timer.new()
+	_auto_timer.wait_time = AUTO_ADVANCE_SECS
+	# autostart 而不是立刻 start()：这时候舞台还没进树，start() 会报
+	# "Unable to start the timer because it's not inside the scene tree"。
+	_auto_timer.autostart = true
+	_auto_timer.timeout.connect(_auto_advance)
+	p.add_child(_auto_timer)
 
 	if narrow:
 		_apply_stage_size(true)
@@ -438,10 +439,37 @@ func _hero_stage(narrow: bool = false) -> Control:
 	return p
 
 
-func _stage_nav(kind: String, action: Callable) -> Button:
-	var b := UI.icon_button(kind, 22, "", 52)
-	b.pressed.connect(action)
-	return b
+## 水平甩过 60px = 翻页；否则轻点交给 on_tap（传空 Callable 就是不处理）。
+## 用一次按下-抬起的水平位移判断，比另挂 Drag 手势稳，也不会跟点击抢事件。
+func _bind_swipe(node: Control, on_tap: Callable) -> void:
+	var press_x := -1.0
+	node.gui_input.connect(func(ev: InputEvent) -> void:
+		if not (ev is InputEventMouseButton) or ev.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if ev.pressed:
+			press_x = ev.position.x
+			return
+		if press_x < 0.0:
+			return
+		var dx: float = ev.position.x - press_x
+		press_x = -1.0
+		if absf(dx) >= 60.0:
+			_rotate(-1 if dx > 0.0 else 1)
+		elif on_tap.is_valid():
+			on_tap.call())
+
+
+## 自动换人：正在入场动画里就等下一拍，只有一位英雄不转。
+func _auto_advance() -> void:
+	if _rotating or _roster.size() < 2 or not is_visible_in_tree():
+		return
+	_rotate(1, false)
+
+
+## 手动交互后重新开始计时，免得刚滑过去两秒就被自动换走。
+func _restart_auto() -> void:
+	if _auto_timer != null and _auto_timer.is_inside_tree():
+		_auto_timer.start()
 
 
 ## 换人时的入场：三人依次淡入，新 C 位额外从 0.93 放大到原尺寸。
@@ -483,14 +511,18 @@ func _stage_heroes() -> Array:
 
 
 ## 切换 C 位：重建三个立绘，新中位放大淡入，两侧跟着一起换人。
-func _rotate(step: int) -> void:
+## remember=false 用于自动轮播：只换台上的人，不写存档——玩家进对战时用的主将
+## 不该被几分钟没人操作的自转改掉。
+func _rotate(step: int, remember: bool = true) -> void:
 	if _roster.size() < 2 or _rotating:
 		return
 	_slot = _next_slot(_slot, step, _roster.size())
 	_hero = _roster[_slot]
-	SaveData.remember_hero(_hero.id)
-	SaveData.save_game()
+	if remember:
+		SaveData.remember_hero(_hero.id)
+		SaveData.save_game()
 	_rebuild_figures(true)
+	_restart_auto()
 
 
 ## 环形表上走一位（表尾接表头）。抽成纯函数，测试可以直接验边界。
@@ -510,6 +542,7 @@ func _rotate_to(hero_id: String) -> void:
 				SaveData.remember_hero(_hero.id)
 				SaveData.save_game()
 				_rebuild_figures(true)
+				_restart_auto()
 			else:
 				Router.go("hero_select")
 			return
@@ -525,11 +558,15 @@ func _rebuild_figures(animate: bool) -> void:
 			_stage_row.remove_child(old_node)
 			old_node.queue_free()
 	_figures.clear()
-	for h in _stage_heroes():
+	# 主位按位置判定：环形三人组里中间那位永远是 C 位。用 id 比对的话，
+	# 自动轮播换了 _hero 之外的英雄时会把高亮留在已经站到侧翼的人身上。
+	var heroes := _stage_heroes()
+	var main_i: int = 1 if heroes.size() >= 3 else 0
+	for i in heroes.size():
+		var h: HeroData = heroes[i]
 		if h == null:
 			continue
-		var is_main: bool = _hero != null and h.id == _hero.id
-		_stage_row.add_child(_hero_figure(h, is_main, _stage_narrow))
+		_stage_row.add_child(_hero_figure(h, i == main_i, _stage_narrow))
 	_apply_stage_size(_stage_narrow)
 	if animate:
 		_play_stage_intro()
@@ -675,22 +712,7 @@ func _hero_figure(h: HeroData, is_main: bool, narrow: bool = false) -> Control:
 	tv.add_child(sub)
 
 	# 手势：轻点 = 请他上 C 位（已经是 C 位就进选将页）；左右甩过 60px = 轮播翻页。
-	# 用一次按下/抬起的水平位移判断，比额外挂 Drag 手势更稳，也不会和点击抢事件。
-	var press_x := -1.0
-	fig.gui_input.connect(func(ev: InputEvent) -> void:
-		if not (ev is InputEventMouseButton) or ev.button_index != MOUSE_BUTTON_LEFT:
-			return
-		if ev.pressed:
-			press_x = ev.position.x
-			return
-		if press_x < 0.0:
-			return
-		var dx: float = ev.position.x - press_x
-		press_x = -1.0
-		if absf(dx) >= 60.0:
-			_rotate(-1 if dx > 0.0 else 1)
-		else:
-			_rotate_to(h.id))
+	_bind_swipe(fig, func() -> void: _rotate_to(h.id))
 	_figures.append({"node": fig, "holder": holder, "main": is_main,
 			"hero": h.id, "tex": art.texture})
 	return fig
