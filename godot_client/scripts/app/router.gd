@@ -1,8 +1,14 @@
 ## 场景路由（Autoload: Router）。
 ##
-## 比 change_scene_to_file 多两件事：
+## 换屏方式：**层叠淡变**，不重建 SceneTree。
+##   change_scene_to_file 会先释放旧场景再实例化新场景，中间那几百毫秒（场景加载 +
+##   每屏 _ready 里程序化搭 UI、解析卡牌数据）屏幕上什么都没有——玩家看到的就是
+##   「黑屏一闪」。现在新屏先挂到常驻宿主上（旧屏继续渲染），等它 _ready 与布局做完，
+##   再让两屏交叉淡变，旧屏最后才释放，所以全程都有画面。
+##
+## 另两件事照旧：
 ##   1. 屏幕之间的 payload 传递（比如选好英雄后把 id 交给对战场景）
-##   2. 统一的转场遮罩（淡入淡出），Web 与移动端观感一致
+##   2. 统一的转场时长与输入闸门，Web 与移动端观感一致
 extends Node
 
 signal scene_changed(screen: String)
@@ -17,6 +23,10 @@ var current: String = "menu"
 
 var _layer: CanvasLayer
 var _veil: ColorRect
+## 常驻的屏幕宿主：所有屏都是它的子节点，换屏只换子节点，不动 root 的场景
+var _host: Control = null
+## 当前显示的那一屏
+var _screen: Control = null
 var _busy := false
 ## _busy 的起始时刻：转场协程一旦异常中断，界面会整片点不动，用看门狗兜底
 var _busy_at := 0
@@ -27,11 +37,39 @@ func _ready() -> void:
 	_layer.layer = 128
 	add_child(_layer)
 	_veil = ColorRect.new()
+	# 只做一层很淡的压暗当转场信号，不再遮成纯黑——遮黑就是玩家嘴里的「黑屏」
 	_veil.color = Color(0.02, 0.03, 0.05, 0.0)
-	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_veil.mouse_filter = Control.MOUSE_FILTER_STOP
 	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_veil.visible = false
 	_layer.add_child(_veil)
+	_make_host()
+
+
+## 宿主挂在自己的 CanvasLayer 里（layer 98）：
+##   - 层级靠 CanvasLayer 决定，和节点入树先后无关，所以它永远压得住启动场景；
+##   - 98 低于 ScreenBase 的浮层（100）、转场遮罩（128）、广告（200），
+##     屏内的弹窗/toast 仍然在自己屏的上面。
+## 早先直接 root.add_child(host) 的做法在树没就绪时会被 Godot 拒掉，而且层级
+## 还要赌启动场景先加载后加载，换成 CanvasLayer 就没有这个问题。
+const SCREEN_LAYER := 98
+
+func _make_host() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "ScreenLayer"
+	layer.layer = SCREEN_LAYER
+	add_child(layer)
+	_host = Control.new()
+	_host.name = "ScreenHost"
+	_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_host)
+
+
+## 当前屏节点（调试截图巡览之类需要「对当前屏调用方法」时用）
+func screen_node() -> Control:
+	return _screen
+
 
 
 func open_external(url: String) -> bool:
@@ -59,18 +97,87 @@ func go(screen: String, data: Dictionary = {}) -> void:
 	current = screen
 	_busy = true
 	_busy_at = Time.get_ticks_msec()
-	await _fade(1.0, UI.MOTION_PAGE * 0.5)
-	var err := get_tree().change_scene_to_file(path)
-	if err != OK:
-		push_error("切换场景失败 %s (%d)" % [path, err])
-		_busy = false
-		await _fade(0.0, UI.MOTION_ENTER * 0.5)
+	_veil.visible = true
+	_veil.color.a = 0.0
+
+	var packed := load(path) as PackedScene
+	if packed == null:
+		push_error("场景载入失败 %s" % path)
+		_end_transition()
 		return
+	# 关键顺序：先把新屏实例化挂到旧屏之上（这一步同步跑完新屏 _ready 的全部构建），
+	# 旧屏在整个构建期间都还在画，屏幕上不会有空帧。
+	var fresh := packed.instantiate() as Control
+	if fresh == null:
+		push_error("场景根节点不是 Control %s" % path)
+		_end_transition()
+		return
+	fresh.modulate.a = 0.0
+	_host.add_child(fresh)
+
+	var old: Control = _screen
+	if old == null:
+		# 首次换屏：启动场景（开屏）就是那张"旧屏"，让它一起参与淡出，
+		# 否则它被直接摘掉时会露出下面的空背景，又是一次黑闪。
+		var cur := get_tree().current_scene
+		if cur != null and cur != _host and cur is Control:
+			old = cur as Control
+	_screen = fresh
+
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await _fade(0.0, UI.MOTION_ENTER)
-	_busy = false
+
+	# 设置里关掉「界面动效」：不做淡变直接换。这时旧屏已经在下面撑住画面，
+	# 新屏就绪后一帧顶上去，也不会黑。
+	if not bool(SaveData.get_setting("motion", true)):
+		fresh.modulate.a = 1.0
+		_drop_old(old)
+		_end_transition()
+		scene_changed.emit(screen)
+		return
+
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(fresh, "modulate:a", 1.0, UI.MOTION_ENTER) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_veil, "color:a", 0.14, UI.MOTION_PAGE * 0.35)
+	if old != null and is_instance_valid(old):
+		tw.tween_property(old, "modulate:a", 0.0, UI.MOTION_PAGE * 0.6) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.chain().tween_property(_veil, "color:a", 0.0, UI.MOTION_ENTER * 0.7)
+	await tw.finished
+
+	_drop_old(old)
+	_end_transition()
 	scene_changed.emit(screen)
+
+
+## 释放旧屏。摘启动场景之前先把 current_scene 清掉：宿主挂在 CanvasLayer 下，
+## 不是 root 的直接子节点，直接把它赋给 current_scene 会被引擎拒掉，
+## 这个异常会让后面的 _end_transition() 不执行、遮罩永远留在屏幕上吃点击
+## ——真机上表现就是「进主页后点什么都没反应」。
+func _drop_old(old: Control) -> void:
+	if old == null or not is_instance_valid(old):
+		return
+	if get_tree().current_scene == old:
+		get_tree().current_scene = null
+	old.queue_free()
+
+
+func _end_transition() -> void:
+	_veil.visible = false
+	_veil.color.a = 0.0
+	_busy = false
+
+
+## 兜底：遮罩本来就该在 _end_transition 里收掉。万一哪天转场协程中途出错，
+## 这层会一直盖着全屏吃点击（真机表现：界面还活着但点什么都没反应）。
+## 只要 _busy 已经放行、遮罩却还亮着，就直接收掉。
+func _process(_dt: float) -> void:
+	if _veil != null and _veil.visible and not _busy:
+		if Time.get_ticks_msec() - _busy_at > 1200:
+			_veil.visible = false
+			_veil.color.a = 0.0
 
 
 func _path_for(screen: String) -> String:
@@ -119,17 +226,3 @@ func _path_for(screen: String) -> String:
 			return AppConfig.SCENE_TRANSACTIONS
 		_:
 			return ""
-
-
-func _fade(alpha: float, seconds: float) -> void:
-	# 设置里关掉「界面动效」：直接切，不闪一下黑幕（部分玩家会晕）
-	if not bool(SaveData.get_setting("motion", true)):
-		_veil.color.a = alpha
-		_veil.visible = alpha > 0.001
-		return
-	_veil.visible = true
-	var tween := UI.tween_in(self, 1)
-	tween.tween_property(_veil, "color:a", alpha, seconds)
-	await tween.finished
-	if alpha <= 0.001:
-		_veil.visible = false

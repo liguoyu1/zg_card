@@ -1053,6 +1053,21 @@ func _test_screens() -> void:
 			"deck_editor", "training", "basic_card", "hero_stats", "legal", "transactions"]:
 		check(not Router._path_for(key).is_empty(), "路由缺少 %s" % key)
 
+	# 换屏不能再靠 change_scene（那会先释放旧屏，中间几百毫秒是黑屏）：
+	# 所有屏必须挂在 Router 的常驻宿主下，换屏只换子节点。
+	var host: Variant = Router.get("_host")
+	check(host is Control, "Router 缺少常驻屏幕宿主")
+	if host is Control:
+		check((host as Control).is_inside_tree(), "屏幕宿主没有挂进场景树")
+		var up := (host as Control).get_parent()
+		check(up is CanvasLayer and int((up as CanvasLayer).layer) < 128,
+				"屏幕宿主必须待在 Router 的低层 CanvasLayer 里（层级压得住场景、又低于转场遮罩）")
+		check((host as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE,
+				"宿主本身不能吃鼠标事件，屏自己会拦")
+	check(Router.has_method("screen_node"), "Router 缺 screen_node()，调试代码取不到当前屏")
+	check(Router.screen_node() == null or Router.screen_node().is_inside_tree(),
+			"screen_node() 指向了已经不在树里的屏")
+
 	# 法律三页同场景不同 mode
 	for mode in ["legal", "terms", "privacy"]:
 		Router.payload = {"mode": mode}

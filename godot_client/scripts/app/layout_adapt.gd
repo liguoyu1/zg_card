@@ -105,7 +105,10 @@ func capture_tour(order: Array, mark_path: String = "") -> void:
 				if r != null:
 					r.call("go", parts[0])
 				await tree.create_timer(1.0).timeout
-				var cur := tree.current_scene
+				# 层叠换屏后 current_scene 是常驻宿主，当前屏要从 Router 拿
+				var cur: Variant = r.call("screen_node")
+				if cur == null:
+					cur = tree.current_scene
 				if cur != null:
 					cur.call("_" + parts[1])
 			elif r != null:
