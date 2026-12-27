@@ -529,15 +529,28 @@ func _bottom_row() -> Control:
 
 ## 英雄区：头像 + 名字/学派 + 法力 + 血甲 + 牌库/手牌 + 技能。
 ## 双方同一套结构，只是对手的手牌用「牌背 + 数字」，避免一边有图一边只有字。
+## 战斗中直接浮在背景上的文字统一加描边。
+## 去掉所有底板/胶囊底色后（用户连续三轮反对「黑框」），可读性只能靠 outline：
+## 深色描边 + 亮色字，压在黄昏雾、旗帜、山影上都读得清，也不需要任何矩形背景。
+func _ink(l: Label, px: int = 5) -> Label:
+	if l == null:
+		return l
+	l.add_theme_constant_override("outline_size", px)
+	l.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.07, 0.9))
+	return l
+
+
 func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	var panel := UI.panel(UI.SIDE, 10, UI.BORDER_SOFT)
-	# 2026-12-27：英雄信息不再是「一条深色横带 + 金色描边」的框。
-	# 参照炉石：英雄头像与血量是浮在桌面上的信息，不该有一条底板横贯整屏。
-	# 这里换成几乎看不见的淡底（0.26 透明）+ 无边框，只有内容本身有视觉重量。
-	# 我方＝HUD 左端的独立胶囊（与回合胶囊同一档透明度，视觉语言统一）；
-	# 对手＝顶部极淡信息层，不做底板，避免又出现「一条横带」。
-	panel.add_theme_stylebox_override("panel", UI.stylebox(Color(UI.SUNKEN, 0.44 if mine else 0.20),
-			UI.R_MD, Color(0, 0, 0, 0), 0, 6))
+	# 2026-12-27 第四轮：用户明确「怎么这么喜欢用背景黑框」。英雄信息也彻底不留底板：
+	# 头像、名字、血量徽、能量豆本身就是有体积的图形，直接浮在战场上即可（炉石同款做法）；
+	# 文字全部走 outline 描边，靠雾也读得清。
+	var empty_sb := StyleBoxEmpty.new()
+	empty_sb.content_margin_left = 8
+	empty_sb.content_margin_right = 8
+	empty_sb.content_margin_top = 4
+	empty_sb.content_margin_bottom = 4
+	panel.add_theme_stylebox_override("panel", empty_sb)
 	panel.custom_minimum_size = Vector2(0, 48)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_FILL
@@ -581,9 +594,11 @@ func _midline() -> Control:
 
 	# 左：回合信息胶囊，贴左端，把原来左半屏的空白用掉
 	var turn_cap := PanelContainer.new()
-	var tc := UI.stylebox(Color(UI.SUNKEN, 0.46), UI.R_MD, Color(0, 0, 0, 0), 0, 6)
+	# 2026-12-27 第四轮：用户再次点名「第几回合／对方回合还有个黑框」。
+	# 这里彻底不留任何底板：回合信息就是浮在战场上的字，靠描边保证可读。
+	var tc := StyleBoxEmpty.new()
 	tc.content_margin_left = 14
-	tc.content_margin_right = 14
+	tc.content_margin_right = 6
 	tc.content_margin_top = 3
 	tc.content_margin_bottom = 3
 	turn_cap.add_theme_stylebox_override("panel", tc)
@@ -594,6 +609,7 @@ func _midline() -> Control:
 
 	_turn_counter = UI.label("", UI.FS_H3, UI.TEXT)
 	_turn_counter.custom_minimum_size = Vector2(84, 0)
+	_ink(_turn_counter, 4)
 	trow.add_child(_turn_counter)
 
 	var narrow_mid := get_viewport_rect().size.x < 760.0
@@ -601,10 +617,12 @@ func _midline() -> Control:
 	_turn_label.custom_minimum_size = Vector2(64 if narrow_mid else 84, 0)
 	_turn_label.clip_text = true
 	_turn_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ink(_turn_label, 4)
 	trow.add_child(_turn_label)
 
 	_hint = UI.label("", UI.FS_TINY, UI.TEXT_DIM)
 	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ink(_hint, 4)
 	trow.add_child(_hint)
 	row.add_child(turn_cap)
 
@@ -612,6 +630,7 @@ func _midline() -> Control:
 	_countdown_label = UI.label("", UI.FS_H2, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_countdown_label.custom_minimum_size = Vector2(72, 0)
 	_countdown_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ink(_countdown_label, 6)
 	row.add_child(_countdown_label)
 
 	_fuse_bar = ProgressBar.new()
@@ -625,7 +644,9 @@ func _midline() -> Control:
 	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fuse_bg := StyleBoxFlat.new()
-	fuse_bg.bg_color = Color("#38465a")
+	# 引信未走完的那段不再用深灰蓝（在雾上像一条黑杠），改成极淡的白，
+	# 只有「剩余时间」那一截有金色重量。
+	fuse_bg.bg_color = Color(1, 1, 1, 0.10)
 	fuse_bg.set_corner_radius_all(7)
 	_fuse_bar.add_theme_stylebox_override("background", fuse_bg)
 	_fuse_fill = StyleBoxFlat.new()
@@ -1790,6 +1811,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	name_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_l.clip_text = true
+	_ink(name_l, 4)
 	name_line.add_child(name_l)
 	var compact_hero := get_viewport_rect().size.y <= 760.0
 	# 昵称：对手＝本局随机匿名昵称（联机为「对手」）；我方＝账号昵称，没有就显示「你」
@@ -1804,6 +1826,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 			nick_l.custom_minimum_size = Vector2(92, 0)
 			nick_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			nick_l.clip_text = true
+		_ink(nick_l, 4)
 		name_line.add_child(nick_l)
 	name_line.add_child(UI.badge(str(p.health), 34,
 			Color("#7a2a1e") if mine else UI.BLOOD.darkened(0.3), UI.TEXT, UI.FS_SMALL))
@@ -1838,6 +1861,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 			# 固定一段宽度：名字列是定宽，若这里最小宽为 0 会被挤成 0 宽看不见
 			quick.custom_minimum_size = Vector2(quick_w, 0)
 			quick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			_ink(quick, 4)
 			name_line.add_child(quick)
 			if roomy_w:
 				name_line.add_child(_skill_chip(p))
@@ -1858,6 +1882,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 			q.clip_text = true
 			q.custom_minimum_size = Vector2(76, 0)
 			q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			_ink(q, 4)
 			r2.add_child(q)
 			box.add_child(r2)
 		return
@@ -1874,6 +1899,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	info_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_l.clip_text = true
 	info_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ink(info_l, 4)
 	box.add_child(info_l)
 
 	# 法力水晶：宽度够（平板/横屏）才画 10 颗，手机上一律用上面的 x/y 文字，避免挤成一排竖条
