@@ -25,8 +25,8 @@ var _my_zone: PanelContainer
 var _opp_board: HBoxContainer
 var _my_board: HBoxContainer
 var _my_panel: VBoxContainer
-var _hand_row: HBoxContainer
-var _hand_scroll: ScrollContainer
+var _hand_row: Control
+var _hand_scroll: Control
 var _opp_hand_row: HBoxContainer
 var _log_box: VBoxContainer
 var _hint: Label
@@ -425,77 +425,111 @@ func _build_ui() -> void:
 	add_child(margin)
 
 	var root := VBoxContainer.new()
-	# 2026-12-27 布局主次重构：行间距 6 -> 5，把垂直预算让给战场。
-	root.add_theme_constant_override("separation", 5)
+	# 2026-12-27 范式重构：对照炉石 / Marvel Snap 的真实战斗界面，旧结构的问题不在
+	# 「某一行太高」，而在**每一行都是一条独立的深底横带**——六条横带自上而下堆叠，
+	# 画面被切成一格一格，中间两片战场反而成了最窄的一格，剩下的都是空底板。
+	# 成熟卡牌只保留三块视觉重量：
+	#   ① 英雄信息：贴在对手/自己一侧，浮在背景上、没有独立底框；
+	#   ② 两片战场：吃掉中间全部剩余高度；
+	#   ③ 操作 HUD：贴着回合计时，一行放下「回合数 / 倒计时 / 引信 / 结束回合 / 暂停」。
+	# 战斗日志与退出从 HUD 里拿出去，放右上角独立入口——职责不同，就不该共用一条带。
+	root.add_theme_constant_override("separation", 8)
 	root.alignment = BoxContainer.ALIGNMENT_CENTER
 	# 任何一行（手牌/底栏/英雄条）的最小尺寸变化都重新分配战场高度，
 	# 避免「布局时字号还没量稳 -> 稍后长高几像素 -> 底栏被挤出视口」
 	root.minimum_size_changed.connect(_schedule_layout_rows)
 	margin.add_child(root)
 
-	# 上下严格镜像：对手(英雄 / 手牌背 / 战场) ↔ 中线 ↔ 我(战场 / 手牌 / 英雄 / 操作条)
+	# ① 顶部：对手英雄信息（靠左、无底框）｜战斗日志 / 退出（靠右、独立入口）
 	_opp_panel = UI.vbox(0)
-	root.add_child(_hero_block(_opp_panel, false))
+	root.add_child(_top_row())
 
-	_opp_hand_row = HBoxContainer.new()
-	_opp_hand_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_opp_hand_row.add_theme_constant_override("separation", 4)
-	_opp_hand_row.custom_minimum_size = Vector2(0, 40)
-	# 720p 短屏：对手手牌背那一行白占 40px 高度，手牌数已在英雄条里显示，
-	# 隐藏它把高度让给手牌与战场（手牌能放大到可读）。
-	_opp_hand_row.visible = get_viewport_rect().size.y > 760.0
-	root.add_child(_opp_hand_row)
-
+	# ② 敌方战场：吃满中间高度
 	_opp_zone = _make_zone()
 	_opp_board = _opp_zone.get_child(0)
 	root.add_child(_opp_zone)
 
+	# ③ 中线 HUD：我方英雄信息 / 回合数 / 你的回合 / 倒计时 / 引信 / 武器 / 技能 / 结束回合 / 暂停，同一行
+	_my_panel = UI.vbox(0)
 	root.add_child(_midline())
 
+	# ④ 我方战场
 	_my_zone = _make_zone()
 	_my_board = _my_zone.get_child(0)
 	root.add_child(_my_zone)
 
-	var hand_scroll := ScrollContainer.new()
-	_hand_scroll = hand_scroll
-	# 高度不写死：原来固定 186，而手牌实高 203，纵向滚动又禁止，
-	# 牌就被压扁、卡名和描述糊在一起。改成每次刷新手牌时按实际牌高同步（见 _sync_hand_height）。
-	hand_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	# AUTO（不是 DISABLED）：DISABLED 会把子内容最小高上传给父 VBox，
-	# 手牌一多就把底部操作栏顶出屏幕；高度已由 _sync_hand_height 显式给定。
-	hand_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	hand_scroll.follow_focus = true
-	root.add_child(hand_scroll)
-	_hand_row = HBoxContainer.new()
-	_hand_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hand_row.add_theme_constant_override("separation", 6)
-	_hand_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand_scroll.add_child(_hand_row)
+	# ⑤ 底部：只有手牌，占满整宽并居中
+	root.add_child(_bottom_row())
 
-	_my_panel = UI.vbox(0)
-	root.add_child(_hero_block(_my_panel, true))
-
-	root.add_child(_bottom_bar())
 	_build_log_overlay()
+	_build_pause_overlay()
+
+
+## 顶部条：对手英雄信息靠左 + 右上角独立的「战斗日志 / 退出」。
+## 这两类东西职责完全不同：前者是本局状态，后者是随时能按的系统入口。
+## 以前把它们塞进同一条横带，才逼得整页必须「一行一个框」。
+func _top_row() -> Control:
+	var row := UI.hbox(10)
+	row.custom_minimum_size = Vector2(0, 56)
+	var hb := _hero_block(_opp_panel, false)
+	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(hb)
+
+	var log_btn := UI.ghost_button(Locale.t("game.battle_log", {}, "Battle log"), UI.FS_SMALL)
+	log_btn.custom_minimum_size = Vector2(78, 44)
+	_compact_hud_button(log_btn, 44, 4.0)
+	log_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	log_btn.pressed.connect(_toggle_log)
+	row.add_child(log_btn)
+
+	var quit := UI.pill_button(Locale.t("game.exit", {}, "Quit"), UI.FS_SMALL)
+	quit.custom_minimum_size = Vector2(58, 44)
+	_compact_hud_button(quit, 44, 4.0)
+	quit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	quit.pressed.connect(_confirm_exit)
+	row.add_child(quit)
+	return row
+
+
+## 底部：只有手牌，占满整宽、以屏幕中心居中。
+## 用户的关键意见：英雄说明不要横贯整条，把它挪到英雄头像右面（并入 HUD），
+## 让出的中间空间全部给手牌——手牌才能整张放大，并且整体下移贴近拇指。
+func _bottom_row() -> Control:
+	var hand_box := Control.new()
+	_hand_scroll = hand_box
+	hand_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_box.clip_contents = false
+	hand_box.custom_minimum_size = Vector2(0, 200)
+	# 手牌区不再用 ScrollContainer（纵向滚动会把手牌高度压扁、卡图缩成一条），
+	# 改成普通容器 + HandFan 自己排布：牌尺寸不缩，放不下才重叠。
+	var fan := preload("res://scripts/ui/battle_hand_fan.gd").new()
+	_hand_row = fan
+	fan.name = "HandFan"
+	fan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fan.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hand_box.add_child(fan)
+	fan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return hand_box
 
 
 ## 英雄区：头像 + 名字/学派 + 法力 + 血甲 + 牌库/手牌 + 技能。
 ## 双方同一套结构，只是对手的手牌用「牌背 + 数字」，避免一边有图一边只有字。
 func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	var panel := UI.panel(UI.SIDE, 10, UI.BORDER_SOFT)
-	# 覆写 _get_minimum_size 上限：Godot 的 Container 会强制把子内容最小高度
-	# 传导到父级，仅靠 clip_contents/custom_minimum_size 无法压低 126px 的英雄条。
-	panel.add_theme_stylebox_override("panel", UI.stylebox(UI.PANEL, UI.R_MD,
-			Color(UI.GOLD, 0.26), 1, 8))
-	panel.custom_minimum_size = Vector2(0, 54)
+	# 2026-12-27：英雄信息不再是「一条深色横带 + 金色描边」的框。
+	# 参照炉石：英雄头像与血量是浮在桌面上的信息，不该有一条底板横贯整屏。
+	# 这里换成几乎看不见的淡底（0.26 透明）+ 无边框，只有内容本身有视觉重量。
+	panel.add_theme_stylebox_override("panel", UI.stylebox(Color(UI.SUNKEN, 0.26), UI.R_MD,
+			Color(0, 0, 0, 0), 0, 6))
+	panel.custom_minimum_size = Vector2(0, 48)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_FILL
-	# 用自定义外层容器固定 72px 高度，内嵌 box 不参与父 VBox 的最小高度计算
+	# 用自定义外层容器固定 48px 高度，内嵌 box 不参与父 VBox 的最小高度计算
 	var shell := Control.new()
 	shell.set_script(preload("res://scripts/ui/battle_hero_panel.gd"))
-	# 高度由 battle_hero_panel.gd 按屏高锁定（紧凑 60 / 宽松 92）；这里的初值保持一致，
-	# 避免脚本 _ready 覆盖前的首帧用旧的 92/140 把布局顶高。
-	shell.custom_minimum_size = Vector2(0, 60 if get_viewport_rect().size.y <= 760.0 else 92)
+	# 高度由 battle_hero_panel.gd 按屏高锁定（紧凑 48 / 宽松 92）；这里的初值保持一致，
+	# 避免脚本 _ready 覆盖前的首帧用旧值把布局顶高。
+	shell.custom_minimum_size = Vector2(0, 56 if get_viewport_rect().size.y <= 760.0 else 92)
 	shell.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(box)
@@ -528,6 +562,21 @@ func _midline() -> Control:
 	bar.custom_minimum_size = Vector2(0, 44)
 	var row := UI.hbox(10)
 	bar.add_child(row)
+
+	# 左端：我方英雄（头像 + 名字/血量/法力/牌库/手牌，一行）。
+	# 用户意见：英雄说明应该贴在英雄头像右面，而不是独占一条横贯全屏的横幅；
+	# 挪进 HUD 后，底部整宽都还给了手牌，战场也少了一条横带。
+	var hb := _hero_block(_my_panel, true)
+	hb.custom_minimum_size = Vector2(500, 0)
+	hb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(hb)
+	var hv := VSeparator.new()
+	hv.add_theme_constant_override("separation", 0)
+	hv.custom_minimum_size = Vector2(1, 26)
+	hv.modulate = Color(1, 1, 1, 0.10)
+	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(hv)
 
 	_turn_counter = UI.label("", UI.FS_SMALL, UI.TEXT)
 	_turn_counter.custom_minimum_size = Vector2(64, 0)
@@ -572,19 +621,32 @@ func _midline() -> Control:
 	_hint.clip_text = true
 	row.add_child(_hint)
 
-	var log_btn := UI.ghost_button(Locale.t("game.battle_log", {}, "Battle log"), UI.FS_SMALL)
-	log_btn.custom_minimum_size = Vector2(64, 44)
-	_compact_hud_button(log_btn, 44, 5.0)
-	log_btn.pressed.connect(_toggle_log)
-	row.add_child(log_btn)
+	# 英雄专属操作（武器攻击 / 英雄技能）也归到这里：它们同样是「本回合我要干什么」
+	var acts := _side_actions()
+	acts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(acts)
 
-	# 退出：原来是和「战斗日志」同款的小灰字，很多人根本找不到；
-	# 改成带底胶囊按钮，一眼可见
-	var quit := UI.pill_button(Locale.t("game.exit", {}, "Quit"), UI.FS_SMALL)
-	quit.custom_minimum_size = Vector2(72, 44)
-	_compact_hud_button(quit, 44, 5.0)
-	quit.pressed.connect(_confirm_exit)
-	row.add_child(quit)
+	# 结束回合 / 暂停：与回合计时同一条 HUD（用户意见：它们本来就是同一个动作组，
+	# 「看还剩几秒 -> 决定现在结束还是再等等」，不该被拆到画面最底部另一条里去）。
+	_ai_phase_label = UI.label("", UI.FS_TINY, UI.CRIMSON)
+	_ai_phase_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ai_phase_label.visible = false
+	row.add_child(_ai_phase_label)
+
+	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
+	_end_btn.custom_minimum_size = Vector2(150, 44)
+	_compact_hud_button(_end_btn, 44, 6.0)
+	_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_end_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_end_btn.pressed.connect(_on_end_turn)
+	row.add_child(_end_btn)
+
+	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_SMALL)
+	_pause_btn.custom_minimum_size = Vector2(56, 44)
+	_compact_hud_button(_pause_btn, 44, 4.0)
+	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pause_btn.pressed.connect(_toggle_pause)
+	row.add_child(_pause_btn)
 	return bar
 
 
@@ -611,25 +673,25 @@ func _compact_hud_button(b: Button, h: float, margin_v: float = 6.0) -> void:
 		b.add_theme_stylebox_override("focus", fsb)
 
 
-func _bottom_bar() -> Control:
-	# 2026-12-27 主次重构：结束回合不再是横贯半屏的巨型金条。
-	# 武器/技能聚在左侧，中间弹性留白，结束回合（固定 168 宽）+ 暂停落在右下，
-	# 视觉权重从「整条主按钮」降为「高频但尺寸克制的主行动」，战场与手牌仍是画面主体。
+## 英雄身边的专属操作：武器攻击 + 英雄技能。
+## 2026-12-27：从原来的「底部整条操作栏」拆出来，收进我方英雄信息下面的小竖列里。
+## 理由与用户意见一致——这类操作属于「我这个英雄能干什么」，就近放；
+## 结束回合/暂停属于「本回合还要多久」，归到回合计时那条 HUD；两者不再挤在同一条。
+func _side_actions() -> Control:
 	var row := UI.hbox(8)
-	row.custom_minimum_size = Vector2(0, 48)
+	row.custom_minimum_size = Vector2(0, 46)
 
 	_weapon_btn = UI.button(Locale.t("game.weapon_attack", {}, "Weapon"), UI.FS_SMALL)
-	_weapon_btn.custom_minimum_size = Vector2(132, 44)
-	_compact_hud_button(_weapon_btn, 44, 6.0)
+	_weapon_btn.custom_minimum_size = Vector2(126, 44)
+	_compact_hud_button(_weapon_btn, 44, 5.0)
 	_weapon_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_weapon_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_weapon_btn.pressed.connect(_on_weapon_attack)
 	row.add_child(_weapon_btn)
 
-	# 英雄技能：52px 圆形钮（✦ 金字 + 左上蓝水晶费角标），主操作不再是一条
-	# 挤在底栏里的宽文字条；说明放 tooltip，费用与名称在英雄面板行也有。
+	# 英雄技能：圆形钮（✦ 金字 + 左上蓝水晶费角标），说明放 tooltip
 	_power_btn = Button.new()
-	_power_btn.custom_minimum_size = Vector2(48, 48)
+	_power_btn.custom_minimum_size = Vector2(44, 44)
 	_power_btn.focus_mode = Control.FOCUS_NONE
 	_power_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_power_btn.text = "✦"
@@ -644,7 +706,7 @@ func _bottom_bar() -> Control:
 	psb.bg_color = Color("#264f73")
 	psb.border_color = UI.GOLD
 	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(26)
+	psb.set_corner_radius_all(24)
 	psb.set_content_margin_all(0)
 	_power_btn.add_theme_stylebox_override("normal", psb)
 	var psb_h := psb.duplicate()
@@ -663,41 +725,13 @@ func _bottom_bar() -> Control:
 	pbadge.add_theme_stylebox_override("panel", UI.stylebox(Color("#3d85ba"), 10, Color("#b4d9f5"), 1, 0))
 	pbadge.custom_minimum_size = Vector2(20, 20)
 	pbadge.size = Vector2(20, 20)
-	pbadge.position = Vector2(48 - 16, -5)
+	pbadge.position = Vector2(44 - 15, -5)
 	var pbadge_l := UI.label(str(BattleRules.HERO_POWER_COST), 13, Color("#eaf3fb"), HORIZONTAL_ALIGNMENT_CENTER)
 	pbadge_l.position = Vector2(0, 1)
 	pbadge_l.size = Vector2(20, 18)
 	pbadge.add_child(pbadge_l)
 	_power_btn.add_child(pbadge)
 	row.add_child(_power_btn)
-
-	# 弹性留白：把结束回合/暂停推到右侧，避免几个按钮等宽铺满整行。
-	var spacer := Control.new()
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
-
-	_ai_phase_label = UI.label("", UI.FS_TINY, UI.CRIMSON)
-	_ai_phase_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_ai_phase_label.visible = false
-	row.add_child(_ai_phase_label)
-
-	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
-	_end_btn.custom_minimum_size = Vector2(168, 48)
-	_compact_hud_button(_end_btn, 48, 7.0)
-	_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_end_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_end_btn.pressed.connect(_on_end_turn)
-	row.add_child(_end_btn)
-
-	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_SMALL)
-	_pause_btn.custom_minimum_size = Vector2(62, 44)
-	_compact_hud_button(_pause_btn, 44, 6.0)
-	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pause_btn.pressed.connect(_toggle_pause)
-	row.add_child(_pause_btn)
-
-	_build_pause_overlay()
 	return row
 
 
@@ -1708,10 +1742,14 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	row.add_child(_avatar(p, mine))
 
 	var name_line := UI.hbox(8)
-	name_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 不再 EXPAND：英雄信息整体靠左连成一片（旧写法把名字拉满整条，
+	# 「老子」和后面的血量/牌组被推到屏幕两端，看着像两条互不相干的横带）。
+	name_line.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	name_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var name_l := UI.label(Locale.hero_name(p.hero), UI.FS_BODY, UI.TEXT)
-	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 固定一段宽度：否则名字列会把同一行里的血量/牌组挤到看不见
+	name_l.custom_minimum_size = Vector2(64, 0)
+	name_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_l.clip_text = true
 	name_line.add_child(name_l)
@@ -1735,26 +1773,35 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	if compact_hero:
 		# 短屏紧凑条：敌我完全同一套组件 —— 法力水晶、速览文字、英雄技能名；
 		# 对手额外在条内展示「可见的手牌背」，不再因为高度紧就把对手显示砍没。
-		var roomy_w := vp_hero.x >= 760.0
-		var quick_col := Color("#ffb3a7") if deck_left <= 5 else UI.GOLD
-		var quick_text := "牌组 %d · 手牌 %d · 法力 %d/%d" % [
-				deck_left, p.hand.size(), p.mana, p.max_mana]
-		var quick_w := 190.0
-		if not roomy_w:
-			# 窄屏用短标签，把宽度让给牌背
-			quick_text = "牌%d·手%d·法%d/%d" % [deck_left, p.hand.size(), p.mana, p.max_mana]
-			quick_w = 104.0
-		if roomy_w:
-			name_line.add_child(_mana_pips(p))
-		var quick := UI.label(quick_text, UI.FS_TINY, quick_col)
-		quick.clip_text = true
-		# 固定一段宽度：名字列是 EXPAND_FILL，若这里最小宽为 0 会被挤成 0 宽看不见
-		quick.custom_minimum_size = Vector2(quick_w, 0)
-		quick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		name_line.add_child(quick)
-		if roomy_w:
-			name_line.add_child(_skill_chip(p))
-		if not mine:
+		if mine:
+			# 我方英雄信息嵌在 HUD 左端，可用宽度约 500：水晶 dots 与长句速览
+			# 换成一行短数字，保证血量/法力/牌库都能读出来。
+			var q := UI.label("牌%d·手%d·法%d/%d" % [deck_left, p.hand.size(), p.mana, p.max_mana],
+					UI.FS_TINY, Color("#ffb3a7") if deck_left <= 5 else UI.GOLD)
+			q.clip_text = true
+			q.custom_minimum_size = Vector2(122, 0)
+			q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			name_line.add_child(q)
+		else:
+			var roomy_w := vp_hero.x >= 760.0
+			var quick_col := Color("#ffb3a7") if deck_left <= 5 else UI.GOLD
+			var quick_text := "牌组 %d · 手牌 %d · 法力 %d/%d" % [
+					deck_left, p.hand.size(), p.mana, p.max_mana]
+			var quick_w := 190.0
+			if not roomy_w:
+				# 窄屏用短标签，把宽度让给牌背
+				quick_text = "牌%d·手%d·法%d/%d" % [deck_left, p.hand.size(), p.mana, p.max_mana]
+				quick_w = 104.0
+			if roomy_w:
+				name_line.add_child(_mana_pips(p))
+			var quick := UI.label(quick_text, UI.FS_TINY, quick_col)
+			quick.clip_text = true
+			# 固定一段宽度：名字列是定宽，若这里最小宽为 0 会被挤成 0 宽看不见
+			quick.custom_minimum_size = Vector2(quick_w, 0)
+			quick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			name_line.add_child(quick)
+			if roomy_w:
+				name_line.add_child(_skill_chip(p))
 			name_line.add_child(_mini_hand_backs(p.hand.size()))
 	else:
 		var deck_badge := UI.badge(Locale.t("game.deck", {}, "Deck") + " " + str(deck_left),
@@ -1865,8 +1912,13 @@ func _avatar(p: PlayerState, mine: bool) -> Control:
 	return frame
 
 
-## 对手手牌：只画牌背，数量与手牌区一一对应；对手没牌时留一行提示，版面高度不跳
+## 对手手牌：只画牌背，数量与手牌区一一对应；对手没牌时留一行提示，版面高度不跳。
+## 2026-12-27：独立的「对手手牌背」横条已撤销——那是第六条横带，白占 40px。
+## 对手手牌数改在顶部英雄信息条内用小牌背 + N 表示（见 _mini_hand_backs）。
+## 本函数保留为兼容入口，行不存在时直接返回。
 func _refresh_opp_hand() -> void:
+	if _opp_hand_row == null or not is_instance_valid(_opp_hand_row):
+		return
 	for child in _opp_hand_row.get_children():
 		child.queue_free()
 	var opp := engine.state.player(_opp_pid)
@@ -1959,7 +2011,10 @@ func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 
 
 func _refresh_hand() -> void:
+	# 先真正摘掉旧牌：HandFan 按位置自己排，queue_free 是延迟的，
+	# 只 queue_free 会让新牌和即将消失的旧牌在同一帧一起参与排布。
 	for child in _hand_row.get_children():
+		_hand_row.remove_child(child)
 		child.queue_free()
 	var me := engine.state.player(_my_pid)
 	if me == null:
@@ -1973,6 +2028,8 @@ func _refresh_hand() -> void:
 		return
 	var hand_size := _hand_size_for(me.hand.size())
 	_sync_hand_height(hand_size.y, me.hand.size())
+	if _hand_row.has_method("set_card_size"):
+		_hand_row.call("set_card_size", hand_size.x, hand_size.y)
 	# 牌窄到 100 以下时不再画规则描述：手机上那行字实际只有几 px，
 	# 既看不清又挤掉卡名与身材。场上牌同样是这个理由关掉描述。
 	var show_desc := hand_size.x >= 100.0
@@ -1985,66 +2042,62 @@ func _refresh_hand() -> void:
 		view.selected = _selected_card_uid == c.uid
 		view.clicked.connect(_on_hand_clicked)
 		_hand_row.add_child(view)
+	if _hand_row.has_method("layout_cards"):
+		_hand_row.call("layout_cards")
 
 
-## 牌底到英雄面板的呼吸位（手牌滚动区高度 = 牌高 + 该余量）。
-const HAND_BREATH := 6.0
+## 牌底到英雄面板的呼吸位（手牌区高度 = 牌高 + 该余量）。
+const HAND_BREATH := 16.0
 
-## 手牌区极端矮屏兜底高度（视口高度减去其余固定行的粗估）；
-## 常规 720p 下真正生效的是 _hand_cap_for 的分档上限。
+## 手牌区能拿到的最大高度。
+## 2026-12-27：旧实现有 _hand_cap_for 按张数分档（满手压到 140 → 牌只有 83 宽），
+## 结果卡图被挤成邮票、描述糊成一团。现在反过来：手牌优先拿足设计尺寸，
+## 剩下的高度才交给两片战场——战场每片仍有 190 左右，而卡面是完整的。
 func _hand_max_height() -> float:
-	return maxf(get_viewport_rect().size.y - 214.0, 118.0)
+	var vh := get_viewport_rect().size.y
+	# 扣掉：上下边距 16 + 顶部条 46 + HUD 48 + 行间距 16 + 给两片战场的保底 280
+	return clampf(vh - 424.0, 112.0, CardView.SIZE_HAND.y)
 
-## 手牌区高度上限按张数分档：
-## 少牌时保留大卡与规则描述；满手（8~10 张）时主动收缩，把垂直空间让给战场。
-## 旧实现不分张数统一放到 188/240，10 张手牌时牌区近 190 高、两片战场各只有 ~120。
+
+## 兼容旧调用点：不再按张数收缩，上限就是可用高度。
 func _hand_cap_for(n: int) -> float:
-	if get_viewport_rect().size.y <= 760.0:
-		if n <= 5:
-			return 176.0   # ≈105 宽 / 170 高，仍画规则描述
-		if n <= 7:
-			return 156.0   # ≈93 宽 / 150 高
-		return 140.0       # 8~10 张：≈83 宽 / 134 高
-	if n <= 7:
-		return 232.0
-	return 196.0
+	return _hand_max_height()
 
-## 手牌区高度 = 当前手牌实高 + 呼吸位，并受分档上限约束。
-##
-## 为什么要动态算：牌高随「手牌张数」变化（张数少→牌宽→牌高），
-## 固定值要么裁掉牌底，要么在矮屏上把底部操作栏挤出画面。
+## 手牌区高度 = 当前手牌实高 + 呼吸位，并受可用高度约束。
 func _sync_hand_height(card_h: float, n: int = 1) -> void:
 	if _hand_scroll == null or not is_instance_valid(_hand_scroll):
 		return
 	# 用视口高度而不是 self.size.y：_refresh_hand 在首帧就会调用，
 	# 那时本节点可能还没被父容器量过（size.y 偏小/为 0）。
-	var max_h: float = minf(_hand_max_height(), _hand_cap_for(n))
+	var max_h: float = _hand_max_height()
 	var want := minf(card_h + HAND_BREATH, max_h)
 	if absf(_hand_scroll.custom_minimum_size.y - want) > 0.5:
 		_hand_scroll.custom_minimum_size = Vector2(0, want)
 
-## 手牌尺寸：竖屏 700 逻辑宽塞 10 张 126 宽的牌会溢出，按「可用宽度 / 张数」反算，
-## 下限 66 宽（再小就认不出立绘），上限保持设计稿 126。
+
+## 手牌尺寸：**牌尺寸不再随张数缩**，先给满设计稿 126×203；
+## 张数多/屏窄时靠 HandFan 的重叠解决（炉石同款），只有重叠到极限仍放不下才小幅缩牌。
 func _hand_size_for(n: int) -> Vector2:
-	# 视口宽减去：页面左右边距 28 + 手牌区内边距约 24 + 竖向滚动条 8
-	var vw := get_viewport_rect().size.x - 60.0 - 24.0 - 8.0
-	var visible := clampi(n, 1, 6)
-	var w := clampf((vw - 6.0 * float(visible - 1)) / float(visible), 92.0, 126.0)
-	# 高/宽比例统一取 CardView.ASPECT（贴合卡面原图，不要再手写 1.61 之类数字）。
-	var h: float = round(w * CardView.ASPECT)
-	# 高度也必须参与约束：按当前张数的分档高度反推最大牌宽，宽高同时满足才放得下，
-	# 避免牌被滚动区压扁（卡名/描述糊在一起）。
-	var avail_h: float = minf(_hand_max_height(), _hand_cap_for(n)) - HAND_BREATH
-	if h > avail_h:
-		w = clampf(float(int(avail_h / CardView.ASPECT)), 64.0, 126.0)
-		h = round(w * CardView.ASPECT)
-	return Vector2(w, h)
+	var vw := get_viewport_rect().size.x - 24.0 - 248.0 - 10.0 - 6.0
+	var max_h := _hand_max_height()
+	var w: float = CardView.SIZE_HAND.x
+	# 高度不够（矮屏）：按高度反推宽度
+	if round(w * CardView.ASPECT) > max_h:
+		w = clampf(float(int(max_h / CardView.ASPECT)), 70.0, CardView.SIZE_HAND.x)
+	# 宽度不够：先靠重叠吸收（最多叠到 62%），仍不够才按需要缩宽度
+	var room := (vw - 6.0 * float(maxi(n - 1, 0))) / float(maxi(n, 1))
+	var floor_room := w * 0.38
+	if room < floor_room:
+		w = clampf(room / 0.38, 62.0, w)
+	return Vector2(round(w), round(w * CardView.ASPECT))
 
 
 ## 随从尺寸：同样按可用宽度反算，最多 7 张
 func _board_size_for(n: int) -> Vector2:
 	var vw := maxf(size.x, get_viewport_rect().size.x) - 36.0
-	var max_w := 108.0
+	#  battlefield 拿到更多高度后，随从牌也放大（108 -> 128 宽），
+	# 与手牌的比例更接近，场上单位不再是「一小撮图标」。
+	var max_w := 128.0
 	if get_viewport_rect().size.y <= 760.0:
 		# 短屏：随从牌高不得超过 _layout_rows 分给战场的实际高度（宽 = 高 / 1.32）
 		var zone_budget := _zone_h if _zone_h > 0.0 else 96.0

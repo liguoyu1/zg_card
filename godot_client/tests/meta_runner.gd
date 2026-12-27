@@ -1049,11 +1049,13 @@ func _test_card_face() -> void:
 	# 手牌要读描述 —— 真正要守的是「描述有地方写」，
 	# 不是「立绘高度必须小于一半」。立绘现在按原图 2:3 定尺寸，
 	# 高度会随卡宽变化，用固定比例卡它既不准确也会挡住等比渲染。
+	# 手牌插画必须**铺满卡宽**：旧实现按原图 2:3 往内收，窄卡上插画只剩 60% 宽、
+	# 两侧留一圈底色，玩家看到的就是「一张小图浮在卡中间」（用户反馈的「图太小、偏右」）。
+	# 等比与不变形改由绘制侧 cover 分支保证（等比放大 + 顶对齐裁下沿），
+	# 这里只守「宽度吃满」这一条。
 	var hand := CardView.SIZE_HAND
 	var b := CardView.art_rect("hand", true, hand)
-	# 立绘必须保持原图 2:3（等比，不变形）
-	var aspect_err := absf((b.size.x / b.size.y) - CardView.ART_ASPECT)
-	check(aspect_err < 0.02, "手牌立绘保持原图 2:3 比例")
+	check(b.size.x >= hand.x * 0.90, "手牌立绘铺满卡宽（不再两侧留白成小图）")
 	# 立绘下方必须留出描述 + 攻防的高度
 	var below := hand.y - b.end.y
 	check(below > hand.y * 0.22, "手牌立绘下方留出描述区")
@@ -1808,12 +1810,20 @@ func _test_pending_payment() -> void:
 		check(geo_bs.contains("func " + fn), "对战缺少表现层函数 %s" % fn)
 	check(geo_bs.contains("_play_card_fx(ev)") and geo_bs.contains("_hero_power_fx(hp_pid)"),
 			"对战事件未接入出牌/英雄技能特效应答")
-	# 720p 短屏：独立对手手牌大行隐藏（迷你牌背在英雄条内）；
-	# 手牌高度按张数分档，满手时收缩给战场腾空间；结束回合按钮不得横向 EXPAND 占满整条。
-	check(geo_bs.contains("_opp_hand_row.visible = get_viewport_rect().size.y > 760.0")
+	# 720p 短屏：独立对手手牌大行已撤销（迷你牌背在英雄条内）；
+	# 2026-12-27 范式重构：手牌不再按张数缩牌（HandFan 重叠），
+	# 结束回合/暂停与回合计时同一条 HUD，战斗日志/退出独立在顶部条右侧。
+	check(geo_bs.contains("res://scripts/ui/battle_hand_fan.gd")
+			and FileAccess.file_exists("res://scripts/ui/battle_hand_fan.gd")
 			and geo_bs.contains("func _hand_cap_for(")
 			and geo_bs.contains("_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER"),
-			"720p 短屏布局缺少手牌分档高度 / 结束回合按钮未收敛为固定宽度")
+			"战斗页缺少手牌扇形容器 / 手牌分档 / 结束回合固定宽度")
+	check(geo_bs.contains("func _top_row(") and geo_bs.contains("func _bottom_row(")
+			and geo_bs.contains("func _side_actions(") and not geo_bs.contains("root.add_child(_bottom_bar())"),
+			"战斗页布局未拆成顶条/底条/英雄侧操作三块")
+	check(geo_bs.find("_pause_btn.pressed.connect(_toggle_pause)") > 0
+			and geo_bs.find("_pause_btn.pressed.connect") < geo_bs.find("func _side_actions("),
+			"暂停按钮未并入回合计时 HUD（仍是底部操作栏的旧位置）")
 	# 不可出牌的手牌不能压得太黑
 	var cv_src := FileAccess.get_file_as_string("res://scripts/ui/card_view.gd")
 	check(cv_src.contains("Color(0.02, 0.03, 0.06, 0.18)"),
