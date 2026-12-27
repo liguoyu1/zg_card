@@ -60,6 +60,7 @@ var _ai_phase: String = ""
 var _ai_phase_label: Label
 var _pause_btn: Button
 var _pause_overlay: Control
+var _confirm_overlay: Control = null
 
 # 回合计时：源里玩家回合 20 秒，超时自动结束回合（_startTurnTimer / _updateTimer）
 const TURN_SECONDS := 20
@@ -74,12 +75,22 @@ var _turn_left: float = 0.0
 var _countdown_pulsing := false
 var _fatigue_warned := false
 var _fuse_bar: ProgressBar = null
+## _layout_rows 实际分给每片战场的可用高度（随从牌尺寸与之联动）
+var _zone_h: float = 0.0
+## 行高重排防抖：最小尺寸变化可能连续触发，合并到下一帧只算一次
+var _layout_queued: bool = false
+## 正在应用自己算出的行高：此时的 minimum_size_changed 是自身造成的，不再重入
+var _in_layout: bool = false
 var _fuse_fill: StyleBoxFlat = null
 var _turn_owner: String = ""
 var _countdown_label: Label
 var _prep_layer: Control = null
 # 伤害/增益飘字与死亡淡出（源 _diffPlayer / _showDamage / _showStatBuff / _dyingCards）
 var _fx_layer: Control
+## 本次动作前的我方手牌矩形（uid → Rect2）：出牌飞卡动效的起点
+var _hand_anchors: Dictionary = {}
+## 当前在场的大字宣告节点：新的宣告出现时旧的一律清掉，多处同时宣告不会叠字
+var _announce_nodes: Array = []
 var _snapshot: Dictionary = {}
 # 攻击指向线：选中攻击者后从牌面拉到光标/目标，避免「点谁打谁」靠猜
 var _aim_line: Line2D = null
@@ -96,6 +107,9 @@ var _last_reward_rarity: int = Enums.COMMON
 var _match_id: String = ""
 var _is_host: bool = true
 var _opp_id: String = ""
+## 对手的展示名：联机用「对手」（或后台给的昵称），本地对局用每局随机匿名昵称；
+## 对战与结算界面都不再出现「AI」字样。
+var _opp_nick: String = ""
 var _seq: int = 0
 var _seen_seq: int = 0
 var _remote_seed: int = 0
@@ -138,6 +152,10 @@ func _ready() -> void:
 			engine.mulligan_replace(_opp_pid, [])
 			engine.start_battle()
 			_send("begin", {})
+			# 真机双 Android 实测：主机在这里同步开战后没有刷新按钮，首回合「结束回合」保持禁用
+			# （灰暗不可点，只能等倒计时归零自动交回合）；客机收到远端 begin 会走 _after_action 刷新所以正常。
+			# 这里补一次 _after_action() 与客机对称，主机首回合即可正常操作。
+			_after_action()
 	_show_mulligan()
 	Analytics.track("battle_begin", _analytics_ctx())
 
@@ -160,17 +178,32 @@ func _analytics_ctx() -> Dictionary:
 	}
 
 
+## 随机匿名昵称池：本地对局的「对手」是一个有名有姓的人，而不是明写的 AI。
+const OPP_NICK_POOL := [
+	"青衫听雨", "竹林弈客", "松间月", "半盏清茶", "水墨晴川", "落梅风", "长亭晚风",
+	"孤舟蓑笠", "寒江独钓", "燕赵行者", "星河入梦", "南风知意", "白衣渡江", "清酒慰风尘",
+	"踏雪寻梅", "长安夜雨", "琴心剑胆", "山高水长", "纸上谈兵", "晚来风急", "墨染青衣",
+	"一苇渡江", "空山新雨", "听雪吹笛", "云深客", "醉卧沙场", "姑苏城外", "北望长安",
+	"静水流深", "月下独酌",
+]
+
+func _roll_opp_nick() -> String:
+	return str(OPP_NICK_POOL[randi() % OPP_NICK_POOL.size()])
+
+
 ## 玩家回合 20 秒倒计时：超时按「结束回合」处理，与源一致
 func _process(delta: float) -> void:
 	# ST-08/C04：切后台回来那一帧 delta 可能是几十秒——原样扣会把玩家的
 	# 回合瞬间烧光、按超时判负。前台计时用 clamp 到单帧上限；
 	# 真正的「挂机时长」由 NOTIFICATION_APPLICATION_* 事件另算（不在本帧）。
 	delta = minf(delta, 0.1)
+	if _ai_paused:
+		return
 	_update_aim()
 	if engine == null or _result_shown or engine.state.is_ended():
 		return
 	if not engine.is_my_turn(_my_pid) or _ai_busy:
-		if _countdown_label != null:
+		if is_instance_valid(_countdown_label):
 			_countdown_label.text = ""
 		return
 	var owner := str(engine.state.turn_number)
@@ -178,20 +211,21 @@ func _process(delta: float) -> void:
 		_turn_owner = owner
 		_turn_left = float(_turn_budget())
 		_countdown_pulsing = false
-		if _fuse_bar != null:
+		if is_instance_valid(_fuse_bar):
 			_fuse_bar.value = 1.0
 	_turn_left = maxf(_turn_left - delta, 0.0)
-	if _countdown_label != null:
+	if is_instance_valid(_countdown_label):
 		_countdown_label.text = "%ds" % int(ceil(_turn_left))
 		# 三级紧迫感：>10s 金 / ≤10s 琥珀 / ≤5s 红 + 脉冲（尊重 motion 设置）
 		_countdown_label.add_theme_color_override("font_color",
 				UI.CRIMSON if _turn_left <= 5.0 else
 				(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD))
 		# 引信随时间燃短；颜色与数字同步三级变化
-		if _fuse_bar != null:
+		if is_instance_valid(_fuse_bar):
 			_fuse_bar.value = clampf(_turn_left / float(_turn_budget()), 0.0, 1.0)
-			_fuse_fill.bg_color = UI.CRIMSON if _turn_left <= 5.0 else \
-					(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD)
+			if is_instance_valid(_fuse_fill):
+				_fuse_fill.bg_color = UI.CRIMSON if _turn_left <= 5.0 else \
+						(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD)
 		if _turn_left <= 5.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
 			_countdown_pulsing = true
 			var pt := _countdown_label.create_tween().set_loops()
@@ -243,9 +277,13 @@ func _battle_prep() -> void:
 		for i in range(batch):
 			Database.card_texture(ids[loaded])
 			loaded += 1
+		if not is_instance_valid(bar):
+			return
 		bar.value = float(loaded) / float(total) * 100.0
 		waited += 0.05
 		await get_tree().create_timer(0.05).timeout
+		if not is_instance_valid(bar) or not is_inside_tree():
+			return
 	if _prep_layer != null:
 		_prep_layer.queue_free()
 		_prep_layer = null
@@ -257,11 +295,17 @@ func _read_payload() -> void:
 	_payload_deck = str(payload.get("deck", ""))
 	_online = bool(payload.get("online", false))
 	_pk_flow = bool(payload.get("pk_flow", _online))
+	_opp_nick = Locale.t("game.opponent_word", {}, "对手")
 	if not _online:
+		# 本地对局（匹配降级 / 休闲 / 冒险 / 训练）：每局随机一个匿名昵称，不显示「AI」
+		_opp_nick = _roll_opp_nick()
 		return
 	_is_host = bool(payload.get("is_host", true))
 	_match_id = str(payload.get("match_id", ""))
 	_opp_id = str(payload.get("opp_id", ""))
+	var given_name := str(payload.get("opp_name", ""))
+	if given_name != "":
+		_opp_nick = given_name
 	_my_pid = "p1" if _is_host else "p2"
 	_opp_pid = "p2" if _is_host else "p1"
 
@@ -337,6 +381,9 @@ func _build_ui() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 6)
 	root.alignment = BoxContainer.ALIGNMENT_CENTER
+	# 任何一行（手牌/底栏/英雄条）的最小尺寸变化都重新分配战场高度，
+	# 避免「布局时字号还没量稳 -> 稍后长高几像素 -> 底栏被挤出视口」
+	root.minimum_size_changed.connect(_schedule_layout_rows)
 	margin.add_child(root)
 
 	# 上下严格镜像：对手(英雄 / 手牌背 / 战场) ↔ 中线 ↔ 我(战场 / 手牌 / 英雄 / 操作条)
@@ -347,6 +394,9 @@ func _build_ui() -> void:
 	_opp_hand_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_opp_hand_row.add_theme_constant_override("separation", 4)
 	_opp_hand_row.custom_minimum_size = Vector2(0, 40)
+	# 720p 短屏：对手手牌背那一行白占 40px 高度，手牌数已在英雄条里显示，
+	# 隐藏它把高度让给手牌与战场（手牌能放大到可读）。
+	_opp_hand_row.visible = get_viewport_rect().size.y > 760.0
 	root.add_child(_opp_hand_row)
 
 	_opp_zone = _make_zone()
@@ -364,7 +414,9 @@ func _build_ui() -> void:
 	# 高度不写死：原来固定 186，而手牌实高 203，纵向滚动又禁止，
 	# 牌就被压扁、卡名和描述糊在一起。改成每次刷新手牌时按实际牌高同步（见 _sync_hand_height）。
 	hand_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	hand_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# AUTO（不是 DISABLED）：DISABLED 会把子内容最小高上传给父 VBox，
+	# 手牌一多就把底部操作栏顶出屏幕；高度已由 _sync_hand_height 显式给定。
+	hand_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	hand_scroll.follow_focus = true
 	root.add_child(hand_scroll)
 	_hand_row = HBoxContainer.new()
@@ -384,11 +436,24 @@ func _build_ui() -> void:
 ## 双方同一套结构，只是对手的手牌用「牌背 + 数字」，避免一边有图一边只有字。
 func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	var panel := UI.panel(UI.SIDE, 10, UI.BORDER_SOFT)
-	panel.add_theme_stylebox_override("panel", UI.stylebox(UI.SIDE, UI.R_MD,
-			UI.BORDER_SOFT, 1, 8))
+	# 覆写 _get_minimum_size 上限：Godot 的 Container 会强制把子内容最小高度
+	# 传导到父级，仅靠 clip_contents/custom_minimum_size 无法压低 126px 的英雄条。
+	panel.add_theme_stylebox_override("panel", UI.stylebox(UI.PANEL, UI.R_MD,
+			Color(UI.GOLD, 0.26), 1, 8))
 	panel.custom_minimum_size = Vector2(0, 54)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_FILL
+	# 用自定义外层容器固定 72px 高度，内嵌 box 不参与父 VBox 的最小高度计算
+	var shell := Control.new()
+	shell.set_script(preload("res://scripts/ui/battle_hero_panel.gd"))
+	# 720 高短屏：单行紧凑（头像+名字+徽章+小字），92 高正好不被裁切；
+	# 高屏给 140，两行信息 + 法力水晶都能完整显示。
+	shell.custom_minimum_size = Vector2(0, 92 if get_viewport_rect().size.y <= 760.0 else 140)
+	shell.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(box)
+	panel.resized.connect(func() -> void:
+		box.size = Vector2(box.size.x, minf(box.size.y, panel.size.y)))
 	if not mine:
 		_opp_wrap = panel
 		var btn := Button.new()
@@ -401,7 +466,7 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 		btn.add_theme_stylebox_override("pressed", UI.stylebox(Color(1, 1, 1, 0.09), 10))
 		btn.pressed.connect(_try_attack_hero)
 		panel.add_child(btn)
-	return panel
+	return shell
 
 
 func _midline() -> Control:
@@ -416,8 +481,10 @@ func _midline() -> Control:
 	_turn_counter.custom_minimum_size = Vector2(64, 0)
 	row.add_child(_turn_counter)
 
+	var narrow_mid := get_viewport_rect().size.x < 760.0
 	_turn_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	_turn_label.custom_minimum_size = Vector2(96, 0)
+	_turn_label.custom_minimum_size = Vector2(64 if narrow_mid else 96, 0)
+	_turn_label.clip_text = true
 	row.add_child(_turn_label)
 
 	_countdown_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
@@ -432,7 +499,7 @@ func _midline() -> Control:
 	_fuse_bar.value = 1.0
 	_fuse_bar.show_percentage = false
 	_fuse_bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
-	_fuse_bar.custom_minimum_size = Vector2(120, 9)
+	_fuse_bar.custom_minimum_size = Vector2(56 if get_viewport_rect().size.x < 760.0 else 120, 9)
 	_fuse_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -448,6 +515,7 @@ func _midline() -> Control:
 
 	_hint = UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
 	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hint.custom_minimum_size = Vector2(0, 0)
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hint.clip_text = true
 	row.add_child(_hint)
@@ -457,8 +525,10 @@ func _midline() -> Control:
 	log_btn.pressed.connect(_toggle_log)
 	row.add_child(log_btn)
 
-	var quit := UI.ghost_button(Locale.t("game.exit", {}, "Quit"), UI.FS_SMALL)
-	quit.custom_minimum_size = Vector2(64, UI.touch_min_h(38))
+	# 退出：原来是和「战斗日志」同款的小灰字，很多人根本找不到；
+	# 改成带底胶囊按钮，一眼可见
+	var quit := UI.pill_button(Locale.t("game.exit", {}, "Quit"), UI.FS_SMALL)
+	quit.custom_minimum_size = Vector2(72, UI.touch_min_h(38))
 	quit.pressed.connect(_confirm_exit)
 	row.add_child(quit)
 	return bar
@@ -539,29 +609,39 @@ func _bottom_bar() -> Control:
 	return row
 
 
-## 暂停遮罩：点一下即可继续（源的交互就是「点遮罩继续」）
+## 暂停菜单：暗底 + 描金弹窗，「继续」与「退出对战」都要能点；
+## 点暗底空白处也能继续。暂停期间回合计时冻结（见 _process）。
 func _build_pause_overlay() -> void:
 	_pause_overlay = ColorRect.new()
-	(_pause_overlay as ColorRect).color = Color(0, 0, 0, 0.55)
+	(_pause_overlay as ColorRect).color = Color(0, 0, 0, 0.68)
 	_pause_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_overlay.visible = false
 	add_child(_pause_overlay)
-
+	_pause_overlay.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_set_paused(false))
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pause_overlay.add_child(center)
+	var panel := UI.dialog_panel(minf(440.0, get_viewport_rect().size.x - 56.0))
+	center.add_child(panel)
 	var box := UI.vbox(10)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(box)
-	box.add_child(UI.label(Locale.t("game.paused", {}, "Paused"), UI.FS_H2, UI.TEXT,
-			HORIZONTAL_ALIGNMENT_CENTER))
+	panel.add_child(box)
+	var t := UI.title(Locale.t("game.paused", {}, "Paused"), UI.FS_H2, UI.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t)
 	box.add_child(UI.label(Locale.t("game.tap_to_continue", {}, "Tap to continue"),
 			UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
-	_pause_overlay.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			_set_paused(false))
+	var resume := UI.primary_button(Locale.t("game.continue_btn", {}, "Continue"))
+	resume.custom_minimum_size = Vector2(0, UI.touch_min_h(48))
+	resume.pressed.connect(func() -> void: _set_paused(false))
+	box.add_child(resume)
+	var exit_b := UI.accent_button(Locale.t("game.exit_battle", {}, "退出对战"), "danger", UI.FS_BODY)
+	exit_b.custom_minimum_size = Vector2(0, UI.touch_min_h(46))
+	exit_b.pressed.connect(func() -> void: _confirm_exit())
+	box.add_child(exit_b)
 
 
 func _toggle_pause() -> void:
@@ -575,6 +655,16 @@ func _set_paused(paused: bool) -> void:
 	if _pause_btn != null:
 		_pause_btn.text = Locale.t("game.continue_btn" if paused else "game.pause_btn", {},
 				"Continue" if paused else "Pause")
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _result_shown or (_confirm_overlay != null and is_instance_valid(_confirm_overlay)):
+		return
+	if _pause_overlay != null:
+		_set_paused(not _ai_paused)
+		get_viewport().set_input_as_handled()
 
 
 func _set_ai_phase(text: String) -> void:
@@ -630,42 +720,86 @@ func _build_log_overlay() -> void:
 
 
 func _confirm_exit() -> void:
-	var overlay := Overlay.new()
+	if _confirm_overlay != null and is_instance_valid(_confirm_overlay):
+		return
 	# PK 中途退出要付冷却代价（源 AbandonPenalty）：弹窗里先如实告知要等多少秒
 	var penalty := 0
 	if _pk_flow and not _result_shown:
 		penalty = Meta.abandon_seconds_if_now()
 	var pk_warn := penalty > 0
-	overlay.add_title(Locale.t("game.confirm_exit_pk_title" if pk_warn else "game.confirm_exit_title",
-			{}, "Abandon match?" if pk_warn else "Leave the battle?"), UI.FS_H3)
-	overlay.body.add_child(UI.label(
+	# 弹确认时先冻结对战（计时与 AI 都停），并收起暂停菜单，只留一个干净弹窗
+	var was_paused := _ai_paused
+	_set_paused(true)
+	if _pause_overlay != null:
+		_pause_overlay.visible = false
+	var holder := Control.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.z_index = 70
+	add_child(holder)
+	_confirm_overlay = holder
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	holder.add_child(center)
+	var panel := UI.dialog_panel(minf(460.0, get_viewport_rect().size.x - 56.0))
+	center.add_child(panel)
+	var v := UI.vbox(12)
+	panel.add_child(v)
+	var title := UI.title(Locale.t("game.confirm_exit_pk_title" if pk_warn else "game.confirm_exit_title",
+			{}, "Abandon match?" if pk_warn else "Leave the battle?"), UI.FS_H3, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var msg := UI.multiline_label(
 			Locale.t("game.confirm_exit_pk_content" if pk_warn else "game.confirm_exit_content",
 					{"seconds": str(penalty)}, "Leaving will lose this game's progress."),
-			UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+			UI.FS_SMALL, UI.TEXT_DIM)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(msg)
 	var row := UI.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var yes := UI.primary_button(Locale.t("game.confirm_exit_action" if pk_warn else "common.confirm",
-			{}, "Confirm"))
-	yes.custom_minimum_size = Vector2(140, UI.touch_min_h(44))
+	var no := UI.button(Locale.t("common.cancel", {}, "Cancel"))
+	no.custom_minimum_size = Vector2(150, UI.touch_min_h(46))
+	no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	no.pressed.connect(func() -> void:
+		if is_instance_valid(holder):
+			holder.queue_free()
+		_confirm_overlay = null
+		if was_paused:
+			# 从暂停菜单进来的：取消后退回暂停菜单
+			if _pause_overlay != null:
+				_pause_overlay.visible = true
+		else:
+			_set_paused(false))
+	row.add_child(no)
+	var yes := UI.accent_button(Locale.t("game.confirm_exit_action" if pk_warn else "common.confirm",
+			{}, "Confirm"), "danger", UI.FS_BODY)
+	yes.custom_minimum_size = Vector2(150, UI.touch_min_h(46))
+	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	yes.pressed.connect(func() -> void:
-		overlay.queue_free()
+		if is_instance_valid(holder):
+			holder.queue_free()
+		_confirm_overlay = null
 		if pk_warn:
 			Meta.record_abandon()
+		_set_paused(false)
 		Router.go("menu"))
 	row.add_child(yes)
-	var no := UI.button(Locale.t("common.cancel", {}, "Cancel"))
-	no.custom_minimum_size = Vector2(140, UI.touch_min_h(44))
-	no.pressed.connect(func() -> void: overlay.queue_free())
-	row.add_child(no)
-	overlay.body.add_child(row)
-	add_child(overlay)
+	v.add_child(row)
 
 
 ## 战场承载面板：常驻的暗色槽。早先只在空场时画槽，出牌后卡牌看着悬在半空。
 func _make_zone() -> PanelContainer:
 	var zone := PanelContainer.new()
-	zone.add_theme_stylebox_override("panel", UI.stylebox(Color(1, 1, 1, 0.018), 12,
-			Color(1, 1, 1, 0.045), 1, 4))
+	zone.set_script(preload("res://scripts/ui/battle_zone.gd"))
+	# 战场底：半透明深墨压住背景城楼，边线提亮到看得见，卡面才有「落在战场上」的清晰层级
+	zone.add_theme_stylebox_override("panel", UI.stylebox(Color(0.035, 0.05, 0.075, 0.5), 12,
+			Color(UI.GOLD, 0.22), 1, 4))
 	zone.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	zone.custom_minimum_size = Vector2(0, 140)
 	var row := HBoxContainer.new()
@@ -700,7 +834,15 @@ func _make_fx_layer() -> void:
 	_fx_layer.add_child(_aim_arrow)
 
 
+func _schedule_layout_rows() -> void:
+	if _layout_queued or _in_layout:
+		return
+	_layout_queued = true
+	_layout_rows.call_deferred()
+
+
 func _layout_rows() -> void:
+	_layout_queued = false
 	if _opp_board == null or _my_board == null:
 		return
 	# 固定行（英雄条 / 对手手牌 / 中线 / 手牌 / 操作条）高度不写在常量里，
@@ -710,18 +852,40 @@ func _layout_rows() -> void:
 		return
 	var sep := float(root.get_theme_constant("separation"))
 	var avail := get_viewport_rect().size.y - 20.0     # 上下各 10 的外边距
-	var fixed := sep * float(root.get_child_count() - 1)
+	# 固定行（英雄条 / 对手手牌 / 中线 / 底栏）按真实最小高度求和；
+	# 手牌区高度已由 _sync_hand_height 限定在预算内；剩下的高度平分给两片战场。
+	# 战场区与手牌区都是「只认分配值」的容器，内容再高也不会把底栏顶出视口。
+	# 只统计可见子项（短屏隐藏了对手手牌行，不能把它的最小高/间距算进去）
+	var vis_n := 0
+	for c in root.get_children():
+		if c is Control and (c as Control).visible:
+			vis_n += 1
+	var fixed := sep * float(maxi(vis_n - 1, 0))
 	for c in root.get_children():
 		if c == _opp_zone or c == _my_zone:
 			continue
 		var ctl := c as Control
-		# 取「当前高度」与「最小高度」的较大者：内容刚建好时 min 还没算完，
-		# 只看 min 会把固定行算小，多出来的高度全被两块战场吃掉，底部就被顶出屏幕。
-		fixed += maxf(ctl.size.y, ctl.get_combined_minimum_size().y)
-	# 下限 50：720p 下两块战场各 50 仍能放出可点的随从；上限 220 是宽屏的视觉天花板
-	var bh := clampf((avail - fixed) * 0.5, 50.0, 220.0)
-	_opp_zone.custom_minimum_size = Vector2(0, bh)
-	_my_zone.custom_minimum_size = Vector2(0, bh)
+		if not ctl.visible:
+			continue
+		fixed += ctl.get_combined_minimum_size().y
+	# 下限 24：极端紧的 720p 下固定行已占满时仍能把底栏留在视口内。
+	# 用 floor 取整（不是四舍五入）：2×bh 永远不超过 avail-fixed，
+	# 不会因 0.5px 进位把整页多顶出 1px；也不要用「量完再压」那套，
+	# 会在 94.5/93.5 之间来回震荡。
+	# 另留 8px 余量：字号在布局完成后还可能多量出几像素，留白比顶出底栏安全
+	var bh := clampf(floorf((avail - fixed - 8.0) * 0.5), 24.0, 220.0)
+	_in_layout = true
+	if absf(_opp_zone.custom_minimum_size.y - bh) > 0.25:
+		_opp_zone.custom_minimum_size = Vector2(0, bh)
+	if absf(_my_zone.custom_minimum_size.y - bh) > 0.25:
+		_my_zone.custom_minimum_size = Vector2(0, bh)
+	_in_layout = false
+	if absf(bh - _zone_h) > 4.0:
+		_zone_h = bh
+		# 战场高度变化超过 4px：重排随从牌尺寸，避免牌被战场区裁掉半边
+		if engine != null and get_viewport_rect().size.y <= 760.0:
+			_refresh_board(_opp_board, engine.state.player(_opp_pid), false)
+			_refresh_board(_my_board, engine.state.player(_my_pid), true)
 
 
 # ── 绘制 ───────────────────────────────────────────────────
@@ -774,15 +938,21 @@ func _pop_number(global_pos: Vector2, text: String, col: Color) -> void:
 		return
 	# 入参是全局坐标，fx_layer 有自己的偏移，必须先转局部（同 _death_burst）
 	var pos := _fx_local(global_pos)
-	var lb := UI.label(text, UI.FS_H2, col, HORIZONTAL_ALIGNMENT_CENTER)
-	lb.position = pos - Vector2(60, 18)
-	lb.size = Vector2(120, 32)
-	lb.pivot_offset = Vector2(60, 16)
+	# 伤害数字：标题字体 + 深色描边 + 背后星芒，压在任何卡面/背景上都清楚
+	var lb := UI.title(text, UI.FS_H2, col)
+	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb.position = pos - Vector2(80, 22)
+	lb.size = Vector2(160, 40)
+	lb.pivot_offset = Vector2(80, 20)
 	lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lb.scale = Vector2(0.5, 0.5)
+	lb.z_index = 32
+	lb.add_theme_constant_override("outline_size", 8)
+	lb.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.03, 0.92))
+	lb.scale = Vector2(0.4, 0.4)
 	_fx_layer.add_child(lb)
+	BattleVfx.star(_fx_layer, pos, 96.0, Color(col.lightened(0.35), 0.8), 0.22)
 	var tw := create_tween()
-	tw.tween_property(lb, "scale", Vector2(1.3, 1.3), 0.12) \
+	tw.tween_property(lb, "scale", Vector2(1.28, 1.28), 0.12) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lb, "scale", Vector2.ONE, 0.08)
 	tw.tween_interval(0.18)
@@ -862,9 +1032,14 @@ func _apply_diff(before: Dictionary, after: Dictionary, anchors: Dictionary) -> 
 ## 攻击抖动：给攻守双方的视图一个短促的横向位移（源 _triggerAttackAnimation 500ms）
 ## 英雄挨打时整屏震一下（源端 game_screen._shake：伤害越大越明显）
 func _shake_screen(damage: int) -> void:
-	if damage <= 0 or not bool(SaveData.get_setting("motion", true)):
+	if damage <= 0:
 		return
-	var amp := clampf(2.0 + float(damage) * 0.8, 2.0, 10.0)
+	_screen_shake(clampf(2.0 + float(damage) * 0.8, 2.0, 10.0))
+
+
+func _screen_shake(amp: float) -> void:
+	if amp <= 0.0 or not bool(SaveData.get_setting("motion", true)):
+		return
 	var base := position
 	var tw := create_tween()
 	for i in 3:
@@ -1012,17 +1187,11 @@ func _attack_lunge(atk_uid: String, tgt_uid: String) -> void:
 	var dir := (there - here).normalized()
 	var reach := minf(here.distance_to(there) * 0.44, 130.0)
 	var base := ctl.position
-	# 冲刺拖尾：炉石的攻击是一条快速的白色掠影，只有冲出去的瞬间可见
+	# 冲刺拖尾：宽晕 + 亮芯两层光束，再在起步处亮一下
 	if _fx_layer != null:
-		var trail := Line2D.new()
-		trail.points = PackedVector2Array([_fx_local(here), _fx_local(there)])
-		trail.width = 10.0
-		trail.default_color = Color(1.0, 0.97, 0.88, 0.5)
-		trail.z_index = 18
-		_fx_layer.add_child(trail)
-		var tt := create_tween()
-		tt.tween_property(trail, "modulate:a", 0.0, 0.16)
-		tt.tween_callback(trail.queue_free)
+		BattleVfx.trail(_fx_layer, _fx_local(here), _fx_local(there), Color(1.0, 0.92, 0.74, 0.62), 26.0, 0.3)
+		BattleVfx.trail(_fx_layer, _fx_local(here), _fx_local(there), Color(1.0, 0.98, 0.94, 0.95), 10.0, 0.22)
+		BattleVfx.glow(_fx_layer, _fx_local(here), 46.0, 130.0, Color(1.0, 0.9, 0.7, 0.5), 0.24)
 	var tw := create_tween()
 	tw.tween_property(ctl, "position", base + dir * reach, 0.08) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1036,7 +1205,7 @@ func _attack_lunge(atk_uid: String, tgt_uid: String) -> void:
 		var tbase := tgt_ctl.position
 		var kt := create_tween()
 		kt.tween_interval(0.06)
-		kt.tween_property(tgt_ctl, "position", tbase + dir * 12.0, 0.06) \
+		kt.tween_property(tgt_ctl, "position", tbase + dir * 14.0, 0.06) \
 				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		kt.tween_property(tgt_ctl, "position", tbase, 0.12) \
 				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1046,23 +1215,12 @@ func _attack_lunge(atk_uid: String, tgt_uid: String) -> void:
 func _impact(pos: Vector2, color: Color, radius: float = 16.0) -> void:
 	if _fx_layer == null or pos == Vector2.ZERO:
 		return
-	var ring := Line2D.new()
-	ring.width = 3.0
-	ring.default_color = color
-	ring.position = _fx_local(pos)
-	ring.z_index = 10
-	var pts := PackedVector2Array()
-	for i in 25:
-		var a := TAU * float(i) / 24.0
-		pts.append(Vector2(cos(a), sin(a)) * radius)
-	ring.points = pts
-	_fx_layer.add_child(ring)
-	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(ring, "scale", Vector2(2.7, 2.7), 0.34) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ring, "modulate:a", 0.0, 0.34)
-	tw.chain().tween_callback(ring.queue_free)
+	# 三层：柔光爆闪 → 四角星芒 → 噪声冲击环（带内圈余晖）
+	var p := _fx_local(pos)
+	BattleVfx.glow(_fx_layer, p, radius * 8.0, radius * 15.0, Color(color.lightened(0.25), 0.6), 0.4)
+	BattleVfx.star(_fx_layer, p, radius * 7.0, Color(1.0, 0.96, 0.84, 0.9), 0.34, randf_range(-0.5, 0.5))
+	BattleVfx.shockwave(_fx_layer, p, radius * 12.0, color, 0.44, 0.09, 0.4)
+	BattleVfx.shockwave(_fx_layer, p, radius * 6.6, Color(1, 1, 1, 0.5), 0.3, 0.14, 0.2, 0.03)
 
 
 ## 受击提亮：被点名的那张牌闪一下，配合冲击环定位伤害落点
@@ -1079,40 +1237,13 @@ func _hit_flash(uid: String) -> void:
 func _death_burst(pos: Vector2) -> void:
 	if _fx_layer == null or pos == Vector2.ZERO:
 		return
-	var base := _fx_local(pos)
-	# 卡形剪影溶解：灰白卡形原地渐隐上浮，先给出「这张牌没了」的形体记忆
-	var ghost := ColorRect.new()
-	ghost.size = Vector2(96, 134)
-	ghost.pivot_offset = ghost.size * 0.5
-	ghost.position = base - ghost.size * 0.5
-	ghost.color = Color(0.72, 0.74, 0.78, 0.55)
-	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fx_layer.add_child(ghost)
-	var gt := create_tween()
-	gt.set_parallel(true)
-	gt.tween_property(ghost, "position:y", ghost.position.y - 26.0, 0.4) \
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	gt.tween_property(ghost, "modulate:a", 0.0, 0.4)
-	gt.tween_property(ghost, "scale", Vector2(1.12, 1.12), 0.4)
-	gt.chain().tween_callback(ghost.queue_free)
-	for i in 7:
-		var shard := ColorRect.new()
-		var sz := randf_range(4.0, 9.0)
-		shard.size = Vector2(sz, sz)
-		shard.pivot_offset = shard.size * 0.5
-		shard.color = UI.GOLD if i % 3 == 0 else Color(0.6, 0.54, 0.45, 0.9)
-		shard.position = base - shard.size * 0.5
-		shard.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_fx_layer.add_child(shard)
-		var dir := Vector2(randf_range(-1.0, 1.0), randf_range(-1.25, 0.8)).normalized()
-		var tw := create_tween()
-		tw.set_parallel(true)
-		tw.tween_property(shard, "position",
-				shard.position + dir * randf_range(28.0, 66.0), 0.44) \
-				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(shard, "rotation", randf_range(-3.4, 3.4), 0.44)
-		tw.tween_property(shard, "modulate:a", 0.0, 0.44)
-		tw.chain().tween_callback(shard.queue_free)
+	var p := _fx_local(pos)
+	# 水墨消散：深色墨烟外扩 + 不规则墨斑泼溅 + 暗金余环 + 金屑飞散
+	BattleVfx.smoke(_fx_layer, p, Color(0.03, 0.035, 0.05, 0.8), 6, 30.0, 30.0, 0.95, 120.0, false)
+	BattleVfx.ink(_fx_layer, p, 170.0, Color(0.03, 0.04, 0.06, 0.75), 0.7, false, randf_range(-0.6, 0.6))
+	BattleVfx.shockwave(_fx_layer, p, 140.0, Color(0.9, 0.78, 0.58, 0.7), 0.45, 0.08, 0.45)
+	BattleVfx.sparks(_fx_layer, p, Color(0.96, 0.8, 0.5, 0.95), 18, 200.0, 20.0, 0.0, TAU, 0.7)
+	BattleVfx.glow(_fx_layer, p, 40.0, 130.0, Color(0.9, 0.75, 0.5, 0.35), 0.45)
 
 
 ## 回合横幅：我方金色 / 敌方血红，同一个函数同一套节奏。
@@ -1174,6 +1305,271 @@ func _finisher_flash() -> void:
 	timer.timeout.connect(func() -> void: Engine.time_scale = 1.0)
 
 
+# ── 表现层增强：飞卡 / 法术爆发 / 英雄技能 / 受击火花 / 英雄武器 ────────
+
+func _collect_hand_anchors() -> void:
+	_hand_anchors.clear()
+	if _hand_row == null or not is_instance_valid(_hand_row):
+		return
+	for child in _hand_row.get_children():
+		if child is CardView and (child as CardView).card != null:
+			var cv := child as CardView
+			_hand_anchors[cv.card.uid] = cv.get_global_rect()
+
+
+## 受击/爆发火花：菱形碎光四散淡出
+func _sparks(global_pos: Vector2, col: Color, count: int = 10) -> void:
+	if _fx_layer == null or global_pos == Vector2.ZERO:
+		return
+	BattleVfx.sparks(_fx_layer, _fx_local(global_pos), col, count, 200.0, 22.0)
+
+
+## 整屏染色闪一下：法术/技能的瞬时气氛，不遮住操作
+func _screen_flash(col: Color, alpha: float = 0.16, dur: float = 0.32) -> void:
+	if _fx_layer == null:
+		return
+	var fl := ColorRect.new()
+	fl.color = Color(col.r, col.g, col.b, 0.0)
+	fl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fl.z_index = 25
+	_fx_layer.add_child(fl)
+	var tw := create_tween()
+	tw.tween_property(fl, "color:a", alpha, 0.06)
+	tw.tween_property(fl, "color:a", 0.0, dur)
+	tw.tween_callback(fl.queue_free)
+
+
+## 居中大字宣告（法术牌名 / 英雄技能名）：放大回弹 -> 上浮淡出
+func _announce(text: String, col: Color) -> void:
+	if _fx_layer == null or text == "":
+		return
+	# 新的宣告出现：立刻移除旧的宣告组（连发法术时不会两行大字叠在一起）
+	for old in _announce_nodes:
+		if is_instance_valid(old):
+			old.queue_free()
+	_announce_nodes.clear()
+	var vp := get_viewport_rect().size
+	var cx := vp.x * 0.5
+	var by := vp.y * 0.30
+	# 背后柔光 + 上下两道展开的描金细线，像一枚悬空的铭牌
+	BattleVfx.glow(_fx_layer, Vector2(cx, by + 22.0), 120.0, 520.0, Color(col, 0.30), 0.85)
+	var lb := UI.title(text, UI.FS_H2, col)
+	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb.custom_minimum_size = Vector2(420, 0)
+	lb.size = Vector2(420, 40)
+	lb.position = Vector2(cx - 210.0, by)
+	lb.pivot_offset = Vector2(210, 20)
+	lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lb.z_index = 28
+	lb.add_theme_constant_override("outline_size", 6)
+	lb.add_theme_color_override("font_outline_color", Color(0.03, 0.03, 0.05, 0.9))
+	lb.modulate = Color(1, 1, 1, 0.0)
+	lb.scale = Vector2(0.72, 0.72)
+	_fx_layer.add_child(lb)
+	_announce_nodes.append(lb)
+	for i in 2:
+		var rule := ColorRect.new()
+		rule.color = Color(col, 0.0)
+		rule.size = Vector2(160, 2)
+		rule.position = Vector2(cx - 80.0, by + (46.0 if i == 0 else -8.0))
+		rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rule.z_index = 27
+		_fx_layer.add_child(rule)
+		_announce_nodes.append(rule)
+		var rt := rule.create_tween()
+		rt.tween_property(rule, "color:a", 0.85, 0.16)
+		rt.tween_property(rule, "size:x", 300.0, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		rt.parallel().tween_property(rule, "position:x", cx - 150.0, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		rt.tween_interval(0.35)
+		rt.tween_property(rule, "color:a", 0.0, 0.3)
+		rt.tween_callback(rule.queue_free)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(lb, "modulate:a", 1.0, 0.14)
+	tw.tween_property(lb, "scale", Vector2(1.08, 1.08), 0.24) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lb, "position:y", lb.position.y - 18.0, 0.9) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(lb, "modulate:a", 0.0, 0.32).set_delay(0.62)
+	tw.chain().tween_callback(lb.queue_free)
+
+
+## 出牌动效：幽灵卡面从手牌位沿光迹飞到落点；随从落战场、法术中场爆开、武器落入英雄条
+func _play_card_fx(ev: Dictionary) -> void:
+	if _fx_layer == null or engine == null:
+		return
+	var who := str(ev.get("player", ""))
+	var mine := who == _my_pid
+	var uid := str(ev.get("uid", ""))
+	var base := str(ev.get("card", ""))
+	var tmpl := Database.template(base)
+	if tmpl == null:
+		return
+	var vp := get_viewport_rect().size
+	# 起点：我方取动作前捕获的手牌矩形；对手手牌不可见，从其英雄条/手牌区飞出
+	var from := Vector2(vp.x * 0.5, vp.y + 60.0)
+	if mine and _hand_anchors.has(uid):
+		from = (_hand_anchors[uid] as Rect2).get_center()
+	elif not mine:
+		if _opp_hand_row != null and is_instance_valid(_opp_hand_row) and _opp_hand_row.visible:
+			from = _opp_hand_row.get_global_rect().get_center()
+		elif _opp_panel != null and is_instance_valid(_opp_panel):
+			from = _opp_panel.get_global_rect().get_center()
+	# 终点
+	var to := Vector2(vp.x * 0.5, vp.y * 0.52)
+	var kind := "spell"
+	if tmpl.is_minion():
+		kind = "minion"
+		var row_c: Control = _my_board if mine else _opp_board
+		if row_c != null:
+			to = row_c.get_global_rect().get_center()
+	elif tmpl.is_weapon():
+		kind = "weapon"
+		var hp: Control = _my_panel if mine else _opp_panel
+		if hp != null:
+			to = hp.get_global_rect().get_center()
+	var a := _fx_local(from)
+	var b := _fx_local(to)
+	# 起点→终点：宽晕 + 亮芯两层光束
+	BattleVfx.trail(_fx_layer, a, b, Color(UI.GOLD_BRIGHT, 0.55), 28.0, 0.34)
+	BattleVfx.trail(_fx_layer, a, b, Color(1.0, 0.97, 0.9, 0.9), 9.0, 0.26)
+	# 幽灵卡面：从手牌位飞到落点
+	var ghost := CardView.new()
+	ghost.setup(tmpl, "small", false)
+	ghost.resize_to(Vector2(92, 130))
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.z_index = 30
+	ghost.position = a - ghost.size * 0.5
+	ghost.modulate = Color(1.15, 1.1, 1.02, 0.96)
+	_fx_layer.add_child(ghost)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ghost, "position", b - ghost.size * 0.5, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(ghost, "scale", Vector2(1.28, 1.28) if kind == "spell" else Vector2(0.78, 0.78), 0.24)
+	tw.tween_property(ghost, "rotation", -0.08 if mine else 0.08, 0.24)
+	tw.chain().tween_property(ghost, "modulate:a", 0.0, 0.1)
+	tw.chain().tween_callback(ghost.queue_free)
+	# 落点爆发
+	var tint := UI.class_color(tmpl.owner)
+	var finish := func() -> void:
+		if _fx_layer == null or not is_instance_valid(_fx_layer):
+			return
+		var t := _fx_local(to)
+		match kind:
+			"spell":
+				var ta := tint
+				var tb := tint.lightened(0.45)
+				var is_yinyang := str(tmpl.owner) == "yinyangjia"
+				if is_yinyang:
+					# 阴阳家专属：旋转太极（阳暖金白 / 阴紫）+ 圆外五行水纹 + 泉涌光尘
+					# 深墨圆台垫底 → 太极（紫阴 / 米白阳）旋转 → 圆外五行水纹；不叠白环不盖中心
+					BattleVfx.ink_disc(_fx_layer, t, 520.0, Color(0.03, 0.024, 0.065, 0.9), 1.12)
+					BattleVfx.vortex(_fx_layer, t, 470.0, ta, Color(1.0, 0.93, 0.76, 1.0), 1, 1.08, 0.85, 0.02)
+					BattleVfx.motes(_fx_layer, t, Color(ta.lightened(0.35), 0.9), 24, 122.0, 160.0, 1.15, 15.0)
+					BattleVfx.ink(_fx_layer, t, 300.0, Color(ta, 0.10), 0.65, true, randf_range(0.0, TAU))
+					BattleVfx.ink(_fx_layer, t, 170.0, Color(tb, 0.04), 0.5, true, randf_range(0.0, TAU))
+					# 星芒点缀在太极圆盘的斜上/斜下边缘，不盖住中心的阴阳鱼
+					BattleVfx.star(_fx_layer, t + Vector2(-146, -72), 120.0, Color(1.0, 0.97, 0.86, 0.85), 0.5, 0.2)
+					BattleVfx.star(_fx_layer, t + Vector2(140, 90), 104.0, Color(0.92, 0.84, 1.0, 0.85), 0.5, -0.3)
+					BattleVfx.glow(_fx_layer, t, 40.0, 200.0, Color(ta.lightened(0.2), 0.08), 0.6)
+					_screen_flash(tint, 0.06, 0.42)
+				else:
+					BattleVfx.vortex(_fx_layer, t, 520.0, ta, tb, 0, 0.95, 1.15)
+					BattleVfx.sparks(_fx_layer, t, tb, 24, 250.0, 22.0)
+					BattleVfx.ink(_fx_layer, t, 360.0, Color(ta, 0.34), 0.6, true, randf_range(0.0, TAU))
+					BattleVfx.ink(_fx_layer, t, 210.0, Color(tb, 0.38), 0.5, true, randf_range(0.0, TAU))
+					BattleVfx.shockwave(_fx_layer, t, 340.0, Color(1, 1, 1, 0.7), 0.44, 0.08, 0.35)
+					BattleVfx.star(_fx_layer, t, 260.0, Color(1.0, 0.97, 0.86, 0.9), 0.5)
+					BattleVfx.glow(_fx_layer, t, 60.0, 320.0, Color(ta.lightened(0.2), 0.4), 0.6)
+					_screen_flash(tint, 0.13, 0.42)
+				_announce(Locale.card_name(tmpl), tint.lightened(0.35))
+			"weapon":
+				BattleVfx.slash(_fx_layer, t, -PI * 0.5 + 0.35, 240.0, Color(1.0, 0.93, 0.72, 0.95), 0.42)
+				BattleVfx.shockwave(_fx_layer, t, 260.0, UI.GOLD_BRIGHT, 0.5, 0.09, 0.3)
+				BattleVfx.star(_fx_layer, t, 200.0, Color(1.0, 0.96, 0.84, 0.95), 0.4)
+				BattleVfx.sparks(_fx_layer, t, UI.GOLD_BRIGHT, 18, 200.0, 18.0)
+				_screen_flash(UI.GOLD, 0.10, 0.28)
+				_announce(Locale.card_name(tmpl), UI.GOLD_BRIGHT)
+			_:
+				# 随从入场：八卦符阵 + 冲击环 + 金光尘 + 星芒
+				BattleVfx.runes(_fx_layer, t, 168.0, Color(UI.GOLD_BRIGHT, 0.92), 0.9, 0.4, 0.5)
+				BattleVfx.shockwave(_fx_layer, t, 180.0, UI.GOLD_BRIGHT, 0.5, 0.10, 0.3)
+				BattleVfx.glow(_fx_layer, t, 36.0, 150.0, Color(UI.GOLD_BRIGHT, 0.5), 0.48)
+				BattleVfx.motes(_fx_layer, t, Color(UI.GOLD_BRIGHT, 0.92), 14, 38.0, 70.0, 0.85, 14.0)
+				BattleVfx.sparks(_fx_layer, t, UI.GOLD, 14, 160.0, 16.0)
+				BattleVfx.star(_fx_layer, t, 150.0, Color(1, 0.96, 0.85, 0.9), 0.32)
+	var tm := get_tree().create_timer(0.23, true, false, true)
+	tm.timeout.connect(finish)
+
+
+## 英雄技能释放：英雄条金色脉冲 + 头像处双环与火花 + 居中技能名
+func _hero_power_fx(pid: String) -> void:
+	if _fx_layer == null or engine == null:
+		return
+	var p := engine.state.player(pid)
+	var holder: Control = _my_panel if pid == _my_pid else _opp_panel
+	if holder == null or p == null or not is_instance_valid(holder):
+		return
+	var rect := holder.get_global_rect()
+	# 英雄条金色脉冲
+	var glow_rect := ColorRect.new()
+	glow_rect.position = _fx_local(rect.position)
+	glow_rect.size = rect.size
+	glow_rect.color = Color(UI.GOLD_BRIGHT, 0.0)
+	glow_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow_rect.z_index = 14
+	_fx_layer.add_child(glow_rect)
+	var gt := create_tween()
+	gt.tween_property(glow_rect, "color:a", 0.20, 0.1)
+	gt.tween_property(glow_rect, "color:a", 0.0, 0.55)
+	gt.tween_callback(glow_rect.queue_free)
+	var avatar_c := Vector2(rect.position.x + 30.0, rect.get_center().y)
+	var ap := _fx_local(avatar_c)
+	# 八卦符阵在头像处旋转展开 + 两重冲击环 + 柔光/星芒
+	BattleVfx.runes(_fx_layer, ap, 150.0, Color(UI.GOLD_BRIGHT, 0.95), 0.95, 0.6, 0.45)
+	BattleVfx.shockwave(_fx_layer, ap, 150.0, UI.GOLD_BRIGHT, 0.55, 0.10, 0.3)
+	BattleVfx.shockwave(_fx_layer, ap, 250.0, Color(UI.GOLD, 0.8), 0.75, 0.06, 0.35, 0.1)
+	BattleVfx.glow(_fx_layer, ap, 50.0, 190.0, Color(UI.GOLD_BRIGHT, 0.42), 0.6)
+	BattleVfx.star(_fx_layer, ap, 190.0, Color(1.0, 0.97, 0.86, 0.82), 0.42)
+	BattleVfx.sparks(_fx_layer, ap, Color(UI.GOLD_BRIGHT, 0.95), 16, 150.0, 16.0)
+	# 光尘：沿整条英雄条升腾 + 头像上方一束细密光点
+	BattleVfx.motes(_fx_layer, ap, Color(UI.GOLD_BRIGHT, 0.95), 22, maxf(rect.size.x * 0.30, 90.0), 64.0, 1.1, 14.0)
+	BattleVfx.motes(_fx_layer, ap, Color(1.0, 0.98, 0.9, 0.95), 14, 26.0, 92.0, 0.95, 11.0)
+	# 整屏轻金闪
+	_screen_flash(UI.GOLD, 0.10, 0.26)
+	var h := p.hero
+	var power_name := Locale.hero_power_name(h) if h != null else Locale.t("game.log_hero_power", {"skill": ""}, "Hero Power")
+	_announce(power_name, UI.GOLD_BRIGHT)
+
+
+## 英雄用武器攻击：面板闪光 + 金色兵刃光迹直冲目标
+func _hero_attack_fx(who: String, tgt_uid: String) -> void:
+	if _fx_layer == null or engine == null:
+		return
+	var holder: Control = _my_panel if who == _my_pid else _opp_panel
+	if holder == null or not is_instance_valid(holder):
+		return
+	var from := holder.get_global_rect().get_center()
+	var to := _fx_pos(tgt_uid)
+	if to == Vector2.ZERO:
+		return
+	var a := _fx_local(from)
+	var b := _fx_local(to)
+	# 金色兵刃光迹：宽晕 + 亮芯 + 起点爆闪
+	BattleVfx.trail(_fx_layer, a, b, Color(1.0, 0.86, 0.55, 0.65), 34.0, 0.32)
+	BattleVfx.trail(_fx_layer, a, b, Color(1.0, 0.98, 0.92, 0.95), 10.0, 0.24)
+	BattleVfx.glow(_fx_layer, a, 50.0, 180.0, Color(UI.GOLD_BRIGHT, 0.6), 0.32)
+	BattleVfx.star(_fx_layer, a, 170.0, Color(1.0, 0.96, 0.84, 0.9), 0.32)
+	var base_mod := holder.modulate
+	var pt := create_tween()
+	pt.tween_property(holder, "modulate", Color(1.7, 1.55, 1.3), 0.06)
+	pt.tween_property(holder, "modulate", base_mod, 0.22)
+	BattleVfx.star(_fx_layer, b, 230.0, Color(1.0, 0.96, 0.82, 0.95), 0.38)
+	BattleVfx.shockwave(_fx_layer, b, 180.0, UI.GOLD_BRIGHT, 0.44, 0.10, 0.3)
+	BattleVfx.sparks(_fx_layer, b, UI.GOLD_BRIGHT, 14, 180.0, 18.0)
+
+
 func _refresh_all() -> void:
 	_fill_hero_panel(_opp_panel, engine.state.player(_opp_pid), false)
 	_fill_hero_panel(_my_panel, engine.state.player(_my_pid), true)
@@ -1222,6 +1618,13 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_l.clip_text = true
 	name_line.add_child(name_l)
+	# 昵称：对手＝本局随机匿名昵称（联机为「对手」）；我方＝账号昵称，没有就显示「你」
+	var nick_text := _opp_nick if not mine else (Api.player_name if Api.player_name != "" else Locale.t("common.you", {}, "你"))
+	if nick_text != "":
+		var nick_l := UI.label("· " + nick_text, UI.FS_TINY, UI.TEXT_DIM)
+		nick_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		nick_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name_line.add_child(nick_l)
 	name_line.add_child(UI.badge(str(p.health), 34,
 			Color("#7a2a1e") if mine else UI.BLOOD.darkened(0.3), UI.TEXT, UI.FS_SMALL))
 	if p.armor > 0:
@@ -1230,11 +1633,40 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	# ≤5 张变红——「后期没牌」要有预警而不是疲劳了才发现。
 	var deck_left := p.deck.size()
 	var deck_col := Color("#2f4a6b") if deck_left > 5 else Color("#7a2b22")
-	var deck_badge := UI.badge(Locale.t("game.deck", {}, "Deck") + " " + str(deck_left),
-			72, deck_col, UI.TEXT if deck_left > 5 else Color("#ffb3a7"), UI.FS_TINY)
-	name_line.add_child(deck_badge)
+	var compact_hero := get_viewport_rect().size.y <= 760.0
+	var vp_hero := get_viewport_rect().size
+	if compact_hero:
+		# 短屏紧凑条：敌我完全同一套组件 —— 法力水晶、速览文字、英雄技能名；
+		# 对手额外在条内展示「可见的手牌背」，不再因为高度紧就把对手显示砍没。
+		var roomy_w := vp_hero.x >= 760.0
+		var quick_col := Color("#ffb3a7") if deck_left <= 5 else UI.GOLD
+		var quick_text := "牌组 %d · 手牌 %d · 法力 %d/%d" % [
+				deck_left, p.hand.size(), p.mana, p.max_mana]
+		var quick_w := 190.0
+		if not roomy_w:
+			# 窄屏用短标签，把宽度让给牌背
+			quick_text = "牌%d·手%d·法%d/%d" % [deck_left, p.hand.size(), p.mana, p.max_mana]
+			quick_w = 104.0
+		if roomy_w:
+			name_line.add_child(_mana_pips(p))
+		var quick := UI.label(quick_text, UI.FS_TINY, quick_col)
+		quick.clip_text = true
+		# 固定一段宽度：名字列是 EXPAND_FILL，若这里最小宽为 0 会被挤成 0 宽看不见
+		quick.custom_minimum_size = Vector2(quick_w, 0)
+		quick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		name_line.add_child(quick)
+		if roomy_w:
+			name_line.add_child(_skill_chip(p))
+		if not mine:
+			name_line.add_child(_mini_hand_backs(p.hand.size()))
+	else:
+		var deck_badge := UI.badge(Locale.t("game.deck", {}, "Deck") + " " + str(deck_left),
+				72, deck_col, UI.TEXT if deck_left > 5 else Color("#ffb3a7"), UI.FS_TINY)
+		name_line.add_child(deck_badge)
 	row.add_child(name_line)
 	box.add_child(row)
+	if compact_hero:
+		return
 
 	var info := " · ".join([
 		Locale.class_name_of(class_id),
@@ -1252,20 +1684,64 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 
 	# 法力水晶：宽度够（平板/横屏）才画 10 颗，手机上一律用上面的 x/y 文字，避免挤成一排竖条
 	if get_viewport_rect().size.x >= 620:
-		var pips := UI.hbox(3)
-		for i in BattleRules.MAX_MANA:
-			var pip := Panel.new()
-			var col := Color("#1b2733")
-			if i < p.mana:
-				col = Color("#4a9dd6") if mine else Color("#3a6f96")
-			elif i < p.max_mana:
-				col = Color("#1c3a52")
-			pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM))
-			pip.custom_minimum_size = Vector2(10, 8)
-			pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			pips.add_child(pip)
-		box.add_child(pips)
+		box.add_child(_mana_pips(p))
+
+
+## 法力水晶行（10 颗）：敌我同一规格同一配色，当前可用亮蓝、空槽深蓝。
+func _mana_pips(p: PlayerState) -> Control:
+	var pips := UI.hbox(3)
+	pips.alignment = BoxContainer.ALIGNMENT_END
+	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for i in BattleRules.MAX_MANA:
+		var pip := Panel.new()
+		var col := Color("#1b2733")
+		if i < p.mana:
+			col = Color("#4a9dd6")
+		elif i < p.max_mana:
+			col = Color("#1c3a52")
+		pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM))
+		pip.custom_minimum_size = Vector2(10, 8)
+		pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pips.add_child(pip)
+	return pips
+
+
+## 英雄技能名小签：敌我英雄条都显示，让对手也有可读的技能信息
+func _skill_chip(p: PlayerState) -> Control:
+	var h := UI.hbox(4)
+	h.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var star := UI.label("✦", UI.FS_TINY, UI.GOLD_BRIGHT)
+	star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(star)
+	var skill_name := Locale.hero_power_name(p.hero) if p.hero != null else ""
+	# 不设 clip_text：裁剪标签在 HBox 里最小宽为 0，会被前面的 EXPAND 名字列挤成 0 宽只剩一个 ✦
+	var nm := UI.label("%s(%d)" % [skill_name, BattleRules.HERO_POWER_COST], UI.FS_TINY, UI.GOLD)
+	nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(nm)
+	return h
+
+
+## 对手手牌背（紧凑条内）：最多 6 张 + 「+N」，让玩家看到对手握了几张牌
+func _mini_hand_backs(count: int) -> Control:
+	var h := UI.hbox(3)
+	h.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shown := mini(count, 6)
+	for i in shown:
+		var back := CardBackView.new()
+		back.setup(Meta.cardback, Vector2(18, 25))
+		back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(back)
+	if count > shown:
+		var more := UI.label("+%d" % (count - shown), UI.FS_TINY, UI.TEXT_DIM)
+		more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(more)
+	return h
 
 
 func _avatar(p: PlayerState, mine: bool) -> Control:
@@ -1284,7 +1760,8 @@ func _avatar(p: PlayerState, mine: bool) -> Control:
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	face.clip_contents = true
-	face.modulate = Color(1, 1, 1) if mine else Color(0.82, 0.8, 0.82)
+	# 双方头像同等亮度：对手不是「陪练 NPC」，视觉上要和我方一个规格
+	face.modulate = Color(1, 1, 1)
 	frame.add_child(face)
 	return frame
 
@@ -1327,7 +1804,7 @@ func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 				"Your board is empty" if mine else "Enemy board is empty")
 		# 0.16 的灰字在深底上近乎不可见；提亮到 0.35，
 		# 我方回合空场再用金色缓慢呼吸提示「这里可以下牌」。
-		var empty := UI.label(text, UI.FS_SMALL, Color(1, 1, 1, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
+		var empty := UI.label(text, UI.FS_SMALL, Color(UI.TEXT_DIM, 0.9), HORIZONTAL_ALIGNMENT_CENTER)
 		empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		if mine and engine.is_my_turn(_my_pid) and not _ai_busy:
@@ -1427,7 +1904,9 @@ func _sync_hand_height(card_h: float) -> void:
 	# 用视口高度而不是 self.size.y：_refresh_hand 在首帧就会调用，
 	# 那时本节点可能还没被父容器量过（size.y 偏小/为 0），
 	# 上限算大 → 手牌把底部 End Turn 挤出画面（720 高时必然复现）。
-	var max_h: float = _hand_max_height()
+	# 720p 横屏固定行（英雄条/中线/底栏等）合计约 580，手牌上限压到 130
+	# 才能给两块战场各留 50 并把「结束回合」留在视口内。
+	var max_h: float = minf(_hand_max_height(), 188.0 if get_viewport_rect().size.y <= 760.0 else 240.0)
 	# +10 给「牌底到英雄面板」留出呼吸位，否则牌像直接贴在面板上
 	var want := minf(card_h + 10.0, max_h)
 	if absf(_hand_scroll.custom_minimum_size.y - want) > 0.5:
@@ -1436,7 +1915,8 @@ func _sync_hand_height(card_h: float) -> void:
 ## 手牌尺寸：竖屏 700 逻辑宽塞 10 张 126 宽的牌会溢出，按「可用宽度 / 张数」反算，
 ## 下限 66 宽（再小就认不出立绘），上限保持设计稿 126。
 func _hand_size_for(n: int) -> Vector2:
-	var vw := get_viewport_rect().size.x - 40.0
+	# 视口宽减去：页面左右边距 28 + 手牌区内边距约 24 + 竖向滚动条 8
+	var vw := get_viewport_rect().size.x - 60.0 - 24.0 - 8.0
 	var visible := clampi(n, 1, 6)
 	var w := clampf((vw - 6.0 * float(visible - 1)) / float(visible), 92.0, 126.0)
 	# 1.412 是旧比例（比原图 0.67 宽），插画只能占一半宽度。
@@ -1445,7 +1925,11 @@ func _hand_size_for(n: int) -> Vector2:
 	# 高度也必须参与约束 —— 原来只按宽度算，720 高屏幕上算出 203 高的牌，
 	# 而实际能给手牌区的高度只有约 190，牌就被压扁（卡名/描述糊在一起）。
 	# 这里用「手牌区可用高度」反推最大牌宽，宽高同时满足才算放得下。
-	var avail_h: float = _hand_max_height() - 10.0
+	var budget_h: float = _hand_max_height()
+	if get_viewport_rect().size.y <= 760.0:
+		# 188 = 110 宽手牌（高 177）+ 呼吸位：卡宽 ≥110 才会绘制规则描述
+		budget_h = minf(budget_h, 188.0)
+	var avail_h: float = budget_h - 10.0
 	if h > avail_h:
 		w = clampf(float(int(avail_h / 1.613)), 72.0, 126.0)
 		h = round(w * 1.613)
@@ -1455,7 +1939,12 @@ func _hand_size_for(n: int) -> Vector2:
 ## 随从尺寸：同样按可用宽度反算，最多 7 张
 func _board_size_for(n: int) -> Vector2:
 	var vw := maxf(size.x, get_viewport_rect().size.x) - 36.0
-	var w := clampf((vw - 8.0 * float(maxi(n, 1) - 1)) / float(maxi(n, 1)), 50.0, 108.0)
+	var max_w := 108.0
+	if get_viewport_rect().size.y <= 760.0:
+		# 短屏：随从牌高不得超过 _layout_rows 分给战场的实际高度（宽 = 高 / 1.32）
+		var zone_budget := _zone_h if _zone_h > 0.0 else 96.0
+		max_w = minf(max_w, floorf(maxf(48.0, zone_budget - 4.0) / 1.32))
+	var w := clampf((vw - 8.0 * float(maxi(n, 1) - 1)) / float(maxi(n, 1)), 50.0, max_w)
 	return Vector2(w, round(w * 1.32))
 
 
@@ -1815,10 +2304,14 @@ func _wait_for_seed() -> void:
 			var seq := int(raw.get("seq", 0))
 			if seq <= _seen_seq:
 				continue
-			_seen_seq = seq
 			var action: Dictionary = raw.get("action", {})
 			if str(action.get("type", "")) == "start":
+				_seen_seq = seq
 				_remote_seed = int(action.get("data", {}).get("seed", 0))
+				# 只消费 start 就停：同一批里的 begin 等动作要留到 engine 建好、
+				# 正常轮询开始后再按序重放。否则在 _wait_for_seed 阶段被跳过
+				# （此时 engine 还是 null），客机会永远卡在换牌阶段。
+				break
 	overlay.queue_free()
 	if _sync_label != null:
 		_sync_label.queue_free()
@@ -1832,12 +2325,12 @@ func _ai_turn() -> void:
 		return
 	_ai_busy = true
 	_refresh_buttons()
-	_set_ai_phase(Locale.t("game.ai_starting", {}, "AI thinking..."))
+	_set_ai_phase(Locale.t("game.ai_starting", {}, "Opponent is thinking..."))
 	await _wait_if_paused()
 	var guard := 0
 	while guard < 40 and engine.is_my_turn(_opp_pid) and not engine.state.is_ended():
 		guard += 1
-		_set_ai_phase(Locale.t("game.ai_playing", {}, "AI playing..."))
+		_set_ai_phase(Locale.t("game.ai_playing", {}, "Opponent is playing..."))
 		var acted := ai.step(_opp_pid)
 		_after_action()
 		if engine.state.is_ended() or not acted:
@@ -1856,6 +2349,7 @@ func _ai_turn() -> void:
 
 func _after_action() -> void:
 	var anchors := _collect_anchors()
+	_collect_hand_anchors()
 	var events := engine.state.drain_events()
 	for ev in events:
 		_handle_event(ev)
@@ -1879,13 +2373,28 @@ func _handle_event(ev: Dictionary) -> void:
 			var tgt_uid := str(ev.get("target", ""))
 			Audio.play_sfx("attack_sword", 0.07)
 			# 冲刺与抖动都要等 _refresh_all 重建完再演，否则动的是一批即将释放的旧节点
+			var hit_pos := _fx_pos(tgt_uid)
+			var atk_pos := _hero_fx_pos(who) if atk_uid == "weapon" else _fx_pos(atk_uid)
 			_fx_later(0.0, func() -> void:
-				_attack_lunge(atk_uid, tgt_uid)
+				if atk_uid == "weapon":
+					# 英雄用武器攻击：没有卡面可冲刺，改为英雄条闪光 + 一道冲向目标的兵刃光迹
+					_hero_attack_fx(who, tgt_uid)
+				else:
+					_attack_lunge(atk_uid, tgt_uid)
 				_shake_uid(atk_uid)
 				if tgt_uid != "hero":
 					_shake_uid(tgt_uid, 4.0))
 			_fx_later(0.1, func() -> void:
-				_impact(_fx_pos(tgt_uid), UI.CRIMSON, 15.0))
+				if _fx_layer != null and hit_pos != Vector2.ZERO:
+					# 命中帧：沿攻→守方向甩出一弯月牙刀光
+					var dir := 0.0
+					if atk_pos != Vector2.ZERO:
+						dir = (hit_pos - atk_pos).angle()
+					BattleVfx.slash(_fx_layer, _fx_local(hit_pos), dir, 220.0, Color(1.0, 0.93, 0.74, 0.92), 0.34)
+				_impact(hit_pos, UI.CRIMSON, 15.0)
+				_impact(hit_pos, Color(1, 0.88, 0.62, 0.9), 8.0)
+				_sparks(hit_pos, Color(1.0, 0.82, 0.5, 0.95), 12)
+				_screen_shake(3.0))
 			var atk_name := _name_for_uid(atk_uid)
 			if who == _my_pid:
 				_log(Locale.t("game.log_attack", {"attacker": atk_name,
@@ -1896,10 +2405,12 @@ func _handle_event(ev: Dictionary) -> void:
 					_trade_targets.append(tgt_uid)
 			else:
 				if _ai_busy:
-					_set_ai_phase(Locale.t("game.ai_attacking", {}, "AI attacking..."))
+					_set_ai_phase(Locale.t("game.ai_attacking", {}, "Opponent is attacking..."))
 				_log(Locale.t("game.log_ai_attack", {"attacker": atk_name}, ""))
 		"play":
 			Audio.play_sfx("play_card", 0.09)
+			# 飞卡 + 落点爆发：随从落战场 / 法术中场爆开 / 武器落英雄条
+			_play_card_fx(ev)
 			var card_base := str(ev.get("card", ""))
 			# 出牌时飘一次牌名（源 _showFloatingText(card.lname)），落在中线附近
 			var vp := get_viewport_rect().size
@@ -1942,8 +2453,18 @@ func _handle_event(ev: Dictionary) -> void:
 			if str(ev.get("player", "")) != _my_pid:
 				_damage_dealt += int(ev.get("amount", 0))
 				Meta.report("damage", int(ev.get("amount", 0)))
+		"armor":
+			var ar_pid := str(ev.get("player", ""))
+			Audio.play_sfx("gold", 0.08)
+			_pop_number(_hero_fx_pos(ar_pid), "+%d" % int(ev.get("amount", 0)), Color("#8fb8e8"))
+			_fx_later(0.04, func() -> void:
+				_impact(_hero_fx_pos(ar_pid), Color("#7fa6d9"), 22.0))
 		"heal":
-			_pop_number(_hero_fx_pos(str(ev.get("player", ""))),
+			var heal_pid := str(ev.get("player", ""))
+			Audio.play_sfx("gold", 0.14)
+			_fx_later(0.04, func() -> void:
+				_impact(_hero_fx_pos(heal_pid), UI.OK_GREEN, 18.0))
+			_pop_number(_hero_fx_pos(heal_pid),
 				"+%d" % int(ev.get("amount", 0)), UI.OK_GREEN)
 		"heal_minion":
 			_pop_number(_fx_pos(str(ev.get("uid", ""))),
@@ -1966,6 +2487,11 @@ func _handle_event(ev: Dictionary) -> void:
 			_finisher_flash()
 		"weapon_break":
 			Audio.play_sfx("death", 0.18)
+			var wb_pid := str(ev.get("player", ""))
+			_fx_later(0.04, func() -> void:
+				var wp := _hero_fx_pos(wb_pid)
+				_impact(wp, UI.GOLD_BRIGHT, 20.0)
+				_sparks(wp, UI.GOLD, 10))
 		"draw":
 			if str(ev.get("player", "")) == _my_pid:
 				Audio.play_sfx("draw", 0.1)
@@ -1980,6 +2506,11 @@ func _handle_event(ev: Dictionary) -> void:
 				_battle_toast(Locale.t("game.deck_empty_warn", {},
 						"Deck is empty! Fatigue damage each turn"))
 		"hero_power":
+			var hp_pid := str(ev.get("player", ""))
+			if hp_pid != _my_pid:
+				# 我方手操在 _cast_power 已播；对手（AI/远端）的技能在这里补声
+				Audio.play_sfx("power")
+			_fx_later(0.0, func() -> void: _hero_power_fx(hp_pid))
 			_log(Locale.t("game.log_hero_power", {"skill": str(ev.get("name", ""))},
 					"Hero Power"))
 			if str(ev.get("player", "")) == _my_pid:
@@ -2213,6 +2744,11 @@ func _show_result() -> void:
 	# 元系统结算：冒险关走通关奖励，普通对局走胜场奖励 + ELO + 战令 XP
 	var reward_lines: Array[String] = []
 	var unlocked: Array = []
+	# 结算主视觉数值（从次要文案中拆出来，给大号数字+图标展示）
+	var gold_delta: int = 0
+	var elo_delta: int = 0
+	# 本局真正发到收藏的那张卡（结算主视觉的奖励卡）
+	var show_card := str(Meta.last_match_reward_card)
 	var me := engine.state.player(_my_pid)
 	var my_hero_id := str(me.hero.id) if me != null and me.hero != null else ""
 	if _training_id != "":
@@ -2240,8 +2776,7 @@ func _show_result() -> void:
 				"boss": bool(m[6]) if m.size() > 6 else false,
 				"duration": _elapsed_seconds(),
 			})
-			reward_lines.append("+%d %s" % [int(res.get("gold", 0)),
-					Locale.t("common.gold", {}, "Gold")])
+			gold_delta = int(res.get("gold", 0))
 			for cid in res.get("cards", []):
 				reward_lines.append("+ " + Locale.t("card.%s.name" % str(cid), {}, str(cid)))
 			if not first_clear:
@@ -2265,8 +2800,7 @@ func _show_result() -> void:
 				# （实测赢了 +121 金币，面板上没有任何数字）。改成给具体数额。
 				# F1/F2 后奖励走待入账：金币入账以服务端为准，这里标明。
 				if _last_reward_gold > 0:
-					reward_lines.append("+%d %s" % [_last_reward_gold,
-							Locale.t("common.gold", {}, "Gold")])
+					gold_delta = _last_reward_gold
 				reward_lines.append(Locale.t("game.reward_card_added", {},
 						"1 card added to your collection"))
 			elif not draw:
@@ -2277,8 +2811,7 @@ func _show_result() -> void:
 				reward_lines.append(Locale.t("game.next_step_hint", {},
 						"Tip: try the Adventure or upgrade your deck"))
 		if not draw and not _online:
-			reward_lines.append("%s %+d" % [Locale.t("leaderboard.rank", {}, "ELO"),
-					int(Meta.history[0].get("change", 0)) if not Meta.history.is_empty() else 0])
+			elo_delta = int(Meta.history[0].get("change", 0)) if not Meta.history.is_empty() else 0
 		if Meta.pending_count() > 0:
 			reward_lines.append(Locale.t("game.pending_settle", {"count": str(Meta.pending_count())},
 					"%d reward(s) waiting to sync" % Meta.pending_count()))
@@ -2301,6 +2834,8 @@ func _show_result() -> void:
 			"won": won, "draw": draw, "heroId": my_hero_id,
 			"damage": _damage_dealt, "duration": _elapsed_seconds(),
 			"mode": mode,
+			# 联机把对手玩家 id 一并上报：否则服务端会把空 opponentId 写成 'AI'
+			"opponentId": _opp_id if _online else "",
 			# SEC-10：服务端按 match_id 幂等收终局；离线局为空串。
 			"matchId": _match_id,
 			"rewardGold": _last_reward_gold,
@@ -2322,52 +2857,178 @@ func _show_result() -> void:
 			"mission": _mission_id,
 		}
 
-	var overlay := Overlay.new()
-	add_child(overlay)
-	var title_text := Locale.t("game.draw", {}, "Draw")
-	var color := UI.TEXT
+	# 结算页：直接构建带立绘、奖励卡、动态金光/余烬、图标与大号数字的结果视图
+	_build_result_view(won, draw, reward_lines, show_card, gold_delta, elo_delta, my_hero_id)
+
+
+## 结果视图（纯 UI，不写任何存档/账本）：victory 金辉放射 + 飘落金箔；
+## defeat 暗红余烬。左英雄立绘 + 奖励卡 + 结构化奖励数字 + 操作按钮。
+func _build_result_view(won: bool, draw: bool, reward_lines: Array[String],
+		show_card: String, gold_delta: int, elo_delta: int, my_hero_id: String) -> void:
+	var vp := get_viewport_rect().size
+	var narrow_v := vp.x < 760.0
+	var title_col := UI.GOLD_BRIGHT if won else (UI.TEXT if draw else UI.CRIMSON.lightened(0.12))
+	var accent := title_col
+	var res := Control.new()
+	res.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	res.mouse_filter = Control.MOUSE_FILTER_STOP
+	res.z_index = 60
+	add_child(res)
+	var dim := ColorRect.new()
+	dim.color = Color(0.015, 0.022, 0.035, 0.90)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	res.add_child(dim)
+	# 动态背景：胜利金色放射光 + 飘落金箔；失败暗红余烬
+	var fx := _ResultParticles.new()
+	fx.victory = won
+	fx.tint = UI.GOLD_BRIGHT if won else (Color("#9aa3b2") if draw else Color("#e2664a"))
+	res.add_child(fx)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	res.add_child(center)
+	var panel := PanelContainer.new()
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.05, 0.065, 0.095, 0.95)
+	psb.border_color = Color(accent, 0.62)
+	psb.set_border_width_all(2)
+	psb.set_corner_radius_all(18)
+	psb.shadow_color = Color(0, 0, 0, 0.55)
+	psb.shadow_size = 26
+	psb.set_content_margin_all(22 if not narrow_v else 16)
+	panel.add_theme_stylebox_override("panel", psb)
+	panel.custom_minimum_size = Vector2(minf(720.0 if not narrow_v else 480.0, vp.x - 40.0), 0)
+	center.add_child(panel)
+	var root_v := UI.vbox(12)
+	panel.add_child(root_v)
+
+	# ── 标题徽记：圆形剑徽 + 大标题 + 副标题 ─────────────────
+	var head := UI.hbox(14)
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	var emblem := _EmblemIcon.new()
+	emblem.kind = "sword" if not draw else "rank"
+	emblem.tint = accent
+	emblem.custom_minimum_size = Vector2(58, 58)
+	head.add_child(emblem)
+	var title_box := UI.vbox(0)
+	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	var title_text := Locale.t("game.draw_result", {}, "平局")
 	if not draw:
 		title_text = Locale.t("game.victory" if won else "game.defeat", {},
 				"Victory" if won else "Defeat")
-		color = UI.GOLD if won else UI.BLOOD
-	overlay.add_title(title_text, UI.FS_H1, color)
-	overlay.body.add_child(UI.label(
-			Locale.t("game.victory_desc" if won else "game.defeat_desc", {},
-					"Congratulations!" if won else "Better luck next time!"),
-			UI.FS_BODY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
-	# 新卡前景展示：本局真正发到收藏的那张卡，做成结算的视觉焦点
-	# （之前卡沉在背景暗化层里，玩家根本不知道拿到了什么）。
-	var show_card := str(Meta.last_match_reward_card)
+	var title := UI.title(title_text, UI.FS_H1, title_col)
+	title_box.add_child(title)
+	# 副标题：本地对局点名「对手「昵称」」；联机/无名时用通用的「对手」说法——永不出现 AI 字样
+	var opp_word := Locale.t("game.opponent_word", {}, "对手")
+	var has_nick := _opp_nick != "" and _opp_nick != opp_word
+	var desc_text := ""
+	if draw:
+		desc_text = Locale.t("game.draw_vs", {"name": _opp_nick}, "与对手「%s」战成平局" % _opp_nick) if has_nick \
+				else Locale.t("game.draw_result", {}, "平局")
+	elif won:
+		desc_text = Locale.t("game.victory_vs", {"name": _opp_nick}, "你击败了对手「%s」" % _opp_nick) if has_nick \
+				else Locale.t("game.victory_desc", {}, "恭喜你击败了对手！")
+	else:
+		desc_text = Locale.t("game.defeat_vs", {"name": _opp_nick}, "惜败于对手「%s」" % _opp_nick) if has_nick \
+				else Locale.t("game.defeat_desc", {}, "对手击败了你")
+	var hero_name := Locale.hero_name(me_hero_for_result(my_hero_id)) if my_hero_id != "" else ""
+	if hero_name != "":
+		desc_text = "%s · %s" % [hero_name, desc_text]
+	title_box.add_child(UI.label(desc_text, UI.FS_SMALL, UI.TEXT_DIM))
+	head.add_child(title_box)
+	root_v.add_child(head)
+	var sep := ColorRect.new()
+	sep.color = Color(accent, 0.28)
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_v.add_child(sep)
+
+	# ── 主体：英雄立绘 + 奖励卡 + 奖励数字 ──────────────────
+	var body := UI.hbox(18 if not narrow_v else 10)
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	var body_hero_wrap: Control = null
+	var body_card_wrap: Control = null
+	var hero_tex := Database.hero_texture(my_hero_id) if my_hero_id != "" else null
+	var card_tpl: CardData = Database.template(show_card) if show_card != "" else null
+	if narrow_v:
+		# 竖屏：立绘收小与奖励信息并排；奖励卡单独一行居中
+		root_v.add_child(body)
+	else:
+		root_v.add_child(body)
+	if hero_tex != null:
+		var hs := Vector2(84, 126) if narrow_v else Vector2(104, 156)
+		body_hero_wrap = _result_portrait(hero_tex, hs, accent)
+		body.add_child(body_hero_wrap)
+	if card_tpl != null and not narrow_v:
+		body_card_wrap = _result_card_block(card_tpl, Vector2(118, 167))
+		body.add_child(body_card_wrap)
+
+	var info := UI.vbox(8)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.alignment = BoxContainer.ALIGNMENT_CENTER
+	info.custom_minimum_size = Vector2(180 if narrow_v else 230, 0)
+	var gold_lbl: Label = null
+	if gold_delta > 0:
+		var g_row := UI.hbox(8)
+		g_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		var g_ic := _EmblemIcon.new()
+		g_ic.kind = "gift"
+		g_ic.tint = UI.GOLD_BRIGHT
+		g_ic.custom_minimum_size = Vector2(34, 34)
+		g_row.add_child(g_ic)
+		gold_lbl = UI.title("+0", UI.FS_H2, UI.GOLD_BRIGHT)
+		g_row.add_child(gold_lbl)
+		var g_unit := UI.label(Locale.t("common.gold", {}, "Gold"), UI.FS_SMALL, UI.TEXT)
+		g_unit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		g_row.add_child(g_unit)
+		info.add_child(g_row)
+	if elo_delta != 0:
+		var e_col := UI.OK_GREEN if elo_delta > 0 else UI.CRIMSON
+		var e_row := UI.hbox(8)
+		e_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		var e_ic := _EmblemIcon.new()
+		e_ic.kind = "rank"
+		e_ic.tint = e_col
+		e_ic.custom_minimum_size = Vector2(30, 30)
+		e_row.add_child(e_ic)
+		var e_lbl := UI.label("%s %+d" % [Locale.t("leaderboard.rank", {}, "ELO"), elo_delta],
+				UI.FS_BODY, e_col)
+		e_row.add_child(e_lbl)
+		info.add_child(e_row)
 	var card_added_text := Locale.t("game.reward_card_added", {}, "1 card added to your collection")
-	if show_card != "" and Database.template(show_card) != null:
-		var show_center := CenterContainer.new()
-		var show_view := CardView.new()
-		show_view.setup(Database.template(show_card), "small", false)
-		show_view.resize_to(Vector2(140, 200))
-		show_center.add_child(show_view)
-		overlay.body.add_child(show_center)
-		overlay.body.add_child(UI.label(Locale.t("card.%s.name" % show_card, {}, show_card),
-				UI.FS_BODY, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	# 奖励行分主次：到账数额（"+N …"）用正文字号金色强调，
-	# 排名/成就等次要信息退到暗色小字。
+	var secondary := 0
 	for line in reward_lines:
 		if show_card != "" and line == card_added_text:
 			continue   # 卡已在前景展示，不再重复一行小字
-		var primary := line.begins_with("+")
-		overlay.body.add_child(UI.label(line,
-				UI.FS_BODY if primary else UI.FS_SMALL,
-				UI.GOLD if primary else UI.TEXT_DIM,
-				HORIZONTAL_ALIGNMENT_CENTER))
-	# 金币入袋的声音：之前结算只有 win/lose 一个音，拿没拿到钱听不出来。
-	# 只有真的增加了金币才播，避免失败局也响。
-	if Meta.gold > _gold_at_start:
-		Audio.play_sfx("gold", 0.05)
+		if line.begins_with("+ ") or line.begins_with("★"):
+			continue   # 额外卡牌/勋章名放在按钮区上方的说明行（下面补）
+		info.add_child(UI.multiline_label(line, UI.FS_SMALL, UI.TEXT_DIM))
+		secondary += 1
+	if narrow_v and card_tpl != null:
+		body_card_wrap = _result_card_block(card_tpl, Vector2(96, 136))
+		var ccenter := CenterContainer.new()
+		ccenter.add_child(body_card_wrap)
+		root_v.add_child(ccenter)
+	body.add_child(info)
+	# 额外卡牌 / 勋章文字：有则列在奖励卡旁边的小字
+	for line in reward_lines:
+		if line.begins_with("+ ") or line.begins_with("★"):
+			var extra := UI.label(line, UI.FS_SMALL, UI.GOLD)
+			extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			root_v.add_child(extra)
 
-	var row := UI.hbox(14)
+	# ── 操作按钮 ────────────────────────────────────────────
+	var row := UI.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var rematch := UI.primary_button(Locale.t("game.btn_rematch", {}, "Rematch"))
-	rematch.custom_minimum_size = Vector2(180, 46)
+	rematch.custom_minimum_size = Vector2(190 if not narrow_v else 0, UI.touch_min_h(50))
+	rematch.size_flags_horizontal = Control.SIZE_EXPAND_FILL if narrow_v else Control.SIZE_SHRINK_CENTER
 	rematch.pressed.connect(func() -> void:
+		await AdService.show_result_interstitial()
+		if not is_inside_tree():
+			return
 		if _training_id != "":
 			Router.go("training")
 		elif _mission_id == "":
@@ -2375,24 +3036,136 @@ func _show_result() -> void:
 		else:
 			Router.go("adventure"))
 	row.add_child(rematch)
-	var back := UI.button(Locale.t("game.btn_return", {}, "Return to Menu"))
-	back.custom_minimum_size = Vector2(180, 46)
-	back.pressed.connect(func() -> void: Router.go("adventure" if _run_mode else "menu"))
+	var back := UI.accent_button(Locale.t("game.btn_return", {}, "Return to Menu"), "jade", UI.FS_BODY)
+	back.custom_minimum_size = Vector2(190 if not narrow_v else 0, UI.touch_min_h(46))
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL if narrow_v else Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func() -> void:
+		await AdService.show_result_interstitial()
+		if not is_inside_tree():
+			return
+		Router.go("adventure" if _run_mode else "menu"))
 	row.add_child(back)
-	overlay.body.add_child(row)
+	root_v.add_child(row)
 
-	# 源端结算页的「看广告双倍奖励」：只有普通对局、且赢了才出现
-	if won and _mission_id == "" and _training_id == "":
+	# 源端结算页的「看广告双倍奖励」：只有普通对局、且赢了才出现。
+	# 不能出广告的平台不再摆一个点了只会失败的按钮：
+	#   · Android / iOS 原生：AdMob 激励视频
+	#   · 桌面 DEBUG + DSH_AD_TEST=1：明确标注的「测试广告」预览（macOS 没有 AdMob SDK）
+	if won and _mission_id == "" and _training_id == "" and AdService.can_reward():
 		var double_btn := UI.button(Locale.t("game.ad_double_reward", {}, "Double rewards (ad)"),
 				UI.FS_SMALL)
 		double_btn.custom_minimum_size = Vector2(240, 38)
-		double_btn.pressed.connect(func() -> void: await _claim_double_reward(overlay, double_btn))
+		double_btn.pressed.connect(func() -> void: await _claim_double_reward(res, double_btn))
 		var wrap2 := UI.hbox(8)
 		wrap2.alignment = BoxContainer.ALIGNMENT_CENTER
-		var x2 := UI.label("×2", UI.FS_BODY, UI.GOLD)
-		wrap2.add_child(x2)
+		wrap2.add_child(UI.label("×2", UI.FS_BODY, UI.GOLD))
 		wrap2.add_child(double_btn)
-		overlay.body.add_child(wrap2)
+		root_v.add_child(wrap2)
+
+	# 入场动画（尊重动效开关）并触发金币计数音效
+	_play_result_intro.call_deferred(panel, title, body_hero_wrap, body_card_wrap, gold_lbl, gold_delta)
+
+
+## 结算页英雄立绘：圆角描边 + 四角包金
+func _result_portrait(tex: Texture2D, sz: Vector2, tint: Color) -> Control:
+	var wrap := Control.new()
+	wrap.custom_minimum_size = sz
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame := PanelContainer.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_stylebox_override("panel", UI.stylebox(Color(tint, 0.10), UI.R_MD, Color(tint, 0.85), 2, 3))
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tr := TextureRect.new()
+	tr.texture = tex
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tr.custom_minimum_size = sz - Vector2(6, 6)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not is_instance_valid(tr):
+		return wrap
+	frame.add_child(tr)
+	wrap.add_child(frame)
+	var halo := UI.FrameCorners.new()
+	halo.tint = tint
+	halo.arm = 14.0
+	halo.width = 2.0
+	wrap.add_child(halo)
+	return wrap
+
+
+## 结算页奖励卡：卡面 + 稀有度光角 + 卡名
+func _result_card_block(tpl: CardData, sz: Vector2) -> Control:
+	var block := UI.vbox(4)
+	block.alignment = BoxContainer.ALIGNMENT_CENTER
+	block.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cv := CardView.new()
+	cv.setup(tpl, "small", false)
+	cv.resize_to(sz)
+	var rarity_col := Enums.rarity_color(tpl.rarity)
+	var halo := UI.FrameCorners.new()
+	halo.tint = rarity_col
+	halo.arm = 16.0
+	halo.width = 2.4
+	cv.add_child(halo)
+	block.add_child(cv)
+	var nm := UI.label(Locale.card_name(tpl), UI.FS_SMALL, UI.GOLD)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	block.add_child(nm)
+	return block
+
+
+func me_hero_for_result(hero_id: String) -> HeroData:
+	return Database.hero(hero_id)
+
+
+func _play_result_intro(panel: Control, title: Control, hero_wrap: Control, card_wrap: Control,
+		gold_lbl: Label, gold_delta: int) -> void:
+	if not is_instance_valid(panel):
+		return
+	var motion := UI.motion_enabled()
+	panel.modulate.a = 1.0 if not motion else 0.0
+	if motion:
+		var tw := create_tween()
+		tw.tween_property(panel, "modulate:a", 1.0, 0.28)
+	if is_instance_valid(title) and motion:
+		title.pivot_offset = title.size * 0.5
+		title.scale = Vector2(1.4, 1.4)
+		var tt := create_tween()
+		tt.tween_interval(0.06)
+		tt.tween_property(title, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if is_instance_valid(hero_wrap) and motion:
+		hero_wrap.modulate.a = 0.0
+		var ht := create_tween()
+		ht.tween_interval(0.12)
+		ht.tween_property(hero_wrap, "modulate:a", 1.0, 0.32)
+	if is_instance_valid(card_wrap) and motion:
+		card_wrap.pivot_offset = card_wrap.size * 0.5
+		card_wrap.scale = Vector2(0.6, 0.6)
+		card_wrap.modulate.a = 0.0
+		var ct := create_tween()
+		ct.tween_interval(0.18)
+		ct.set_parallel(true)
+		ct.tween_property(card_wrap, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		ct.tween_property(card_wrap, "modulate:a", 1.0, 0.28)
+	if gold_delta > 0 and is_instance_valid(gold_lbl):
+		if motion:
+			_count_up_gold(gold_lbl, gold_delta)
+		else:
+			gold_lbl.text = "+%d" % gold_delta
+
+
+func _count_up_gold(lbl: Label, amount: int) -> void:
+	var tw := create_tween()
+	tw.tween_interval(0.32)
+	tw.tween_method(func(v: float) -> void:
+		if is_instance_valid(lbl):
+			lbl.text = "+%d" % int(round(v)), 0.0, float(amount), 0.60)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(lbl):
+			lbl.text = "+%d" % amount)
+	tw.tween_callback(func() -> void: Audio.play_sfx("gold", 0.05))
+	tw.parallel().tween_property(lbl, "scale", Vector2(1.18, 1.18), 0.10)
+	tw.tween_property(lbl, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 ## 源端 `_claimDoubleReward`：先播完激励视频才发；发的是
@@ -2400,7 +3173,7 @@ func _show_result() -> void:
 ## 【C-07/PR-02 修复】失败不再永久锁死：只在广告播放期间置灰，
 ## 失败恢复可点、文案回到「重试」；成功才写「已翻倍」。
 ## 【RK-01/F2】金币与卡牌不再本地发放，进待入账队列由服务端账本入账。
-func _claim_double_reward(_overlay: Overlay, btn: Button) -> void:
+func _claim_double_reward(_overlay: Node, btn: Button) -> void:
 	btn.disabled = true
 	if not await AdService.show_rewarded(AdService.PLACEMENT_GOLD_BONUS):
 		_battle_toast(Locale.t("game.ad_failed", {}, "Ad not completed"))
@@ -2443,6 +3216,88 @@ func _battle_toast(text: String) -> void:
 	tween.tween_interval(UI.motion_duration(1.2))
 	tween.tween_property(l, "modulate:a", 0.0, UI.motion_duration(0.6))
 	tween.tween_callback(func() -> void: l.queue_free())
+
+
+## 结算页徽记：圆底描金环 + 矢量图标（剑=胜负 / 礼物=金币 / 段位=ELO）
+class _EmblemIcon extends Control:
+	var kind := "sword"
+	var tint: Color = Color("#f0d49a")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5
+		draw_circle(c, r, Color(tint.r, tint.g, tint.b, 0.14))
+		draw_arc(c, r - 1.5, 0.0, TAU, 40, Color(tint, 0.95), 2.4, true)
+		draw_arc(c, r - 6.0, 0.0, TAU, 40, Color(tint, 0.45), 1.2, true)
+		var box := r * 1.05
+		IconPainter.draw_icon(self, kind, Rect2(c - Vector2(box, box) * 0.5, Vector2(box, box)), tint, 2.2)
+
+
+## 结算页动态背景：胜利金色放射光 + 飘落金箔；失败/平局暗色余烬缓慢上浮
+class _ResultParticles extends Control:
+	var victory := true
+	var tint: Color = Color("#f0d49a")
+	var _dots: Array = []
+	var _t := 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		for i in 56:
+			_dots.append({
+				"x": randf(), "y": randf_range(-0.15, 1.0), "spd": randf_range(0.045, 0.15),
+				"r": randf_range(1.6, 4.4), "ph": randf_range(0.0, TAU), "sw": randf_range(0.5, 1.8),
+				"a": randf_range(0.22, 0.75), "rot": randf_range(0.0, TAU), "vr": randf_range(-2.2, 2.2),
+			})
+		if not UI.motion_enabled():
+			set_process(false)
+
+	func _process(delta: float) -> void:
+		_t += delta
+		for d in _dots:
+			if victory:
+				d.y += float(d.spd) * delta
+				if d.y > 1.08:
+					d.y = -0.08
+					d.x = randf()
+			else:
+				d.y -= float(d.spd) * 0.55 * delta
+				if d.y < -0.08:
+					d.y = 1.08
+					d.x = randf()
+			d.x += sin(_t * float(d.sw) + float(d.ph)) * 0.015 * delta
+			d.rot += float(d.vr) * delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var vp := size
+		if victory:
+			var c := Vector2(vp.x * 0.5, minf(vp.y * 0.44, 330.0))
+			var reach := maxf(vp.x, vp.y) * 0.75
+			for i in 18:
+				var ang := -PI * 0.5 + (float(i) - 8.5) * 0.15 + sin(_t * 0.5 + float(i)) * 0.03
+				var p1 := c + Vector2(cos(ang), sin(ang)) * 72.0
+				var p2 := c + Vector2(cos(ang - 0.05), sin(ang - 0.05)) * reach
+				var p3 := c + Vector2(cos(ang + 0.05), sin(ang + 0.05)) * reach
+				draw_polygon(PackedVector2Array([p1, p2, p3]), PackedColorArray([
+					Color(tint.r, tint.g, tint.b, 0.10), Color(tint.r, tint.g, tint.b, 0.0),
+					Color(tint.r, tint.g, tint.b, 0.0)]))
+		for d in _dots:
+			var p := Vector2(float(d.x) * vp.x, float(d.y) * vp.y)
+			var col := Color(tint.r, tint.g, tint.b,
+					float(d.a) * (0.6 + 0.4 * sin(_t * 2.0 + float(d.ph))))
+			if victory:
+				var r := float(d.r)
+				var ca := cos(float(d.rot))
+				var sa := sin(float(d.rot))
+				draw_colored_polygon(PackedVector2Array([
+					p + Vector2(ca, sa) * r * 1.7, p + Vector2(-sa, ca) * r,
+					p - Vector2(ca, sa) * r * 1.7, p + Vector2(sa, -ca) * r]), col)
+			else:
+				draw_circle(p, float(d.r) * 0.8, col)
 
 
 ## 模态遮罩：暗底 + 居中竖排内容
