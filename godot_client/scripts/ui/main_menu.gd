@@ -750,7 +750,10 @@ func _cut_material() -> ShaderMaterial:
 shader_type canvas_item;
 uniform float bright = 1.18;
 uniform float lift = 0.05;
-uniform float fade_bottom = 0.10;
+// 立绘现在都是全身（孙膑带轮椅、老子骑青牛、坐姿带案几），底沿不能再像半身图那样
+// 淡出 10%——那会把轮子、牛腿、案腿整段吃掉，看起来像"空骑""坐着没椅子"。
+// 只留 2% 防止最底一行像素硬切，抬人交给地光 shader。
+uniform float fade_bottom = 0.02;
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
 	c.rgb = clamp(c.rgb * bright + lift, 0.0, 1.0);
