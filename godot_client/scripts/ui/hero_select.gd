@@ -14,6 +14,7 @@ var _grid: GridContainer = null
 var _detail: VBoxContainer = null
 ## 固定在侧栏底部、不随详情滚动的操作区（开始对战 / PK）
 var _footer: VBoxContainer = null
+var _difficulty_row: HBoxContainer = null
 var _start_btn: Button = null
 var _deck_btn: Button = null
 
@@ -34,15 +35,14 @@ func _build() -> void:
 			PlayerSkillProfile.from_stats(Meta.stats),
 			int(Meta.stats.get("totalMatches", 0)))
 
-	var tabs := UI.hbox(8)
+	# 学派筛选：统一 filter_chip + 自适应折行（不再 9×96 一行溢出）
+	var tabs := UI.auto_grid(88, 9, 8)
 	var classes: Array[String] = ["all"]
 	classes.append_array(Database.class_ids())
 	for cid in classes:
 		var label_text := Locale.t("hero_select.all", {}, "All") if cid == "all" else Locale.class_name_of(cid)
-		var b := UI.button(label_text, UI.FS_SMALL)
-		b.custom_minimum_size = Vector2(96, 38)
-		if cid == _class_filter:
-			UI.chip_selected(b, Color(UI.class_color(cid), 0.35))
+		var b := UI.filter_chip(label_text, cid == _class_filter, UI.class_color(cid))
+		b.custom_minimum_size = Vector2(44, UI.touch_min_h(36))
 		b.pressed.connect(func() -> void:
 			_class_filter = cid
 			_rebuild())
@@ -69,37 +69,69 @@ func _build() -> void:
 	deck_row.add_child(deck_btn)
 	content.add_child(deck_row)
 
-	var body := UI.hbox(20)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var narrow := get_viewport_rect().size.x < 760.0
+	var body: BoxContainer
+	if narrow:
+		var page := ScrollContainer.new()
+		page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		page.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		page.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		content.add_child(page)
+		body = UI.vbox(12)
+		body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		page.add_child(body)
+	else:
+		body = UI.hbox(20)
+		body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if narrow:
+		# 上下排时详情/CTA 固定占底部，必须给英雄网格留最小高度，
+		# 否则网格被压到 75px，下方卡牌与「开始对战」重叠不可点
+			scroll.custom_minimum_size = Vector2(0, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid = GridContainer.new()
-	_grid.columns = 4
+	_grid.columns = 2 if narrow else 4
 	_grid.add_theme_constant_override("h_separation", 14)
 	_grid.add_theme_constant_override("v_separation", 14)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_grid)
 	body.add_child(scroll)
 
-	var side := UI.panel(UI.SIDE, 14, UI.LINE)
-	side.custom_minimum_size = Vector2(336, 0)
+	var side := UI.panel(UI.SIDE, UI.R_LG, UI.LINE)
+	# 1280 宽下「4 列英雄卡(826) + 间距 20 + 右栏 336 + 两侧边距」超出视口 12px，
+	# 1360 以下右栏收到 316
+	var side_w := 316 if get_viewport_rect().size.x < 1360.0 else 336
+	side.custom_minimum_size = Vector2(0 if narrow else side_w, 0)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var side_v := UI.vbox(8)
 	side.add_child(side_v)
 	var side_scroll := ScrollContainer.new()
 	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# 明确给详情滚动区留出底部 CTA 高度，避免 1024×768 等中等高度下
+	# VBox 把 side_scroll 撑到与 side 等高、导致 CTA 与难度行重叠。
+	side_scroll.custom_minimum_size = Vector2(0, 0)
+	side_scroll.clip_contents = true
+	# 给详情滚动区留足底部 CTA 高度：CTA 不再以绝对定位压在难度行上，
+	# 而是与详情共处 VBox，难度按钮永远可点、不再被「联机对战」遮挡。
 	side_v.add_child(side_scroll)
 	_detail = UI.vbox(10)
 	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_scroll.add_child(_detail)
-	# 720p 下详情必然放不下，CTA 跟着滚下去就找不到了 —— 固定在底部
 	_footer = UI.vbox(8)
+	_footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_v.add_child(_footer)
+	# 难度行固定在底部 CTA 上方（不进详情滚动区）：
+	# 这样无论视口高矮，难度按钮都不会被「开始对战 / 联机对战」压住。
+	_difficulty_row = UI.hbox(6)
+	_footer.add_child(_difficulty_row)
 	body.add_child(side)
-	content.add_child(body)
+	# 窄屏 body 已挂进 page；宽屏 body 才直接挂 content
+	if not narrow:
+		content.add_child(body)
 
 	# 骨架先行：首帧先画顶栏/筛选/卡组行，英雄网格下一帧再填。
 	# 冷启动建 21 张卡（布局+解图）在低端机可能数百毫秒，
@@ -108,6 +140,7 @@ func _build() -> void:
 			UI.FS_BODY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	_fill_detail.call_deferred()
 	_fill_heroes.call_deferred()
+
 
 
 # ── 立绘卡 ────────────────────────────────────────────────
@@ -149,6 +182,9 @@ func _gradient_scrim(strength: float = 1.0) -> TextureRect:
 
 func _fill_heroes() -> void:
 	for child in _grid.get_children():
+		# 必须立刻脱离树：queue_free 只标记，节点在本帧内还在树上接得到点击，
+		# 而它的 lambda 捕获已被释放，点了就是「Lambda capture was freed」＋毫无反应
+		_grid.remove_child(child)
 		child.queue_free()
 	# 已解锁的排前面：新号只有一位英雄，混在二十位灰卡里根本找不到（同源端）
 	var open_list: Array = []
@@ -200,7 +236,9 @@ func _hero_card(h: HeroData) -> Control:
 	var card := Button.new()
 	UI.wire_click(card)
 	card.custom_minimum_size = Vector2(CARD_W, CARD_H)
-	card.focus_mode = Control.FOCUS_NONE
+	# 桌面键盘可达：英雄卡恢复焦点；触屏保持 NONE 防误触焦点环
+	card.focus_mode = Control.FOCUS_NONE if DisplayServer.is_touchscreen_available() \
+			else Control.FOCUS_ALL
 	card.clip_contents = true
 	card.add_theme_stylebox_override("normal",
 			UI.stylebox(UI.SUNKEN, UI.R_LG, border, border_w, 0))
@@ -208,6 +246,9 @@ func _hero_card(h: HeroData) -> Control:
 			UI.stylebox(UI.CARD_BG, UI.R_LG, Color(tint, 0.95), 2, 0))
 	card.add_theme_stylebox_override("pressed",
 			UI.stylebox(UI.SELECTED, UI.R_LG, UI.GOLD, 2, 0))
+	# 焦点环：金色 2px，和按钮焦点环同一语言
+	card.add_theme_stylebox_override("focus",
+			UI.stylebox(Color(0, 0, 0, 0), UI.R_LG, UI.GOLD_BRIGHT, 3, 0))
 
 	var art := _hero_art(h.id)
 	if art != null:
@@ -300,6 +341,7 @@ func _hero_card(h: HeroData) -> Control:
 
 func _fill_detail() -> void:
 	for child in _detail.get_children():
+		_detail.remove_child(child)
 		child.queue_free()
 
 	if _selected == null:
@@ -358,29 +400,26 @@ func _fill_detail() -> void:
 			UI.FS_SMALL, UI.TEXT_DIM))
 	_detail.add_child(UI.hsep())
 
-	_detail.add_child(UI.label(Locale.t("difficulty.select", {}, "Select Difficulty"),
-			UI.FS_TINY, UI.GOLD))
 	# 四档难度，与源端 AIDifficulty 一一对应（simple/normal/hard/abyss）
-	var diff_row := UI.hbox(6)
 	var diff_names := [
 		Locale.t("difficulty.easy", {}, "Easy"),
 		Locale.t("difficulty.normal", {}, "Normal"),
 		Locale.t("difficulty.hard", {}, "Hard"),
 		Locale.t("difficulty.extreme", {}, "Extreme"),
 	]
-	for i in diff_names.size():
-		var b := UI.button(diff_names[i], UI.FS_SMALL)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if i == _difficulty:
-			b.add_theme_stylebox_override("normal",
-					UI.stylebox(Color(UI.GOLD, 0.28), 8, UI.GOLD, 1, 10))
-		b.pressed.connect(func() -> void:
-			_difficulty = i
-			SaveData.set_setting("difficulty", i)
-			_rebuild())
-		diff_row.add_child(b)
-	_detail.add_child(diff_row)
-
+	if _difficulty_row != null:
+		for ch in _difficulty_row.get_children():
+			_difficulty_row.remove_child(ch)
+			ch.queue_free()
+		for i in diff_names.size():
+			var b := UI.filter_chip(diff_names[i], i == _difficulty)
+			b.custom_minimum_size = Vector2(44, UI.touch_min_h(34))
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.pressed.connect(func() -> void:
+				_difficulty = i
+				SaveData.set_setting("difficulty", i)
+				_rebuild())
+			_difficulty_row.add_child(b)
 	# 推荐档标记：让玩家知道这是「按你的水平算出来的对手」，顺带解释难度为什么会变
 	if _recommended >= 0 and _recommended < diff_names.size():
 		var rec := UI.label("· " + Locale.t("difficulty.recommended", {}, "Recommended") +
@@ -394,7 +433,12 @@ func _fill_footer() -> void:
 	if _footer == null:
 		return
 	for child in _footer.get_children():
+		if child == _difficulty_row:
+			continue
+		_footer.remove_child(child)
 		child.queue_free()
+	if _difficulty_row != null and _difficulty_row.get_parent() == _footer:
+		_footer.move_child(_difficulty_row, 0)
 	if _selected == null:
 		return
 	_start_btn = UI.primary_button(Locale.t("home.btn_battle", {}, "Battle"))
@@ -403,7 +447,7 @@ func _fill_footer() -> void:
 	_footer.add_child(_start_btn)
 
 	# 联机入口：走正式后台匹配，3 秒没真人自动降级为 AI（不另开错误页）
-	var pk_btn := UI.button(Locale.t("home.btn_pk", {}, "Ranked Match / PvP"), UI.FS_BODY)
+	var pk_btn := UI.accent_button(Locale.t("home.btn_pk", {}, "Ranked Match / PvP"), "jade", UI.FS_BODY)
 	pk_btn.custom_minimum_size = Vector2(0, 44)
 	pk_btn.pressed.connect(_start_pk)
 	_footer.add_child(pk_btn)
@@ -502,7 +546,11 @@ func _start_pk() -> void:
 
 
 func _rebuild() -> void:
+	# 先让这一帧的输入派发走完，再拆页面：在 pressed 回调里同步 remove_child
+	# 正在发信号的那个按钮，Godot 会报 "Lambda capture was freed" 并把这次点击吃掉
+	await get_tree().process_frame
 	for child in content.get_children():
+		content.remove_child(child)
 		child.queue_free()
 	await get_tree().process_frame
 	_build()
