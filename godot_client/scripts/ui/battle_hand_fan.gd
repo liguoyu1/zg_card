@@ -20,6 +20,9 @@ var card_h: float = 203.0
 var lifted: CardView = null
 
 var _step := 0.0
+## 视觉居中补偿：手牌区右侧有左下角英雄块占位时，把整排牌往左推半个英雄块宽，
+## 让 4~6 张这种「铺得开」的手牌回到屏幕视觉中心；张数多到铺满时自动退回 0。
+var center_bias: float = 0.0
 ## 选中牌的上浮比例：用户要求「高出其他牌 10% 牌高左右」，配合 CardView 的金边高亮，
 ## 一眼就能看出当前点的是哪一张。
 const LIFT_RATIO := 0.10
@@ -69,6 +72,9 @@ func layout_cards() -> void:
 	var x0 := (avail - span) * 0.5
 	if span > avail:
 		x0 = 0.0
+	elif center_bias > 0.0:
+		# 只补可用空间允许的偏移量，绝不把最左边一张推出容器
+		x0 -= minf(center_bias, x0)
 	var y := (size.y - card_h) * 0.5
 	var lift_off := card_h * LIFT_RATIO
 	for i in n:

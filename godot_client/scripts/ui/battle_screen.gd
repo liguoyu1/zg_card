@@ -503,7 +503,7 @@ func _bottom_row() -> Control:
 	# 否则这里多算的 200 会让 _layout_rows 把余量留给手牌带，牌上方出现一条空隙。
 	row.custom_minimum_size = Vector2(0, 0)
 	var hb := _hero_block(_my_panel, true)
-	hb.custom_minimum_size = Vector2(340, 80)
+	hb.custom_minimum_size = Vector2(HERO_BLOCK_W, 80)
 	hb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	hb.size_flags_vertical = Control.SIZE_SHRINK_END
 	row.add_child(hb)
@@ -518,6 +518,7 @@ func _bottom_row() -> Control:
 	var fan := preload("res://scripts/ui/battle_hand_fan.gd").new()
 	_hand_row = fan
 	fan.name = "HandFan"
+	fan.set("center_bias", (HERO_BLOCK_W + 10.0) * 0.5)
 	fan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fan.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hand_box.add_child(fan)
@@ -549,7 +550,7 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	# 我方英雄移到左下角后走两行（上行身份、下行能量豆/牌手），需要比单行 HUD 更高
 	if mine:
 		shell.set("force_h", 80.0)
-		shell.custom_minimum_size = Vector2(340, 80)
+		shell.custom_minimum_size = Vector2(HERO_BLOCK_W, 80)
 	shell.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(box)
@@ -2110,7 +2111,9 @@ func _refresh_hand() -> void:
 
 
 ## 牌底到英雄面板的呼吸位（手牌区高度 = 牌高 + 该余量）。
-const HAND_BREATH := 6.0
+const HAND_BREATH := 10.0
+## 左下角英雄块宽度（手牌区据此让位，手牌再按半宽回补视觉居中）
+const HERO_BLOCK_W := 340.0
 
 ## 手牌区能拿到的最大高度。
 ## 2026-12-27：旧实现有 _hand_cap_for 按张数分档（满手压到 140 → 牌只有 83 宽），
@@ -2142,7 +2145,7 @@ func _sync_hand_height(card_h: float, n: int = 1) -> void:
 ## 张数多/屏窄时靠 HandFan 的重叠解决（炉石同款），只有重叠到极限仍放不下才小幅缩牌。
 func _hand_size_for(n: int) -> Vector2:
 	# 扣掉：左右边距 24 + 左下角英雄块 340 + 行间距 10 + 余量 6
-	var vw := get_viewport_rect().size.x - 24.0 - 340.0 - 10.0 - 6.0
+	var vw := get_viewport_rect().size.x - 24.0 - HERO_BLOCK_W - 10.0 - 6.0
 	var max_h := _hand_max_height()
 	var w: float = CardView.SIZE_HAND.x
 	# 高度不够（矮屏）：按高度反推宽度
