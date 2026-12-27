@@ -14,7 +14,9 @@ extends Control
 
 const RING_W := 4.5
 const EDGE_PAD := 2.0
-const MAX_R := 27.0
+## 环可以画得比控件高：midline 行高 60，环直径 66 上下各溢出 3px 到行间缝隙里，
+## 不去挤战场/手牌的高度（行高一动，手牌就没空间了）。
+const MAX_R := 33.0
 const FLOW_BLOCK := 12
 const FLOW_STEP := 3.0
 
@@ -31,7 +33,7 @@ var _label: Label = null
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process(true)
-	_label = UI.label("", 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_label = UI.label("", 31, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label.add_theme_constant_override("outline_size", 5)
@@ -50,7 +52,7 @@ func _relayout() -> void:
 	if _label == null:
 		return
 	var r := _ring_radius()
-	var w := 60.0
+	var w := 66.0
 	_label.position = Vector2(r + EDGE_PAD - w * 0.5, 0.0)
 	_label.size = Vector2(w, size.y)
 
