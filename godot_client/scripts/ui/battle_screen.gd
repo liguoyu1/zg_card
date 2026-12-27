@@ -434,7 +434,8 @@ func _build_ui() -> void:
 	#   ③ 操作 HUD：贴着回合计时，一行放下「回合数 / 倒计时 / 引信 / 结束回合 / 暂停」。
 	# 战斗日志与退出从 HUD 里拿出去，放右上角独立入口——职责不同，就不该共用一条带。
 	root.add_theme_constant_override("separation", 8)
-	root.alignment = BoxContainer.ALIGNMENT_CENTER
+	# 余量由两片战场 EXPAND 吸收，root 不再做垂直居中（否则余量变成上下留白）
+	root.alignment = BoxContainer.ALIGNMENT_BEGIN
 	# 任何一行（手牌/底栏/英雄条）的最小尺寸变化都重新分配战场高度，
 	# 避免「布局时字号还没量稳 -> 稍后长高几像素 -> 底栏被挤出视口」
 	root.minimum_size_changed.connect(_schedule_layout_rows)
@@ -495,11 +496,23 @@ func _top_row() -> Control:
 ## 用户的关键意见：英雄说明不要横贯整条，把它挪到英雄头像右面（并入 HUD），
 ## 让出的中间空间全部给手牌——手牌才能整张放大，并且整体下移贴近拇指。
 func _bottom_row() -> Control:
+	# 2026-12-27 用户意见：我方英雄头像/介绍/能量条挪到**左下角**，和手牌同一条；
+	# 中间只留回合计时与按钮，手牌区因此可以整体上移贴近战场（去掉中间的大空隙）。
+	var row := UI.hbox(10)
+	# 不写死最小高：整行高度由「手牌区（牌高 + 呼吸）」与英雄块取大者决定，
+	# 否则这里多算的 200 会让 _layout_rows 把余量留给手牌带，牌上方出现一条空隙。
+	row.custom_minimum_size = Vector2(0, 0)
+	var hb := _hero_block(_my_panel, true)
+	hb.custom_minimum_size = Vector2(340, 80)
+	hb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	hb.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.add_child(hb)
+
 	var hand_box := Control.new()
 	_hand_scroll = hand_box
 	hand_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hand_box.clip_contents = false
-	hand_box.custom_minimum_size = Vector2(0, 200)
+	hand_box.custom_minimum_size = Vector2(0, 210)
 	# 手牌区不再用 ScrollContainer（纵向滚动会把手牌高度压扁、卡图缩成一条），
 	# 改成普通容器 + HandFan 自己排布：牌尺寸不缩，放不下才重叠。
 	var fan := preload("res://scripts/ui/battle_hand_fan.gd").new()
@@ -509,7 +522,8 @@ func _bottom_row() -> Control:
 	fan.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hand_box.add_child(fan)
 	fan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	return hand_box
+	row.add_child(hand_box)
+	return row
 
 
 ## 英雄区：头像 + 名字/学派 + 法力 + 血甲 + 牌库/手牌 + 技能。
@@ -532,6 +546,10 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	# 高度由 battle_hero_panel.gd 按屏高锁定（紧凑 48 / 宽松 92）；这里的初值保持一致，
 	# 避免脚本 _ready 覆盖前的首帧用旧值把布局顶高。
 	shell.custom_minimum_size = Vector2(0, 56 if get_viewport_rect().size.y <= 760.0 else 92)
+	# 我方英雄移到左下角后走两行（上行身份、下行能量豆/牌手），需要比单行 HUD 更高
+	if mine:
+		shell.set("force_h", 80.0)
+		shell.custom_minimum_size = Vector2(340, 80)
 	shell.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(box)
@@ -560,13 +578,7 @@ func _midline() -> Control:
 	var row := UI.hbox(10)
 	row.custom_minimum_size = Vector2(0, 52)
 
-	# 左：我方英雄（头像 + 名字/血量/能量豆/牌库/手牌），说明就贴在头像右面
-	var hb := _hero_block(_my_panel, true)
-	hb.custom_minimum_size = Vector2(476, 0)
-	hb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(hb)
-
+	# 英雄信息已挪到左下角（见 _bottom_row），这里只留「回合/倒计时」和「按钮」两组。
 	row.add_child(_hud_spacer())
 
 	# 中：第 N 回合 / 你的回合 / 倒计时 / 引信——自成一小块，与英雄和按钮互不牵连
@@ -941,7 +953,9 @@ func _make_zone() -> PanelContainer:
 	# 一行弱化提示（见 _refresh_board）。zone 仍是完整的放置/裁剪区域，高度不变。
 	zone.add_theme_stylebox_override("panel", UI.stylebox(Color(0.10, 0.13, 0.18, 0.10), 12,
 			Color(0, 0, 0, 0), 0, 4))
-	zone.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# EXPAND：两片战场把整页的剩余高度吃干净，底部手牌带才能紧贴战场。
+	# 之前是 SHRINK_CENTER，VBox 把余量留在中间，就出现「战场和手牌之间一大条空白」。
+	zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	zone.custom_minimum_size = Vector2(0, 140)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1806,16 +1820,9 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 		# 短屏紧凑条：敌我完全同一套组件 —— 法力水晶、速览文字、英雄技能名；
 		# 对手额外在条内展示「可见的手牌背」，不再因为高度紧就把对手显示砍没。
 		if mine:
-			# 2026-12-27 用户指出「我方看不到能量豆」：上一版为我方省宽度把 10 颗水晶
-			# 换成了「法3/10」一行字，敌我有 10 颗我才只有文字，本局能打几张牌全靠估。
-			# 现在敌我同规格：都画 10 颗水晶，牌库/手牌缩成短标签让位。
-			name_line.add_child(_mana_pips(p))
-			var q := UI.label("牌%d·手%d" % [deck_left, p.hand.size()],
-					UI.FS_TINY, Color("#ffb3a7") if deck_left <= 5 else UI.GOLD)
-			q.clip_text = true
-			q.custom_minimum_size = Vector2(72, 0)
-			q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			name_line.add_child(q)
+			# 我方英雄在左下角走两行：上行只放身份（名字/昵称/血量），
+			# 能量豆与牌库/手牌挪到下行（见函数末尾），一行塞不下 10 颗水晶。
+			pass
 		else:
 			var roomy_w := vp_hero.x >= 760.0
 			var quick_col := Color("#ffb3a7") if deck_left <= 5 else UI.GOLD
@@ -1844,6 +1851,17 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	row.add_child(name_line)
 	box.add_child(row)
 	if compact_hero:
+		if mine:
+			# 左下角第二行：10 颗法力水晶（当前可用亮蓝 / 未充能深蓝）+ 牌库·手牌
+			var r2 := UI.hbox(8)
+			r2.add_child(_mana_pips(p))
+			var q := UI.label("牌%d·手%d" % [deck_left, p.hand.size()],
+					UI.FS_TINY, Color("#ffb3a7") if deck_left <= 5 else UI.GOLD)
+			q.clip_text = true
+			q.custom_minimum_size = Vector2(76, 0)
+			q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			r2.add_child(q)
+			box.add_child(r2)
 		return
 
 	var info := " · ".join([
@@ -2069,6 +2087,7 @@ func _refresh_hand() -> void:
 	# 牌窄到 100 以下时不再画规则描述：手机上那行字实际只有几 px，
 	# 既看不清又挤掉卡名与身材。场上牌同样是这个理由关掉描述。
 	var show_desc := hand_size.x >= 100.0
+	var lift: CardView = null
 	for c in me.hand:
 		var view := CardView.new()
 		view.setup(c, "hand", show_desc)
@@ -2076,8 +2095,13 @@ func _refresh_hand() -> void:
 		view.mana_available = me.mana if engine.is_my_turn(_my_pid) else -1
 		view.playable = engine.can_play(_my_pid, c) or _selected_card_uid == c.uid
 		view.selected = _selected_card_uid == c.uid
+		if view.selected:
+			lift = view
 		view.clicked.connect(_on_hand_clicked)
 		_hand_row.add_child(view)
+	# 选中那张交给 HandFan：它会把这行牌整体上抬 10% 牌高并压到最上层
+	if _hand_row.has_method("set_lifted"):
+		_hand_row.call("set_lifted", lift)
 	if _hand_row.has_method("layout_cards"):
 		_hand_row.call("layout_cards")
 		# 首帧 hand_box 还没被父容器量过（size 为 0/旧值），立刻排会算错位置；
@@ -2086,7 +2110,7 @@ func _refresh_hand() -> void:
 
 
 ## 牌底到英雄面板的呼吸位（手牌区高度 = 牌高 + 该余量）。
-const HAND_BREATH := 16.0
+const HAND_BREATH := 6.0
 
 ## 手牌区能拿到的最大高度。
 ## 2026-12-27：旧实现有 _hand_cap_for 按张数分档（满手压到 140 → 牌只有 83 宽），
@@ -2117,7 +2141,8 @@ func _sync_hand_height(card_h: float, n: int = 1) -> void:
 ## 手牌尺寸：**牌尺寸不再随张数缩**，先给满设计稿 126×203；
 ## 张数多/屏窄时靠 HandFan 的重叠解决（炉石同款），只有重叠到极限仍放不下才小幅缩牌。
 func _hand_size_for(n: int) -> Vector2:
-	var vw := get_viewport_rect().size.x - 24.0 - 248.0 - 10.0 - 6.0
+	# 扣掉：左右边距 24 + 左下角英雄块 340 + 行间距 10 + 余量 6
+	var vw := get_viewport_rect().size.x - 24.0 - 340.0 - 10.0 - 6.0
 	var max_h := _hand_max_height()
 	var w: float = CardView.SIZE_HAND.x
 	# 高度不够（矮屏）：按高度反推宽度

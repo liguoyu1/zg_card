@@ -20,6 +20,9 @@ var card_h: float = 203.0
 var lifted: CardView = null
 
 var _step := 0.0
+## 选中牌的上浮比例：用户要求「高出其他牌 10% 牌高左右」，配合 CardView 的金边高亮，
+## 一眼就能看出当前点的是哪一张。
+const LIFT_RATIO := 0.10
 
 
 func _notification(what: int) -> void:
@@ -30,6 +33,14 @@ func _notification(what: int) -> void:
 func set_card_size(w: float, h: float) -> void:
 	card_w = w
 	card_h = h
+	layout_cards()
+
+
+## 设置/取消被抬起的牌（选中态）。传 null 即全部落回基线。
+func set_lifted(cv: CardView) -> void:
+	if lifted == cv:
+		return
+	lifted = cv
 	layout_cards()
 
 
@@ -59,9 +70,12 @@ func layout_cards() -> void:
 	if span > avail:
 		x0 = 0.0
 	var y := (size.y - card_h) * 0.5
+	var lift_off := card_h * LIFT_RATIO
 	for i in n:
 		var cv := cards[i]
-		cv.position = Vector2(x0 + step * float(i), y)
+		# 选中那张整张上浮 10% 牌高（容器不裁剪，允许露出到手牌带上方）
+		var up := lift_off if cv == lifted else 0.0
+		cv.position = Vector2(x0 + step * float(i), y - up)
 		cv.size = Vector2(card_w, card_h)
 		cv.custom_minimum_size = Vector2(card_w, card_h)
 		cv.pivot_offset = Vector2(card_w, card_h) * 0.5

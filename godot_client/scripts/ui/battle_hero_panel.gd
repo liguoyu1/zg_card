@@ -8,7 +8,13 @@ extends Control
 const MAX_H_COMPACT := 56.0
 const MAX_H_ROOMY := 92.0
 
+## 调用方强制指定高度（>0 生效）。左下角的两行英雄块需要比单行 HUD 更高的高度，
+## 但它的宽度/行数由 battle_screen 决定，这里只负责不把子内容高度传导给父级。
+var force_h: float = 0.0
+
 func _target_h() -> float:
+	if force_h > 0.0:
+		return force_h
 	if get_viewport() == null:
 		return MAX_H_COMPACT
 	return MAX_H_COMPACT if get_viewport_rect().size.y <= 760.0 else MAX_H_ROOMY
