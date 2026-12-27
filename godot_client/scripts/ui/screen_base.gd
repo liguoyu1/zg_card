@@ -155,17 +155,15 @@ func topbar(title_text: String, back_to: String = "menu") -> HBoxContainer:
 
 
 func toast(text: String) -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 100
-	add_child(layer)
+	var root := UI.overlay_root(self, false)
 	var box := UI.panel(UI.PANEL, 10, UI.GOLD_DIM)
 	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	box.position = Vector2(-140, 22)
 	box.custom_minimum_size = Vector2(280, 0)
 	var l := UI.label(text, UI.FS_BODY, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	box.add_child(l)
-	layer.add_child(box)
+	root.add_child(box)
 	var tween := create_tween()
 	tween.tween_interval(UI.motion_duration(1.4))
 	tween.tween_property(box, "modulate:a", 0.0, UI.motion_duration(0.4))
-	tween.tween_callback(func() -> void: layer.queue_free())
+	tween.tween_callback(func() -> void: root.queue_free())

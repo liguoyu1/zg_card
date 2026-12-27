@@ -1045,7 +1045,7 @@ func _show_support() -> void:
 	box.add_child(row)
 
 
-func _submit_support(message: String, contact: String, layer: CanvasLayer, btn: Button) -> void:
+func _submit_support(message: String, contact: String, layer: Control, btn: Button) -> void:
 	if message.strip_edges() == "":
 		toast(Locale.t("support.message_hint", {}, "Message required"))
 		return
@@ -1084,12 +1084,10 @@ func _do_delete_account() -> void:
 		toast(Locale.t("matchmaking.error", {}, "Network unavailable"))
 
 
-## 通用弹层：CanvasLayer + 遮罩 + 居中面板，box 通过 meta 交回调用方填内容
+## 通用弹层：页面内 full-rect 容器 + 遮罩 + 居中面板，box 通过 meta 交回调用方填内容
 func _overlay(layer_index: int, min_width: float = 340.0,
-		ceremonial: bool = false) -> CanvasLayer:
-	var layer := CanvasLayer.new()
-	layer.layer = layer_index
-	add_child(layer)
+		ceremonial: bool = false) -> Control:
+	var layer := UI.overlay_root(self)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.5)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1199,9 +1197,7 @@ func debug_news() -> void:
 
 
 func _show_news() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 110
-	add_child(layer)
+	var layer := UI.overlay_root(self)
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.86)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

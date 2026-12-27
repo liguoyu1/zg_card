@@ -5,7 +5,7 @@
 ## 与 Flutter 的差别：那边「开始训练」是 TODO，这里真的按训练关难度开一局，胜利即记通关并给勋章。
 extends ScreenBase
 
-var _overlay: CanvasLayer = null
+var _overlay: Control = null
 var _list_box: VBoxContainer
 
 
@@ -163,25 +163,23 @@ func _start_battle(training_id: String) -> void:
 	})
 
 
-func _make_overlay(title_text: String) -> CanvasLayer:
-	var layer := CanvasLayer.new()
-	layer.layer = 90
-	add_child(layer)
+func _make_overlay(title_text: String) -> Control:
+	var root := UI.overlay_root(self)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(dim)
+	root.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(center)
+	root.add_child(center)
 	var panel := UI.panel(UI.PANEL, 16, UI.GOLD_DIM)
 	panel.custom_minimum_size = Vector2(560, 0)
 	center.add_child(panel)
 	var body := UI.vbox(14)
 	panel.add_child(body)
 	body.add_child(UI.title(title_text, UI.FS_H3, UI.GOLD))
-	layer.set_meta("body", body)
-	return layer
+	root.set_meta("body", body)
+	return root
 
 
 func _close_overlay() -> void:

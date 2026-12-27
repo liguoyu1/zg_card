@@ -61,10 +61,11 @@ func buy_gems(sku: String) -> Dictionary:
 	# Xsolla：要登录态 + JWT，匿名设备账号也能买
 	if not Api.has_account():
 		return {"ok": false, "reason": "login"}
-	# 游客/匿名设备账号不放行网银通道：源端只让「注册且带邮箱」的账号付款，
-	# 出问题才有可追溯的账单主体。iOS 走 App Store 匿名会话，不受这条限制。
-	if not Api.has_paid_account():
-		return {"ok": false, "reason": "need_account"}
+	# 这里刻意不再用本地 email 做前置判断：账号邮箱以服务端为准。
+	# 本地 account.json 可能是旧缓存（换过账号、绑过又解绑），拿它挡单会出现
+	# 「库里明明有邮箱、客户端却一直弹需要注册」。服务端 /payment/create-token
+	# 会自己校验 email，缺了会返回 "Registered email account required"，
+	# 下面按错误码映射成 need_account，安全性没有放松。
 	# F3：一次性 nonce 在发起支付前生成——它只存本地存档，不发给别人；
 	# 支付回跳页会原样带回来，mfPayReturn/postMessage 通知必须带同一个值
 	# 才算可信（伪造通知拿不到它）。

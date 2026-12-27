@@ -117,22 +117,20 @@ func _hero_cell(h: HeroData) -> Control:
 
 ## 详情：立绘 + 职阶 / 血量 / 英雄技能 / 生平。一个人看全，不跳页。
 func _show_hero(h: HeroData) -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 112
-	add_child(layer)
+	var root := UI.overlay_root(self)
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.86)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	layer.add_child(dim)
+	root.add_child(dim)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed:
-			layer.queue_free())
+			root.queue_free())
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(center)
+	root.add_child(center)
 
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 24))
@@ -184,6 +182,6 @@ func _show_hero(h: HeroData) -> void:
 	close_row.alignment = BoxContainer.ALIGNMENT_END
 	col.add_child(UI.vspace(4))
 	var close := UI.ghost_button(Locale.t("common.close", {}, "Close"))
-	close.pressed.connect(func() -> void: layer.queue_free())
+	close.pressed.connect(func() -> void: root.queue_free())
 	close_row.add_child(close)
 	col.add_child(close_row)

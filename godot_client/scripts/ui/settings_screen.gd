@@ -14,25 +14,36 @@ const SIDE_W := 452
 func _build() -> void:
 	content.add_child(topbar(Locale.t("general.settings", {}, "Settings")))
 
-	var body := UI.hbox(18)
+	# 关于区/统计/法律按钮合计高度 > 720p；包一层纵向滚动，保证所有页面可达。
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
+
+	var narrow := narrow() if has_method("narrow") else get_viewport_rect().size.x < 760
+	var body: BoxContainer = UI.vbox(14) if narrow else UI.hbox(18)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(body)
 
 	var left := UI.vbox(14)
-	left.custom_minimum_size = Vector2(SIDE_W, 0)
+	left.custom_minimum_size = Vector2(0, 0) if narrow else Vector2(SIDE_W, 0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_child(_account_panel())
 	left.add_child(_language_panel())
-	left.add_child(_spacer())
+	left.add_child(_feedback_panel())
+	if not narrow:
+		left.add_child(_spacer())
 	body.add_child(left)
 
 	var right := UI.vbox(14)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_child(_audio_panel())
-	right.add_child(_feedback_panel())
 	right.add_child(_about_panel())
-	right.add_child(_spacer())
+	if not narrow:
+		right.add_child(_spacer())
 	body.add_child(right)
-
-	content.add_child(body)
 
 
 func _spacer() -> Control:
@@ -77,8 +88,8 @@ func _account_panel() -> Control:
 		row.add_child(_spacer_h())
 		box.add_child(row)
 
-		var del := UI.ghost_button(Locale.t("home.delete_account", {}, "Delete account"))
-		del.add_theme_color_override("font_color", Color(UI.BLOOD, 0.9))
+		var del := UI.accent_button(Locale.t("home.delete_account", {}, "Delete account"),
+				"danger", UI.FS_SMALL)
 		del.pressed.connect(func() -> void: _confirm_delete())
 		box.add_child(del)
 	else:
@@ -111,16 +122,14 @@ func _net_status() -> Control:
 
 
 func _confirm_delete() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 110
-	add_child(layer)
+	var root := UI.overlay_root(self)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(dim)
+	root.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(center)
+	root.add_child(center)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 26))
 	var box := UI.vbox(14)
@@ -136,12 +145,12 @@ func _confirm_delete() -> void:
 	var row := UI.hbox(10)
 	row.alignment = BoxContainer.ALIGNMENT_END
 	var no := UI.ghost_button(Locale.t("common.cancel", {}, "Cancel"), UI.FS_BODY)
-	no.pressed.connect(func() -> void: layer.queue_free())
+	no.pressed.connect(func() -> void: root.queue_free())
 	row.add_child(no)
-	var yes := UI.button(Locale.t("home.delete_account_confirm_btn", {}, "Delete permanently"), UI.FS_SMALL)
-	yes.add_theme_color_override("font_color", UI.BLOOD)
+	var yes := UI.accent_button(Locale.t("home.delete_account_confirm_btn", {}, "Delete permanently"),
+			"danger", UI.FS_SMALL)
 	yes.pressed.connect(func() -> void:
-		layer.queue_free()
+		root.queue_free()
 		_do_delete())
 	row.add_child(yes)
 	box.add_child(row)
@@ -236,9 +245,10 @@ func _consent_row() -> Control:
 	row.add_child(col)
 	var toggle := CheckButton.new()
 	toggle.button_pressed = SaveData.consent_granted()
-	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.focus_mode = Control.FOCUS_NONE if DisplayServer.is_touchscreen_available() else Control.FOCUS_ALL
 	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	toggle.custom_minimum_size = Vector2(56, 44)
 	toggle.toggled.connect(func(on: bool) -> void:
 		Analytics.set_consent(on))
 	UI.wire_click(toggle)
@@ -256,9 +266,10 @@ func _switch_row(key: String, text: String, hint: String) -> Control:
 
 	var toggle := CheckButton.new()
 	toggle.button_pressed = bool(SaveData.get_setting(key, true))
-	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.focus_mode = Control.FOCUS_NONE if DisplayServer.is_touchscreen_available() else Control.FOCUS_ALL
 	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	toggle.custom_minimum_size = Vector2(56, 44)
 	toggle.toggled.connect(func(on: bool) -> void:
 		SaveData.set_setting(key, on)
 		if key == "vibrate" and on:

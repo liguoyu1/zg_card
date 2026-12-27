@@ -21,8 +21,9 @@ var _rarity: String = "all"
 var _list_box: VBoxContainer
 var _gold_val: Label
 var _gems_val: Label
-var _overlay: CanvasLayer = null
+var _overlay: Control = null
 var _purchasing := false
+var _purchasing_since := 0
 
 
 func _build() -> void:
@@ -383,9 +384,13 @@ func _build_gems() -> void:
 
 
 func _on_buy_gems(sku: String) -> void:
-	if _purchasing:
+	# 购买流程一旦卡在网络里再也回不来，_purchasing 会永久为 true，
+	# 之后每次点击都被这行静默吃掉——玩家看到的就是「点购买毫无反应」。
+	# 所以超过 30s 视为上一次已死，允许重试。
+	if _purchasing and Time.get_ticks_msec() - _purchasing_since < 30000:
 		return
 	_purchasing = true
+	_purchasing_since = Time.get_ticks_msec()
 	var res: Dictionary = await Iap.buy_gems(sku)
 	_purchasing = false
 	match str(res.get("reason", "")):
@@ -914,30 +919,28 @@ func _claim_checkin(btn: Button) -> void:
 ##      CanvasLayer 里后加的节点在上层，那层按钮把弹窗内的按钮点击全吞了，
 ##      连「取消」都点不到。现在改成遮罩自己接点击：遮罩在 panel 之前，
 ##      panel 在上面正常吃事件，点空白才关。
-func _make_overlay(title_text: String) -> CanvasLayer:
+func _make_overlay(title_text: String) -> Control:
 	_close_overlay()
-	var layer := CanvasLayer.new()
-	layer.layer = 90
-	add_child(layer)
+	var root := UI.overlay_root(self)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
 			_close_overlay())
-	layer.add_child(dim)
+	root.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_PASS
-	layer.add_child(center)
+	root.add_child(center)
 	var panel := UI.dialog_panel(520.0)
 	center.add_child(panel)
 	var body := UI.vbox(14)
 	panel.add_child(body)
 	body.add_child(UI.title(title_text, UI.FS_H3, UI.GOLD))
-	layer.set_meta("body", body)
-	_overlay = layer
-	return layer
+	root.set_meta("body", body)
+	_overlay = root
+	return root
 
 
 func _close_overlay() -> void:

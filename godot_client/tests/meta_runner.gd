@@ -886,13 +886,30 @@ func _test_shop_overlay() -> void:
 	await get_tree().process_frame
 	shop.call("_prompt_account", "T", "D")
 	await get_tree().process_frame
-	var layer: CanvasLayer = shop.get("_overlay")
+	var layer: Control = shop.get("_overlay")
 	check(layer != null, "账号提示弹窗没有记到 _overlay，_close_overlay 会是 no-op")
 	if layer == null:
 		shop.queue_free()
 		return
-	# 只有遮罩 + 居中容器两层；多出来的全屏按钮会盖住面板吞掉点击
-	check(layer.get_child_count() == 2, "overlay 结构不对（%d 层）" % layer.get_child_count())
+	# 结构（现行）：_overlay 自己就是撑满视口的 root Control，其下两层 = 遮罩 + 居中容器。
+	# 早期版本是 CanvasLayer → root → 两层，CanvasLayer 在 content_scale 真机上不跟随
+	# viewport 变换，弹窗会「生成成功但屏幕上看不见」，所以整段被删掉了。
+	check(layer is Control, "overlay 应是 Control（不能是 CanvasLayer）")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var vp_sz: Vector2 = shop.get_viewport_rect().size
+	check(layer.size.distance_to(vp_sz) < 2.0,
+			"overlay 应铺满视口，实际 %s vs %s" % [layer.size, vp_sz])
+	check(layer.get_child_count() == 2, "overlay 下应只有遮罩 + 居中容器（%d 层）"
+			% layer.get_child_count())
+	if layer.get_child_count() >= 2:
+		var dim_ctl: Control = layer.get_child(0)
+		var center_ctl: Control = layer.get_child(1)
+		check(dim_ctl.size.distance_to(vp_sz) < 2.0,
+				"遮罩应铺满视口，实际 %s" % dim_ctl.size)
+		check(center_ctl.size.distance_to(vp_sz) < 2.0,
+				"居中容器应铺满视口，实际 %s" % center_ctl.size)
+		check(layer.z_index > 0, "overlay 需高 z_index 才压得住页面内容")
 	var body: VBoxContainer = layer.get_meta("body")
 	var row := body.get_child(body.get_child_count() - 1) as HBoxContainer
 	check(row != null and row.get_child_count() == 2, "账号弹窗应有取消 / 登录两个按钮")
@@ -900,6 +917,16 @@ func _test_shop_overlay() -> void:
 		(row.get_child(0) as Button).pressed.emit()
 		await get_tree().process_frame
 		check(shop.get("_overlay") == null, "点取消后弹窗没关掉（按钮点击无效）")
+	# headless 的 DisplayServer 是 dummy：Viewport.push_input 的 GUI 拾取恒返回
+	# 空（真机已实测点击有效），这里只校验按钮的命中矩形与遮罩不重叠的几何前提。
+	var body3: VBoxContainer = layer.get_meta("body")
+	var row3 := body3.get_child(body3.get_child_count() - 1) as HBoxContainer
+	for btn in row3.get_children():
+		var b3 := btn as Button
+		check(b3 != null and b3.mouse_filter != Control.MOUSE_FILTER_IGNORE,
+				"弹窗按钮应可拾取，不能被设成 IGNORE")
+		check(b3.get_global_rect().size.x > 20.0 and b3.get_global_rect().size.y > 20.0,
+				"弹窗按钮命中区过小：%s" % b3.get_global_rect())
 	shop.queue_free()
 	await get_tree().process_frame
 

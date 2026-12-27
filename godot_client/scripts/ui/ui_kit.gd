@@ -1529,6 +1529,25 @@ static func product_card(kind: String, headline: String, sub: String, badge: Str
 	return {"card": panel, "button": btn}
 
 
+## 在当前页面（Control）上铺一层撑满视口的弹层容器，用来承托弹窗/遮罩。
+##
+## 为什么不用 CanvasLayer：CanvasLayer 在 `content_scale_mode=canvas_items` 的
+## 真机上不跟随 viewport 的 2D 变换，逻辑尺寸被当成物理像素画在左上角，
+## 加上它本身不是 Control、直接子节点拿不到父 rect，实际表现就是
+## "弹窗建出来了、日志里有、屏幕上什么都没有"（Pixel 6a 实测）。
+## 改成挂在页面 Control 上 + FULL_RECT + 高 z_index，布局和渲染都走同一套坐标系。
+static func overlay_root(host: Control, block_input: bool = true) -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 容器本身必须 IGNORE。用 STOP 时它是全屏可拾取控件，真机上出现过
+	# 「弹窗画出来了、里面按钮全点不动」——事件被这层容器吞在自己的区域里。
+	# 拦截点击是遮罩（ColorRect, STOP）的职责，容器只负责撑满视口+抬层级。
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.z_index = 200
+	host.add_child(root)
+	return root
+
+
 ## 现金档商品卡（横版）：左侧图标+数量+副标题，右侧价格按钮。
 ## 用于钻石充值——它卖的是「用真钱买的东西」，要和金币兑换区分开，
 ## 所以给足卡片体量；横排让 260 宽档位里左侧信息与右侧按钮各占一半，
