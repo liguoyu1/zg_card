@@ -572,95 +572,90 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 
 
 func _midline() -> Control:
-	# 2026-12-27 用户第二轮纠正：中间那条通栏外框去掉。
-	# 「元素之间越独立越好排」——左＝我方英雄胶囊，中＝回合计时胶囊，右＝操作组
-	# （按钮本身就有底色，不再外套一层底板）。三块各自浮在战场上，中间由弹性空白
-	# 分开，改任何一块都不会牵动另外两块，也不会再出现「一条框把一切框死」。
-	var row := UI.hbox(10)
-	row.custom_minimum_size = Vector2(0, 52)
+	# 2026-12-27 第三轮：用户指出「左右都空、倒计时太小」，并且重申「元素独立」。
+	# 现在这行按职责分三段，各自贴边、互不套框：
+	#   左：第 N 回合 / 你的回合（贴左）｜中：大号倒计时 + 长引信（吃满中间）
+	#   右：英雄技能 / 结束回合 / 暂停（贴右）
+	var row := UI.hbox(12)
+	row.custom_minimum_size = Vector2(0, 60)
 
-	# 英雄信息已挪到左下角（见 _bottom_row），这里只留「回合/倒计时」和「按钮」两组。
-	row.add_child(_hud_spacer())
-
-	# 中：第 N 回合 / 你的回合 / 倒计时 / 引信——自成一小块，与英雄和按钮互不牵连
+	# 左：回合信息胶囊，贴左端，把原来左半屏的空白用掉
 	var turn_cap := PanelContainer.new()
 	var tc := UI.stylebox(Color(UI.SUNKEN, 0.46), UI.R_MD, Color(0, 0, 0, 0), 0, 6)
-	tc.content_margin_left = 12
-	tc.content_margin_right = 12
+	tc.content_margin_left = 14
+	tc.content_margin_right = 14
 	tc.content_margin_top = 3
 	tc.content_margin_bottom = 3
 	turn_cap.add_theme_stylebox_override("panel", tc)
-	turn_cap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	turn_cap.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	turn_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var trow := UI.hbox(8)
+	var trow := UI.hbox(10)
 	turn_cap.add_child(trow)
 
-	_turn_counter = UI.label("", UI.FS_SMALL, UI.TEXT)
-	_turn_counter.custom_minimum_size = Vector2(64, 0)
+	_turn_counter = UI.label("", UI.FS_H3, UI.TEXT)
+	_turn_counter.custom_minimum_size = Vector2(84, 0)
 	trow.add_child(_turn_counter)
 
 	var narrow_mid := get_viewport_rect().size.x < 760.0
 	_turn_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	_turn_label.custom_minimum_size = Vector2(64 if narrow_mid else 92, 0)
+	_turn_label.custom_minimum_size = Vector2(64 if narrow_mid else 84, 0)
 	_turn_label.clip_text = true
+	_turn_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(_turn_label)
 
-	_countdown_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_countdown_label.custom_minimum_size = Vector2(34, 0)
-	trow.add_child(_countdown_label)
+	_hint = UI.label("", UI.FS_TINY, UI.TEXT_DIM)
+	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	trow.add_child(_hint)
+	row.add_child(turn_cap)
 
-	# 燃烧引信：借鉴炉石——时间是「从右往左烧完的绳子」而不是一个干巴巴的数字。
+	# 中：倒计时数字放大到 28 号，引信条拉长吃满中间剩余宽度
+	_countdown_label = UI.label("", UI.FS_H2, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_countdown_label.custom_minimum_size = Vector2(72, 0)
+	_countdown_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_countdown_label)
+
 	_fuse_bar = ProgressBar.new()
 	_fuse_bar.min_value = 0.0
 	_fuse_bar.max_value = 1.0
 	_fuse_bar.value = 1.0
 	_fuse_bar.show_percentage = false
 	_fuse_bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
-	_fuse_bar.custom_minimum_size = Vector2(56 if narrow_mid else 96, 9)
+	_fuse_bar.custom_minimum_size = Vector2(180, 14)
 	_fuse_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fuse_bg := StyleBoxFlat.new()
 	fuse_bg.bg_color = Color("#38465a")
-	fuse_bg.set_corner_radius_all(4)
+	fuse_bg.set_corner_radius_all(7)
 	_fuse_bar.add_theme_stylebox_override("background", fuse_bg)
 	_fuse_fill = StyleBoxFlat.new()
 	_fuse_fill.bg_color = UI.GOLD
-	_fuse_fill.set_corner_radius_all(4)
+	_fuse_fill.set_corner_radius_all(7)
 	_fuse_bar.add_theme_stylebox_override("fill", _fuse_fill)
-	trow.add_child(_fuse_bar)
-
-	_hint = UI.label("", UI.FS_SMALL, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	# 不给固定宽度：无提示时胶囊就短，有提示时随文字撑开，避免中间块为了一个空标签
-	# 常驻占 148px，把「第几回合」推到偏左。
-	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	trow.add_child(_hint)
+	row.add_child(_fuse_bar)
 
 	_ai_phase_label = UI.label("", UI.FS_TINY, UI.CRIMSON)
 	_ai_phase_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_ai_phase_label.visible = false
-	trow.add_child(_ai_phase_label)
+	row.add_child(_ai_phase_label)
 
-	row.add_child(turn_cap)
-	row.add_child(_hud_spacer())
-
-	# 右：英雄技能/武器（本回合能干什么）+ 结束回合/暂停
+	# 右：本回合能干什么 + 结束回合 / 暂停
 	var acts := _side_actions()
 	acts.size_flags_horizontal = Control.SIZE_SHRINK_END
 	acts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(acts)
 
 	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
-	_end_btn.custom_minimum_size = Vector2(150, 44)
-	_compact_hud_button(_end_btn, 44, 6.0)
+	_end_btn.custom_minimum_size = Vector2(160, 52)
+	_compact_hud_button(_end_btn, 52, 6.0)
 	_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_end_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_end_btn.pressed.connect(_on_end_turn)
 	row.add_child(_end_btn)
 
 	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_SMALL)
-	_pause_btn.custom_minimum_size = Vector2(56, 44)
-	_compact_hud_button(_pause_btn, 44, 4.0)
+	_pause_btn.custom_minimum_size = Vector2(60, 52)
+	_compact_hud_button(_pause_btn, 52, 4.0)
 	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pause_btn.pressed.connect(_toggle_pause)
 	row.add_child(_pause_btn)
@@ -952,8 +947,10 @@ func _make_zone() -> PanelContainer:
 	# 2026-12-27 主次重构：空场不再用「深色填充 + 金边」大盒子把画面切成多条横带。
 	# 常态几乎全透、无描边，让水彩牌桌背景连续；随从牌本身有卡面边界，空场只留
 	# 一行弱化提示（见 _refresh_board）。zone 仍是完整的放置/裁剪区域，高度不变。
-	zone.add_theme_stylebox_override("panel", UI.stylebox(Color(0.10, 0.13, 0.18, 0.10), 12,
-			Color(0, 0, 0, 0), 0, 4))
+	# 2026-12-27：用户嫌「战场背景总有一层朦胧灰黑的半透明」。那其实是这块 10% 深色
+	# 底板在半透明雾带上的矩形叠加，把自然的雾切出一条硬边。改成完全无底板，
+	# 战场上只剩水彩背景本身，牌和随从直接浮在上面。
+	zone.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	# EXPAND：两片战场把整页的剩余高度吃干净，底部手牌带才能紧贴战场。
 	# 之前是 SHRINK_CENTER，VBox 把余量留在中间，就出现「战场和手牌之间一大条空白」。
 	zone.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2122,7 +2119,7 @@ const HERO_BLOCK_W := 340.0
 func _hand_max_height() -> float:
 	var vh := get_viewport_rect().size.y
 	# 扣掉：上下边距 16 + 顶部条 46 + HUD 48 + 行间距 16 + 给两片战场的保底 280
-	return clampf(vh - 424.0, 112.0, CardView.SIZE_HAND.y)
+	return clampf(vh - 424.0, 112.0, CardView.SIZE_HAND.y + HAND_BREATH)
 
 
 ## 兼容旧调用点：不再按张数收缩，上限就是可用高度。

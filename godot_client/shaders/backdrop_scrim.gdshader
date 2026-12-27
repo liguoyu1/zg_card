@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode blend_mix;
 
 uniform float top_alpha    : hint_range(0.0, 1.0) = 0.32;
-uniform float mid_alpha    : hint_range(0.0, 1.0) = 0.14;
+uniform float mid_alpha    : hint_range(0.0, 1.0) = 0.22;
 uniform float bottom_alpha : hint_range(0.0, 1.0) = 0.44;
 uniform float mid_point    : hint_range(0.2, 0.8) = 0.52;
 uniform float edge_alpha   : hint_range(0.0, 1.0) = 0.10;

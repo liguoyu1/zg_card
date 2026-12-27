@@ -21,8 +21,9 @@ func _target_h() -> float:
 
 func _ready() -> void:
 	clip_contents = true
-	size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	# 保留调用方给的宽度（HUD 里要占固定一段），只接管高度
+	# 纵向对齐由调用方决定：顶部对手条 SHRINK_BEGIN，左下角我方块 SHRINK_END。
+	# 这里再强写 SHRINK_BEGIN 会把「左下角」变成「贴手牌带上沿」，正是用户说的「放中间」。
+	# 保留调用方给的宽度，只接管高度
 	custom_minimum_size = Vector2(custom_minimum_size.x, _target_h())
 
 func _get_minimum_size() -> Vector2:
