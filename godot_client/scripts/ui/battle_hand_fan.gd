@@ -17,8 +17,10 @@ const GAP := 18.0
 const MIN_REVEAL := 0.28
 ## 选中牌的上浮比例：用户要求「高出其他牌 10% 牌高左右」
 const LIFT_RATIO := 0.10
-## 抽出让位：选中某张后，它右边的牌整体右移这么多牌宽，露出被选中的整张
-const DRAW_ASIDE := 0.34
+## 2026-12-27 第八轮：用户对照斗地主指出「点选/出牌时整排又展开了，应该只有选中那张
+## 完整显示、其他保持折叠」。斗地主确实是**其他牌位置一律不动**，只把选中的那张
+## 抬起来置顶。所以这里不再让右侧牌让位（DRAW_ASIDE 已废弃），
+## 选中效果只剩「上浮 + 置顶」两件事，绝不触发布局位移。
 
 var card_w: float = 126.0
 var card_h: float = 203.0
@@ -50,16 +52,14 @@ func set_lifted(cv: CardView) -> void:
 
 
 ## 张数 → 允许的单张露出比例上限。张数越多叠得越紧，但绝不小于 MIN_REVEAL。
+## 张数 → 允许的单张露出比例上限。用**连续插值**而不是硬档位：
+## 硬档位会让「出掉一张牌」时整排间距突跳（10 张 0.45 → 9 张 0.62），看起来又是一次"展开"。
 func _reveal_cap(n: int) -> float:
 	if n <= 4:
 		return 1.0
-	if n <= 6:
-		return 0.80
-	if n <= 9:
-		return 0.62
 	if n <= 12:
-		return 0.45
-	return 0.34
+		return lerpf(0.85, 0.45, float(n - 4) / 8.0)
+	return lerpf(0.45, 0.34, clampf(float(n - 12) / 8.0, 0.0, 1.0))
 
 
 func layout_cards() -> void:
@@ -97,14 +97,12 @@ func layout_cards() -> void:
 	var lifted_i := -1
 	if lifted != null:
 		lifted_i = cards.find(lifted)
-	var aside := card_w * DRAW_ASIDE if lifted_i >= 0 else 0.0
 
 	for i in n:
 		var cv := cards[i]
 		var up := lift_off if i == lifted_i else 0.0
-		# 让位：被选中那张右边的牌整体右移，把这张牌完整露出来
-		var shift := aside if (lifted_i >= 0 and i > lifted_i) else 0.0
-		cv.position = Vector2(x0 + step * float(i) + shift, y - up)
+		# 其他牌的位置与步距完全不动（折叠态保持原样），只有选中那张上浮
+		cv.position = Vector2(x0 + step * float(i), y - up)
 		cv.size = Vector2(card_w, card_h)
 		cv.custom_minimum_size = Vector2(card_w, card_h)
 		cv.pivot_offset = Vector2(card_w, card_h) * 0.5

@@ -2000,14 +2000,25 @@ func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 
 
 func _refresh_hand() -> void:
-	# 先真正摘掉旧牌：HandFan 按位置自己排，queue_free 是延迟的，
-	# 只 queue_free 会让新牌和即将消失的旧牌在同一帧一起参与排布。
-	for child in _hand_row.get_children():
-		_hand_row.remove_child(child)
-		child.queue_free()
+	# 2026-12-27 第八轮：用户对照斗地主指出「点选/出牌时整排又展开了」。
+	# 根因不是 HandFan 的几何，而是这里每次刷新都 remove_child + queue_free 重建
+	# 全部卡牌节点——节点全换一遍，随之再排一次，视觉上就是"叠放散了又合上"。
+	# 现在按 uid 复用已有节点：手牌没变的牌留在原位，只有真的出/抽牌才增减节点。
 	var me := engine.state.player(_my_pid)
 	if me == null:
 		return
+	var existing: Dictionary = {}
+	for child in _hand_row.get_children():
+		if child is CardView:
+			var cv := child as CardView
+			if cv.card != null and me.find_in_hand(cv.card.uid) != null:
+				existing[cv.card.uid] = cv
+			else:
+				_hand_row.remove_child(cv)
+				cv.queue_free()
+		elif child is Label:
+			_hand_row.remove_child(child)
+			child.queue_free()
 	if me.hand.is_empty():
 		var empty := UI.label(Locale.t("game.hand_empty", {}, "No cards in hand"),
 				UI.FS_SMALL, Color(1, 1, 1, 0.16), HORIZONTAL_ALIGNMENT_CENTER)
@@ -2023,8 +2034,13 @@ func _refresh_hand() -> void:
 	# 既看不清又挤掉卡名与身材。场上牌同样是这个理由关掉描述。
 	var show_desc := hand_size.x >= 100.0
 	var lift: CardView = null
+	var ordered: Array = []
 	for c in me.hand:
-		var view := CardView.new()
+		var view: CardView = existing.get(c.uid, null) as CardView
+		if view == null:
+			view = CardView.new()
+			view.clicked.connect(_on_hand_clicked)
+			_hand_row.add_child(view)
 		view.setup(c, "hand", show_desc)
 		view.resize_to(hand_size)
 		view.mana_available = me.mana if engine.is_my_turn(_my_pid) else -1
@@ -2032,9 +2048,11 @@ func _refresh_hand() -> void:
 		view.selected = _selected_card_uid == c.uid
 		if view.selected:
 			lift = view
-		view.clicked.connect(_on_hand_clicked)
-		_hand_row.add_child(view)
-	# 选中那张交给 HandFan：它会把这行牌整体上抬 10% 牌高并压到最上层
+		ordered.append(view)
+	# 子节点顺序必须和手牌顺序一致（z_index 是按索引给的，顺序错了层级就错）
+	for i in ordered.size():
+		_hand_row.move_child(ordered[i], i)
+	# 选中那张交给 HandFan：只上浮 10% 牌高并置顶，其他牌位置一格不动
 	if _hand_row.has_method("set_lifted"):
 		_hand_row.call("set_lifted", lift)
 	if _hand_row.has_method("layout_cards"):
