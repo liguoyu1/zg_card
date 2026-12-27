@@ -22,10 +22,13 @@ signal presence_changed(match_id: String, online_ids: Array)
 const PING_INTERVAL := 1.5
 const MIN_RECONNECT := 0.8
 const MAX_RECONNECT := 6.0
+## 跨境链路下 WSS 握手若超过 10s 仍未完成，主动断开重连，避免卡在 STATE_CONNECTING 干等系统 TCP 超时。
+const CONNECT_TIMEOUT := 10.0
 
 var _ws: WebSocketPeer = null
 var _is_open: bool = false
 var _connecting: bool = false
+var _connect_elapsed: float = 0.0
 var _auto_reconnect: bool = false
 var _reconnect_left: float = 0.0
 var _reconnect_backoff: float = MIN_RECONNECT
@@ -99,6 +102,7 @@ func _start_connect() -> void:
 		_schedule_reconnect()
 		return
 	_connecting = true
+	_connect_elapsed = 0.0
 
 
 func _close_socket() -> void:
@@ -109,6 +113,7 @@ func _close_socket() -> void:
 		_ws = null
 	_is_open = false
 	_connecting = false
+	_connect_elapsed = 0.0
 	_clock_synced = false
 	if was_open:
 		connected_changed.emit(false)
@@ -141,9 +146,18 @@ func _process(delta: float) -> void:
 			_send({"t": "ping", "c": int(Time.get_unix_time_from_system() * 1000.0), "m": Time.get_ticks_msec()})
 	elif st == WebSocketPeer.STATE_CLOSED or st == WebSocketPeer.STATE_CLOSING:
 		if _is_open or _connecting:
+			if _is_open:
+				print("[Rt] WebSocket closed by peer, will reconnect")
 			_close_socket()
 			if _auto_reconnect:
 				_schedule_reconnect()
+	elif st == WebSocketPeer.STATE_CONNECTING and _connecting:
+		_connect_elapsed += delta
+		if _connect_elapsed >= CONNECT_TIMEOUT:
+			print("[Rt] WebSocket handshake timeout (>%.0fs), retrying" % CONNECT_TIMEOUT)
+			_close_socket()
+			_reconnect_backoff = MIN_RECONNECT
+			_reconnect_left = 0.5
 
 
 func _on_socket_open() -> void:
@@ -194,9 +208,12 @@ func _handle_message(m: Dictionary) -> void:
 					_clock_offset_ms = offset
 				else:
 					_clock_offset_ms = lerpf(_clock_offset_ms, offset, 0.3)
+				if not _clock_synced:
+					print("[Rt] clock_synced rtt=%dms best_rtt=%dms offset=%dms" % [rtt, _best_rtt_ms, int(_clock_offset_ms)])
 				_clock_synced = true
 		"match.found":
 			var mid := str(m.get("matchId", m.get("roomId", "")))
+			print("[Rt] match.found mid=%s players=%s isHost=%s" % [mid, str(m.get("players", [])), str(m.get("isHost", false))])
 			if mid != "":
 				_desired_rooms[mid] = true
 			_searching = false
@@ -256,6 +273,10 @@ func _emit_action(m: Dictionary) -> void:
 	if not turn_dict.is_empty():
 		turn_changed.emit(mid, turn_dict)
 	var act: Dictionary = m.get("action") if m.get("action") is Dictionary else {}
+	# 公网延迟观测：时钟已对齐时给出「服务端生成广播 → 本端收到」的单程耗时估计，同时附 WS ping RTT
+	var srv_ts := float(m.get("serverTs", 0))
+	var lag_ms := int(server_now_ms() - srv_ts) if (_clock_synced and srv_ts > 0) else -1
+	print("[Rt] action seq=%d type=%s turn=%s lag=%dms rtt=%dms" % [seq, str(act.get("type", "")), str(turn_dict.get("turnIndex", "")), lag_ms, _best_rtt_ms])
 	action_received.emit(mid, seq, str(m.get("odID", "")), act, turn_dict, bool(m.get("byServer", false)), str(m.get("caid", "")))
 
 
@@ -265,6 +286,7 @@ func queue_join(hero_id: String, rating: float) -> void:
 	_searching = true
 	_queue_hero = hero_id
 	_queue_rating = rating
+	print("[Rt] queue_join hero=%s ws_open=%s" % [hero_id, str(is_open())])
 	ensure_connected()
 	if is_open():
 		_send({"t": "queue.join", "heroId": hero_id, "rating": rating})
