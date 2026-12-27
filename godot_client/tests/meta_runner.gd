@@ -1808,10 +1808,12 @@ func _test_pending_payment() -> void:
 		check(geo_bs.contains("func " + fn), "对战缺少表现层函数 %s" % fn)
 	check(geo_bs.contains("_play_card_fx(ev)") and geo_bs.contains("_hero_power_fx(hp_pid)"),
 			"对战事件未接入出牌/英雄技能特效应答")
-	# 720p 短屏：对手手牌行让位给可读手牌（手牌数进英雄条）
+	# 720p 短屏：独立对手手牌大行隐藏（迷你牌背在英雄条内）；
+	# 手牌高度按张数分档，满手时收缩给战场腾空间；结束回合按钮不得横向 EXPAND 占满整条。
 	check(geo_bs.contains("_opp_hand_row.visible = get_viewport_rect().size.y > 760.0")
-			and geo_bs.contains("budget_h = minf(budget_h, 188.0)"),
-			"720p 短屏未把手牌放大到可读尺寸 / 未隐藏对手手牌行")
+			and geo_bs.contains("func _hand_cap_for(")
+			and geo_bs.contains("_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER"),
+			"720p 短屏布局缺少手牌分档高度 / 结束回合按钮未收敛为固定宽度")
 	# 不可出牌的手牌不能压得太黑
 	var cv_src := FileAccess.get_file_as_string("res://scripts/ui/card_view.gd")
 	check(cv_src.contains("Color(0.02, 0.03, 0.06, 0.18)"),
