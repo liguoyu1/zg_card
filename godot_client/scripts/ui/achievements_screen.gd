@@ -48,11 +48,11 @@ func _build() -> void:
 	# 顶栏右侧两个入口，对齐 Flutter achievement_screen.dart:70-82：
 	# 排行榜 + 英雄统计。之前 hero_stats 只有路由映射、全仓库没有调用点，
 	# 这页成了孤岛 —— 玩家根本进不去。
-	var rank_btn := UI.button(Locale.t("leaderboard.title", {}, "Leaderboard"), UI.FS_SMALL)
+	var rank_btn := UI.pill_button(Locale.t("leaderboard.title", {}, "Leaderboard"), UI.FS_SMALL)
 	rank_btn.custom_minimum_size = Vector2(0, 42)
 	rank_btn.pressed.connect(func() -> void: Router.go("rank"))
 	bar.add_child(rank_btn)
-	var hs_btn := UI.button(Locale.t("hero_stats.title", {}, "Hero Stats"), UI.FS_SMALL)
+	var hs_btn := UI.pill_button(Locale.t("hero_stats.title", {}, "Hero Stats"), UI.FS_SMALL)
 	hs_btn.custom_minimum_size = Vector2(0, 42)
 	hs_btn.pressed.connect(func() -> void: Router.go("hero_stats"))
 	bar.add_child(hs_btn)
@@ -86,9 +86,7 @@ func _rebuild_tabs() -> void:
 		Locale.t("achievement.stats_title", {}, "Stats"),
 	]
 	for i in labels.size():
-		var btn := UI.button(labels[i], UI.FS_SMALL)
-		if i == _tab:
-			btn.modulate = UI.GOLD
+		var btn := UI.filter_chip(labels[i], i == _tab)
 		var idx := i
 		btn.pressed.connect(func() -> void:
 			_tab = idx
@@ -112,7 +110,7 @@ func _rebuild_body() -> void:
 func _build_overview() -> void:
 	var total := MetaDefs.ACHIEVEMENTS.size()
 	var done := Meta.achievements.size()
-	var card := UI.panel(UI.PANEL_LIGHT, 14, UI.GOLD_DIM)
+	var card := UI.bare(0)
 	_body.add_child(card)
 	var row := UI.hbox(14)
 	card.add_child(row)
@@ -134,9 +132,9 @@ func _build_overview() -> void:
 
 	var title := _current_title()
 	if title != "":
-		var chip := UI.panel(Color("#2a2116"), 6, UI.GOLD_DIM)
+		var chip := UI.bare(0)
 		chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		chip.add_child(UI.label(title, UI.FS_TINY, UI.GOLD))
+		chip.add_child(UI.label("「%s」" % title, UI.FS_TINY, UI.GOLD))
 		info.add_child(chip)
 
 
@@ -156,16 +154,14 @@ func _current_title() -> String:
 
 func _build_category_bar() -> void:
 	var bar := HFlowContainer.new()
-	# 居中：7 个 chip 一行排满时最右一个原本紧贴屏幕边缘，
-	# 视觉上像被裁掉；居中后两侧留白对称。
-	bar.alignment = FlowContainer.ALIGNMENT_CENTER
+	# 与卡牌库/排行榜筛选同款：左对齐、无框 chip、选中底 + 底金条
+	bar.alignment = FlowContainer.ALIGNMENT_BEGIN
 	bar.add_theme_constant_override("h_separation", 8)
 	bar.add_theme_constant_override("v_separation", 6)
 	_body.add_child(bar)
 	for cat in CATEGORIES:
-		var btn := UI.button(Locale.t("achievement.categories.%s" % cat, {}, cat), UI.FS_SMALL)
-		if cat == _cat:
-			btn.modulate = UI.GOLD
+		var btn := UI.filter_chip(Locale.t("achievement.categories.%s" % cat, {}, cat), cat == _cat)
+		btn.custom_minimum_size = Vector2(44, UI.touch_min_h(36))
 		var key := str(cat)
 		btn.pressed.connect(func() -> void:
 			_cat = key
@@ -197,8 +193,9 @@ func _build_list() -> void:
 
 func _row(a: Dictionary, unlocked: bool) -> Control:
 	var id := str(a["id"])
-	var card := UI.panel(UI.PANEL_LIGHT if unlocked else UI.PANEL, 10,
-			UI.GOLD_DIM if unlocked else UI.LINE)
+	# 每一条不再是「一条深色横条」：文字直接排开，只用一条发丝线分条，
+	# 已解锁的用金色标题区分。
+	var card := UI.bare(10)
 	var row := UI.hbox(14)
 	card.add_child(row)
 
@@ -255,7 +252,7 @@ func _progress_value(a: Dictionary) -> int:
 func _build_stats() -> void:
 	var matches := int(Meta.stats.get("totalMatches", 0))
 	var wins := int(Meta.stats.get("winCount", 0))
-	var winrate := 0 if matches == 0 else wins * 100 / matches
+	var winrate := Meta.win_rate()
 
 	_body.add_child(_stat_row(
 			Locale.t("achievement.stats_battle", {}, "Battles"),
@@ -299,7 +296,7 @@ func _build_stats() -> void:
 
 func _match_row(rec: Dictionary) -> Control:
 	var won := bool(rec.get("won", false))
-	var card := UI.panel(UI.PANEL, 8, UI.LINE)
+	var card := UI.bare(6)
 	var row := UI.hbox(10)
 	card.add_child(row)
 	row.add_child(UI.label(Locale.t("achievement.match_win" if won else "achievement.match_lose", {},
@@ -314,7 +311,7 @@ func _match_row(rec: Dictionary) -> Control:
 
 
 func _stat_row(label_text: String, value_text: String) -> Control:
-	var card := UI.panel(UI.PANEL, 10, UI.LINE)
+	var card := UI.bare(6)
 	var box := UI.vbox(2)
 	card.add_child(box)
 	box.add_child(UI.label(label_text, UI.FS_TINY, UI.TEXT_DIM))

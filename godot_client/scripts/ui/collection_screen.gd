@@ -73,8 +73,8 @@ func _build() -> void:
 
 	# ── 统一筛选面板（P2 重构）：三组平级过滤条件合成一块面板，
 	# 只保留一个面板级标题，组内左侧固定标签 + 右侧 chip 行（无框 filter_chip）。
-	var filter_panel := UI.panel(UI.PANEL, UI.R_LG, UI.BORDER_SOFT)
-	filter_panel.add_theme_stylebox_override("panel", UI.stylebox(UI.PANEL, UI.R_LG, UI.BORDER_SOFT, 1, 6))
+	# 筛选条不要整条底 + 金线：一行文字和一个箭头就够了
+	var filter_panel := UI.bare(0)
 	var fbox := UI.vbox(2)
 	filter_panel.add_child(fbox)
 
@@ -187,7 +187,7 @@ func _build() -> void:
 	# 详情面板：宽屏常驻右栏；竖屏（手机）不放在页面最下面，
 	# 改为点卡牌时弹出居中详情浮层（见 _open_card_popup）。
 	if not stacked:
-		var side := UI.panel(UI.SIDE, UI.R_LG, UI.LINE)
+		var side := UI.bare(0)
 		_side = side
 		side.resized.connect(func() -> void: _fit_preview())
 		# 1360 以下右栏 312：网格滚动条出现后仍能把整行收进 1280 视口
@@ -197,7 +197,8 @@ func _build() -> void:
 		side.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_detail = UI.vbox(4)
 		_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var side_sb := UI.stylebox(UI.SIDE, UI.R_LG, UI.LINE, 1, 12)
+		# 右栏只留一层极淡的暗玻璃，没有描边
+		var side_sb := UI.stylebox(Color(UI.SIDE, 0.22), UI.R_LG, Color(0, 0, 0, 0), 0, 12)
 		side.add_theme_stylebox_override("panel", side_sb)
 		side.add_child(_detail)
 		body.add_child(side)

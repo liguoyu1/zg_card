@@ -54,7 +54,7 @@ func _rebuild() -> void:
 
 
 func _row(index: int, q: Dictionary) -> Control:
-	var card := UI.panel(UI.PANEL_LIGHT if not bool(q["claimed"]) else UI.PANEL, 12, UI.LINE)
+	var card := UI.bare(8)
 	var box := UI.vbox(8)
 	card.add_child(box)
 
@@ -66,8 +66,6 @@ func _row(index: int, q: Dictionary) -> Control:
 	var reward_text := ""
 	if int(q["gold"]) > 0:
 		reward_text += "+%d %s" % [int(q["gold"]), Locale.t("common.gold", {}, "Gold")]
-	if int(q["dust"]) > 0:
-		reward_text += "  +%d %s" % [int(q["dust"]), Locale.t("shop.dust", {}, "Dust")]
 	top.add_child(UI.label(reward_text, UI.FS_SMALL, UI.GOLD))
 	box.add_child(top)
 
@@ -77,7 +75,7 @@ func _row(index: int, q: Dictionary) -> Control:
 	bar.min_value = 0
 	bar.max_value = int(q["target"])
 	bar.value = int(q["progress"])
-	bar.custom_minimum_size = Vector2(0, 14)
+	bar.custom_minimum_size = Vector2(0, 5)
 	bar.show_percentage = false
 	box.add_child(bar)
 

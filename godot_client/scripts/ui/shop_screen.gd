@@ -284,7 +284,7 @@ func _build_cardbacks() -> void:
 func _cardback_item(id: String) -> Control:
 	var owned := Meta.has_cardback(id)
 	var equipped := Meta.cardback == id
-	var holder := UI.panel(UI.CARD_BG, 10, UI.GOLD if equipped else UI.LINE)
+	var holder := UI.bare(8)
 	var v := UI.vbox(6)
 	holder.add_child(v)
 	var view := CardBackView.new()
@@ -351,15 +351,12 @@ func _build_gems() -> void:
 		tier_idx += 1
 		var gems := int(tier["gems"])
 		var bonus := ShopDefs.gem_bonus(gems, chan)
-		var card := UI.card(14)
+		var card := UI.bare(6)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		# 档位视觉递进：1500/3000 两档金边（只做观感分级，不改价格/赠送规则）
-		if tier_idx >= 3:
-			card.add_theme_stylebox_override("panel",
-					UI.stylebox(UI.PANEL, UI.R_LG, Color(UI.GOLD, 0.55), 1, 14))
+		# 档位视觉递进交给下面的数字颜色（1500/3000 用更亮的金），不再给每个档位套金边
 		var box := UI.vbox(6)
 		card.add_child(box)
-		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD)
+		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD_BRIGHT if tier_idx >= 3 else UI.GOLD)
 		gem_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(gem_num)
 		box.add_child(UI.label(Locale.t("common.gem", {}, "Diamonds"), UI.FS_TINY, UI.TEXT_DIM,
@@ -566,7 +563,7 @@ func _build_gold_exchange() -> void:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
 		# 内边距给足：14 的时候按钮几乎顶到卡片描边，两层边框贴成双线
-		var card := UI.card(18)
+		var card := UI.bare(6)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var box := UI.vbox(10)
 		card.add_child(box)
@@ -611,7 +608,7 @@ func _build_heroes() -> void:
 			ShopDefs.CYCLE_HERO_COUNT, ShopDefs.cycle_seed() + 1)
 	for h in heroes:
 		var owned := Meta.hero_unlocked(h.id)
-		var card := UI.card(10)
+		var card := UI.bare(6)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var box := UI.vbox(4)
 		card.add_child(box)
@@ -740,10 +737,7 @@ func _card_shop_tile(c: CardData) -> Control:
 
 	var tile := PanelContainer.new()
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sb := UI.stylebox(UI.PANEL_DEEP, UI.R_LG, Color(rarity_col, 0.30), 1, 10)
-	sb.shadow_color = Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.16)
-	sb.shadow_size = 14
-	sb.shadow_offset = Vector2(0, 4)
+	var sb := UI.stylebox(Color(UI.PANEL_DEEP, 0.16), UI.R_LG, Color(0, 0, 0, 0), 0, 10)
 	tile.add_theme_stylebox_override("panel", sb)
 
 	var box := UI.vbox(8)

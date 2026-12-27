@@ -256,8 +256,9 @@ func _header_narrow() -> Control:
 func _account_btn() -> Button:
 	var account_text := Api.player_name if Api.has_account() and Api.player_name != "" \
 			else Locale.t("auth.login", {}, "Login")
-	var b := UI.pill_button(account_text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(120, 44)
+	# 顶栏这一排都是轻量控件：账户不要再做成一块大白胶囊
+	var b := UI.button(account_text, UI.FS_SMALL)
+	b.custom_minimum_size = Vector2(104, 38)
 	b.clip_text = true
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -289,7 +290,7 @@ func _status_line() -> Control:
 
 ## 底部系统公告条（对齐源端 AnnouncementBar：独立一条，有则显示、无则整条隐藏）
 func _announcement_bar() -> Control:
-	var bar := UI.panel(UI.BAR, 0, UI.LINE)
+	var bar := UI.bare(0)
 	bar.name = "AnnouncementBar"
 	bar.custom_minimum_size = Vector2(0, 38)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -328,16 +329,18 @@ func _currency_bar() -> Control:
 	_gold_label = UI.label("")
 	_gems_label = UI.label("")
 	# 系统只有金币 / 钻石两种货币，不显示第三种「尘」
+	# 货币不再套胶囊底：一个菱形、一个数字，直接排在顶栏上
 	for pair in [[_gold_label, UI.GOLD], [_gems_label, UI.JADE]]:
-		var chip := UI.card(8)
-		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var l: Label = pair[0]
-		l.add_theme_font_size_override("font_size", UI.FS_SMALL)
+		l.add_theme_font_size_override("font_size", UI.FS_BODY)
 		l.add_theme_color_override("font_color", pair[1])
-		l.custom_minimum_size = Vector2(70, 0)
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+		l.add_theme_constant_override("shadow_offset_x", 1)
+		l.add_theme_constant_override("shadow_offset_y", 1)
+		l.custom_minimum_size = Vector2(60, 0)
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		chip.add_child(l)
-		row.add_child(chip)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(l)
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_paint_currency(Meta.gold, Meta.gems, Meta.dust)
 	Meta.currency_changed.connect(_paint_currency)
@@ -354,7 +357,8 @@ func _paint_currency(g: int, m: int, d: int) -> void:
 # ── 主将 ───────────────────────────────────────────────────
 
 func _stage_panel(narrow: bool = false) -> Control:
-	_hero_panel = UI.panel(UI.PANEL)
+	# 主将区不要底板：立绘、名字、技能直接立在战场图上，整页才是一幅画面
+	_hero_panel = UI.bare(0)
 	_hero_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hero_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if narrow else Control.SIZE_EXPAND_FILL
 
@@ -417,14 +421,43 @@ func _pass_mouse_to_parent(n: Node) -> void:
 			(ch as Control).mouse_filter = Control.MOUSE_FILTER_PASS
 		_pass_mouse_to_parent(ch)
 
+## 立绘四边羽化：左右上各收 8–12%，底边收 20%，让图没有人造边界。
+static var _art_feather: ShaderMaterial = null
+
+func _art_feather_material() -> ShaderMaterial:
+	if _art_feather != null:
+		return _art_feather
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform float side = 0.085;
+uniform float top = 0.10;
+uniform float bottom = 0.18;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float l = smoothstep(0.0, side, UV.x);
+	float r = smoothstep(0.0, side, 1.0 - UV.x);
+	float t = smoothstep(0.0, top, UV.y);
+	float b = smoothstep(0.0, bottom, 1.0 - UV.y);
+	c.a *= l * r * t * b;
+	COLOR = c;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	_art_feather = mat
+	return mat
+
+
 func _art_frame_new(narrow: bool) -> Control:
 	_art_frame = PanelContainer.new()
 	_art_frame.clip_contents = true
 	_art_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_art_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if narrow else Control.SIZE_SHRINK_BEGIN
 	var tint := UI.class_color(_hero.class_id) if _hero != null else UI.GOLD_DIM
-	_art_frame.add_theme_stylebox_override("panel",
-			UI.stylebox(Color(tint, 0.12), UI.R_LG, Color(tint.lightened(0.28), 0.9), 2, 0))
+	# 立绘不要方框：一块底板 + 2px 描边正是用户说的「黑框」。
+	# 现在人像直接嵌在战场图上，只保留四角金角与下沿渐隐。
+	_art_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 
 	_art_tex = TextureRect.new()
 	if _hero != null:
@@ -438,12 +471,12 @@ func _art_frame_new(narrow: bool) -> Control:
 			else TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	_art_tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_tex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 四边渐隐：立绘自己带浅色雾底，切在战场图上会显出一块「灰板」。
+	# 用 shader 把四周 alpha 衰减掉，人像直接融进背景，不再需要任何画框。
+	_art_tex.material = _art_feather_material()
 	_art_frame.add_child(_art_tex)
 
-	# 立绘下沿渐隐 + 四角包铜角：把「方框贴图」升级成有层次的英雄画框
-	var fade := UI.VignetteFade.new()
-	fade.fade_color = UI.CARD_BG
-	_art_frame.add_child(fade)
+	# 只留四角包铜角：有金属细节，但不是框
 	var corners := UI.FrameCorners.new()
 	corners.tint = UI.GOLD_BRIGHT
 	_art_frame.add_child(corners)
@@ -535,8 +568,8 @@ func _hero_info(narrow_info: bool = false) -> Control:
 	info.add_child(UI.label("%s   ·   %s" % [Locale.class_name_of(_hero.class_id),
 			Locale.hero_kingdom(_hero)], UI.FS_SMALL, UI.TEXT_DIM))
 
-	# 英雄技能：浅一层的内嵌卡
-	var skill := UI.card(9)
+	# 英雄技能：不要底，标题/技能名/描述三行直接排
+	var skill := UI.bare(0)
 	var sv := UI.vbox(2)
 	skill.add_child(sv)
 	sv.add_child(UI.label(Locale.t("hero_select.hero_power", {}, "Hero Power"),
@@ -570,7 +603,7 @@ func _hero_info(narrow_info: bool = false) -> Control:
 
 ## 段位卡：段位名 + 距下一段位的进度条
 func _rank_card() -> Control:
-	var p := UI.card(9)
+	var p := UI.bare(0)
 	var v := UI.vbox(4)
 	p.add_child(v)
 	var head := UI.hbox(10)
@@ -586,7 +619,7 @@ func _rank_card() -> Control:
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size = Vector2(0, 8)
 	# 主题给 ProgressBar 的默认最小高度是 24，必须连样式一起换掉才压得下去
-	var bar_bg := UI.stylebox(Color("#3a475b"), 4, Color(0, 0, 0, 0), 0, 0)
+	var bar_bg := UI.stylebox(Color(0.78, 0.80, 0.84, 0.16), 3, Color(0, 0, 0, 0), 0, 0)
 	bar_bg.content_margin_top = 0
 	bar_bg.content_margin_bottom = 0
 	bar.add_theme_stylebox_override("background", bar_bg)
@@ -615,7 +648,7 @@ func _recent_card() -> Control:
 	var items: Array = Meta.history
 	if items.is_empty():
 		return null
-	var p := UI.card(6)
+	var p := UI.bare(0)
 	var v := UI.vbox(1)
 	p.add_child(v)
 	var head := UI.hbox(8)
@@ -658,19 +691,38 @@ func _stretch() -> Control:
 
 ## 战绩：4 个数值格（大字数字，视觉重量足），沿用统计页的同款 chip
 func _stats_row() -> Control:
-	var row := UI.hbox(10)
+	var row := UI.hbox(0)
 	var matches := int(Meta.stats.get("totalMatches", 0))
 	var wins := int(Meta.stats.get("winCount", 0))
 	var rate := Meta.win_rate_percent()
-	for cell in [
+	var cells := [
 		[str(matches), Locale.t("game.matches", {}, "Matches")],
 		[str(wins), Locale.t("game.wins", {}, "Wins")],
 		["%.0f%%" % rate, Locale.t("game.win_rate", {}, "Win rate")],
 		[str(Meta.best_streak), Locale.t("game.streak", {}, "Streak")],
-	]:
-		var chip := UI.stat_chip(cell[0], cell[1])
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(chip)
+	]
+	for i in cells.size():
+		if i > 0:
+			var sep := ColorRect.new()
+			sep.color = Color(0.80, 0.82, 0.86, 0.16)
+			sep.custom_minimum_size = Vector2(1, 24)
+			sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(sep)
+		# 一行一格的「数字 + 小标签」，没有格子框，靠竖细线分组
+		var cell := UI.hbox(8)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.alignment = BoxContainer.ALIGNMENT_CENTER
+		var num := UI.label(cells[i][0], UI.FS_DISPLAY, UI.TEXT)
+		num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+		num.add_theme_constant_override("shadow_offset_x", 1)
+		num.add_theme_constant_override("shadow_offset_y", 1)
+		num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cell.add_child(num)
+		var cap := UI.label(cells[i][1], UI.FS_TINY, UI.TEXT_DIM)
+		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cell.add_child(cap)
+		row.add_child(cell)
 	return row
 
 
@@ -690,7 +742,8 @@ func _rank_name() -> String:
 # ── 行动区 ─────────────────────────────────────────────────
 
 func _action_panel(narrow: bool = false) -> Control:
-	var p := UI.panel(UI.PANEL)
+	# 行动区同样无底：按钮和入口自己就是画面，不需要再套一层框
+	var p := UI.bare(0)
 	if not narrow:
 		p.custom_minimum_size = Vector2(SIDE_W, 0)
 		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -769,12 +822,12 @@ func _bp_progress_row() -> Control:
 	var wrap := UI.vbox(4)
 	wrap.add_child(row)
 	var bar_bg := ColorRect.new()
-	bar_bg.color = Color("#3a475b")
-	bar_bg.custom_minimum_size = Vector2(0, 4)
+	bar_bg.color = Color(0.78, 0.80, 0.84, 0.16)
+	bar_bg.custom_minimum_size = Vector2(0, 3)
 	wrap.add_child(bar_bg)
 	var fill := ColorRect.new()
 	fill.color = Color(UI.GOLD, 0.85)
-	fill.custom_minimum_size = Vector2(0, 4)
+	fill.custom_minimum_size = Vector2(0, 3)
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fill.size_flags_stretch_ratio = clampf(float(xp) / float(need), 0.0, 1.0)
 	bar_bg.add_child(fill)

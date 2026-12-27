@@ -24,10 +24,14 @@ func _build() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# 奖励轨固定列宽合计 854px > 竖屏 540px，窄屏允许横向滚动到达奖励/状态列
+	var narrow := get_viewport_rect().size.x < 760.0
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if narrow else ScrollContainer.SCROLL_MODE_DISABLED
 	content.add_child(scroll)
 	_track = UI.vbox(6)
 	_track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if narrow:
+		_track.custom_minimum_size = Vector2(COL_LV + COL_REWARD * 2.0 + COL_STATE, 0)
 	scroll.add_child(_track)
 
 	Meta.battle_pass_changed.connect(_rebuild)
@@ -61,11 +65,11 @@ func _rebuild() -> void:
 
 ## 顶部：等级 / 进度 / 解锁入口 + 三行说明，先回答「这是干什么的」
 func _header_card() -> Control:
-	var card := UI.panel(UI.SIDE, 12, UI.LINE)
+	var card := UI.bare(8)
 	var v := UI.vbox(8)
 	card.add_child(v)
 
-	var row := UI.hbox(14)
+	var row := UI.responsive_row(14)
 	row.add_child(UI.title(Locale.t("bp.level", {"level": str(Meta.bp_level)},
 			"Lv %d" % Meta.bp_level), UI.FS_H2, UI.GOLD))
 	row.add_child(UI.label(Locale.t("battle_pass.xp_progress",
@@ -82,7 +86,7 @@ func _header_card() -> Control:
 		row.add_child(UI.label(Locale.t("bp.free", {}, "Free"), UI.FS_SMALL, UI.TEXT_DIM))
 		var unlock := UI.button("%s · %d❖" % [
 				Locale.t("bp.unlock_premium", {}, "Unlock premium"), PREMIUM_GEMS], UI.FS_SMALL)
-		unlock.custom_minimum_size = Vector2(0, 36)
+		unlock.custom_minimum_size = Vector2(0, 38)
 		unlock.pressed.connect(_on_unlock_premium)
 		row.add_child(unlock)
 	v.add_child(row)
@@ -102,7 +106,7 @@ func _header_card() -> Control:
 	bar.min_value = 0
 	bar.max_value = maxi(Meta.bp_xp_to_next(), 1)
 	bar.value = Meta.bp_xp
-	bar.custom_minimum_size = Vector2(0, 14)
+	bar.custom_minimum_size = Vector2(0, 5)
 	bar.show_percentage = false
 	v.add_child(bar)
 	return card
@@ -201,7 +205,7 @@ func _state_cell(level: int, pair: Dictionary) -> Control:
 	var want_free := not free_done
 	if want_free or (prem_ready and (Meta.bp_premium or not prem_ready)):
 		var btn := UI.button(Locale.t("bp.claim", {}, "Claim"), UI.FS_TINY)
-		btn.custom_minimum_size = Vector2(96, 30)
+		btn.custom_minimum_size = Vector2(96, 38)
 		btn.pressed.connect(func() -> void:
 			var got := Meta.bp_claim(level, want_free)
 			if not got.is_empty():

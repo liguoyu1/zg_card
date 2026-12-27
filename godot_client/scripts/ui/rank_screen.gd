@@ -22,20 +22,59 @@ var _period := "week"
 var _metric := "wins"
 var _period_row: HBoxContainer
 var _metric_row: HBoxContainer
+var _view := "online"
+var _online_page: VBoxContainer
+var _recent_page: VBoxContainer
+var _tab_online_btn: Button
+var _tab_recent_btn: Button
+var _tabs_row: HBoxContainer
 
+func _switch_view(v: String) -> void:
+	_view = v
+	if _online_page != null:
+		_online_page.visible = v == "online"
+	if _recent_page != null:
+		_recent_page.visible = v == "recent"
+	if _tabs_row == null:
+		return
+	for c in _tabs_row.get_children():
+		c.queue_free()
+	_tab_online_btn = UI.filter_chip(Locale.t("leaderboard.online_title", {}, "Global Leaderboard"),
+			_view == "online")
+	_tab_online_btn.pressed.connect(func() -> void: _switch_view("online"))
+	_tabs_row.add_child(_tab_online_btn)
+	_tab_recent_btn = UI.filter_chip(Locale.t("leaderboard.hint", {}, "Recent"),
+			_view == "recent")
+	_tab_recent_btn.pressed.connect(func() -> void: _switch_view("recent"))
+	_tabs_row.add_child(_tab_recent_btn)
 
 func _build() -> void:
 	content.add_child(topbar(Locale.t("leaderboard.title", {}, "Ranked"), "menu"))
 
-	var top := UI.panel(UI.PANEL_LIGHT, 14, UI.GOLD_DIM)
-	var box := UI.vbox(10)
+	# 段位卡 + 两个榜单 + 底部提示在 720p 下合计超出视口，统一纵向滚动
+	var page := ScrollContainer.new()
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(page)
+	var body := UI.vbox(12)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(body)
+
+	# 段位卡：统一主面板色 PANEL，不再用全站最亮的 PANEL_LIGHT + 亮描边
+	var top := UI.bare(0)
+	var box := UI.vbox(8)
 	top.add_child(box)
 	var rank := Meta.current_rank()
 	var rank_id := str(rank["id"])
 	var tier := _pretty_rank(rank_id)
-	box.add_child(UI.title(tier, UI.FS_H2, UI.GOLD))
-	box.add_child(UI.label("%s %d" % [Locale.t("leaderboard.rating", {}, "Rating"), Meta.rating],
-			UI.FS_BODY, UI.TEXT))
+	var title_row := UI.hbox(12)
+	title_row.add_child(UI.title(tier, UI.FS_H2, UI.GOLD))
+	var rating_lbl := UI.label("%s %d" % [Locale.t("leaderboard.rating", {}, "Rating"), Meta.rating],
+			UI.FS_BODY, UI.TEXT)
+	rating_lbl.size_flags_vertical = Control.SIZE_SHRINK_END
+	title_row.add_child(rating_lbl)
+	box.add_child(title_row)
 	var delta := Meta.rank_next_delta()
 	if delta < 0:
 		box.add_child(UI.label(Locale.t("leaderboard.max_rank", {}, "Highest rank reached"),
@@ -47,52 +86,75 @@ func _build() -> void:
 		bar.min_value = 0
 		bar.max_value = span
 		bar.value = mini(Meta.rating - base, span)
-		bar.custom_minimum_size = Vector2(0, 14)
+		bar.custom_minimum_size = Vector2(0, 4)
 		bar.show_percentage = false
+		# 不套样式就是引擎默认的 20px 灰条，跟整页比像一块水泥
+		var bg := UI.stylebox(Color(0.80, 0.82, 0.86, 0.16), 2, Color(0, 0, 0, 0), 0, 0)
+		bg.content_margin_top = 0
+		bg.content_margin_bottom = 0
+		var fill := UI.stylebox(Color(UI.GOLD, 0.85), 2, Color(0, 0, 0, 0), 0, 0)
+		fill.content_margin_top = 0
+		fill.content_margin_bottom = 0
+		bar.add_theme_stylebox_override("background", bg)
+		bar.add_theme_stylebox_override("fill", fill)
 		box.add_child(bar)
-		box.add_child(UI.label("%d → %d" % [Meta.rating, Meta.rating + delta], UI.FS_TINY, UI.TEXT_DIM))
-
-	var stats := UI.hbox(24)
-	stats.add_child(_stat(Locale.t("leaderboard.games", {}, "Games"), str(Meta.stats.get("totalMatches", 0))))
-	stats.add_child(_stat(Locale.t("leaderboard.wins", {}, "Wins"), str(Meta.stats.get("winCount", 0))))
-	stats.add_child(_stat(Locale.t("leaderboard.win_rate", {}, "Win rate"), "%d%%" % Meta.win_rate()))
-	stats.add_child(_stat(Locale.t("leaderboard.streak", {}, "Best streak"), str(Meta.best_streak)))
+	var stats := UI.hbox(10)
+	for st in [
+		[Locale.t("leaderboard.games", {}, "Games"), str(Meta.stats.get("totalMatches", 0))],
+		[Locale.t("leaderboard.wins", {}, "Wins"), str(Meta.stats.get("winCount", 0))],
+		[Locale.t("leaderboard.win_rate", {}, "Win rate"), "%d%%" % Meta.win_rate_percent()],
+		[Locale.t("leaderboard.streak", {}, "Best streak"), str(Meta.best_streak)],
+	]:
+		var chip := UI.stat_chip(str(st[1]), str(st[0]))
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats.add_child(chip)
 	box.add_child(stats)
-	content.add_child(top)
+	body.add_child(top)
 
+	# 视图切换：全服榜 / 最近战绩 二选一（胶囊筛选 chip），避免三块平级列表互挤
+	_tabs_row = UI.hbox(8)
+	_tab_online_btn = UI.filter_chip(Locale.t("leaderboard.online_title", {}, "Global Leaderboard"),
+			_view == "online")
+	_tab_online_btn.pressed.connect(func() -> void: _switch_view("online"))
+	_tabs_row.add_child(_tab_online_btn)
+	_tab_recent_btn = UI.filter_chip(Locale.t("leaderboard.hint", {}, "Recent"),
+			_view == "recent")
+	_tab_recent_btn.pressed.connect(func() -> void: _switch_view("recent"))
+	_tabs_row.add_child(_tab_recent_btn)
+	body.add_child(_tabs_row)
+
+	_online_page = UI.vbox(10)
+	body.add_child(_online_page)
 	# ── 全服排行榜 ──
 	var head := UI.hbox(12)
-	var online_title := UI.title(Locale.t("leaderboard.online_title", {}, "Global Leaderboard"),
-			UI.FS_H3, UI.TEXT)
-	online_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(online_title)
-	_refresh_btn = UI.button(Locale.t("leaderboard.refresh", {}, "Refresh"), UI.FS_TINY)
-	_refresh_btn.custom_minimum_size = Vector2(96, 38)
+	var sec := UI.section(Locale.t("leaderboard.online_title", {}, "Global Leaderboard"))
+	sec.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sec)
+	_refresh_btn = UI.ghost_button(Locale.t("leaderboard.refresh", {}, "Refresh"), UI.FS_SMALL)
+	_refresh_btn.custom_minimum_size = Vector2(96, UI.touch_min_h(38))
 	_refresh_btn.pressed.connect(_load_online)
 	head.add_child(_refresh_btn)
-	content.add_child(head)
+	_online_page.add_child(head)
 
 	_period_row = UI.hbox(6)
-	content.add_child(_period_row)
+	_online_page.add_child(_period_row)
 	_metric_row = UI.hbox(6)
-	content.add_child(_metric_row)
+	_online_page.add_child(_metric_row)
 	_sync_chips()
 
 	var online_scroll := ScrollContainer.new()
-	online_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	online_scroll.custom_minimum_size = Vector2(0, 210)
-	content.add_child(online_scroll)
+	online_scroll.custom_minimum_size = Vector2(0, 260)
+	online_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_online_page.add_child(online_scroll)
 	_online_box = UI.vbox(4)
 	_online_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	online_scroll.add_child(_online_box)
 
-	content.add_child(UI.title(Locale.t("leaderboard.hint", {}, "Recent"), UI.FS_H3, UI.TEXT))
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(scroll)
+	_recent_page = UI.vbox(10)
+	body.add_child(_recent_page)
+	_recent_page.add_child(UI.section(Locale.t("leaderboard.hint", {}, "Recent")))
 	var list := UI.vbox(6)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(list)
+	_recent_page.add_child(list)
 
 	if Meta.history.is_empty():
 		list.add_child(UI.empty_state("battle",
@@ -101,6 +163,7 @@ func _build() -> void:
 	for h in Meta.history:
 		list.add_child(_history_row(h))
 
+	_switch_view(_view)
 	_load_online()
 
 
@@ -184,14 +247,8 @@ func _sync_chips() -> void:
 
 
 func _chip(text: String, selected: bool, action: Callable) -> Button:
-	var b := UI.button(text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(0, 38)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.toggle_mode = true
-	b.button_pressed = selected
-	if selected:
-		UI.chip_selected(b, Color(UI.GOLD, 0.25))
-		b.add_theme_color_override("font_color", UI.GOLD)
+	var b := UI.filter_chip(text, selected)
+	b.custom_minimum_size = Vector2(88, UI.touch_min_h(36))
 	b.pressed.connect(action)
 	return b
 

@@ -999,13 +999,28 @@ static func pill_button(text: String, size: int = FS_SMALL) -> Button:
 	return b
 
 
-static func panel(color: Color = PANEL, radius: int = 16, border: Color = BORDER_SOFT) -> PanelContainer:
+## 板面：一层几乎看不见的暗玻璃，没有描边。
+##
+## 早先是「深底 + 1px 金线 + 24px 投影」三件套，每个板块都套一遍，整屏十几层
+## 黑框叠在一起，字都压在框里。现在只留极淡的一层底把内容从战场图上托起来，
+## 描边和投影全部拿掉——要划清层次就用间距和一条发丝线，不用框。
+static func panel(color: Color = PANEL, radius: int = 16, border: Color = Color(0, 0, 0, 0)) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := stylebox(color, radius, border, 1, 18)
-	sb.shadow_color = Color(0, 0, 0, 0.52)
-	sb.shadow_size = 18
-	sb.shadow_offset = Vector2(0, 6)
+	var sb := stylebox(Color(color, 0.18), radius, border, 0, 18)
 	sb.corner_detail = 8
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+
+## 完全无底的容器：只负责内边距和排布。
+## 首页/战役这类「内容直接浮在美术上」的区域用它，任何可见底板都不出现。
+static func bare(padding: int = 0) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = padding
+	sb.content_margin_right = padding
+	sb.content_margin_top = padding
+	sb.content_margin_bottom = padding
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
@@ -1013,7 +1028,7 @@ static func panel(color: Color = PANEL, radius: int = 16, border: Color = BORDER
 ## 面板内部的浅一层块：放技能描述、统计小格这类次级信息
 static func card(padding: int = 14) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", stylebox(PANEL_DEEP, UI.R_LG, Color("#263043"), 1, padding))
+	p.add_theme_stylebox_override("panel", stylebox(Color(PANEL_DEEP, 0.24), UI.R_LG, Color(0, 0, 0, 0), 0, padding))
 	return p
 
 
@@ -1085,13 +1100,25 @@ static func section(text: String) -> Control:
 
 ## 数值格：大数字 + 小说明，主菜单战绩/统计页复用
 static func stat_chip(value: String, caption: String) -> Control:
-	var p := card(10)
-	p.add_theme_stylebox_override("panel",
-			stylebox(PANEL_DEEP, UI.R_LG, Color(GOLD, 0.24), 1, 12))
-	var v := vbox(1)
-	v.add_child(title(value, FS_H3, TEXT))
-	v.add_child(label(caption, FS_TINY, TEXT_DIM))
-	p.add_child(v)
+	var p := PanelContainer.new()
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = 6
+	sb.content_margin_right = 6
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	p.add_theme_stylebox_override("panel", sb)
+	# 数字与标签排一行，不再上下两块（上下分开时中间会空出一条缝）
+	var h := hbox(8)
+	var num := label(value, FS_DISPLAY, TEXT)
+	num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	num.add_theme_constant_override("shadow_offset_x", 1)
+	num.add_theme_constant_override("shadow_offset_y", 1)
+	num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(num)
+	var cap := label(caption, FS_TINY, TEXT_DIM)
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(cap)
+	p.add_child(h)
 	return p
 
 

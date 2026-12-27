@@ -115,9 +115,8 @@ func _rebuild_tabs() -> void:
 	for i in MetaDefs.CHAPTERS.size():
 		var ch: Dictionary = MetaDefs.CHAPTERS[i]
 		var cid := str(ch["id"])
-		var btn := UI.button(Locale.t("adventure.%s.name" % cid, {}, cid), UI.FS_SMALL)
-		if i == _chapter_idx:
-			btn.modulate = UI.GOLD
+		var btn := UI.filter_chip(Locale.t("adventure.%s.name" % cid, {}, cid), i == _chapter_idx)
+		btn.custom_minimum_size = Vector2(0, UI.touch_min_h(36))
 		var idx := i
 		btn.pressed.connect(func() -> void:
 			_chapter_idx = idx
@@ -203,7 +202,7 @@ func _build_overview() -> void:
 	# 这里展示三项目前已记录的数据，不改任何规则与数值：
 	# 已通关章节（stats.chaptersCleared）、累计金币（stats.totalGoldEarned）、
 	# 上一轮征途结果（上一次存档的 roguelite 剩余血量/金币）。
-	var hist := UI.panel(UI.PANEL_LIGHT, 12, UI.LINE)
+	var hist := UI.bare(8)
 	var hv := UI.vbox(6)
 	hist.add_child(hv)
 	hv.add_child(UI.label(Locale.t("roguelite.history_title", {}, "Run history"),
@@ -222,9 +221,10 @@ func _build_overview() -> void:
 	_body.add_child(hist)
 	_body.add_child(UI.vspace(14))
 
+	# 按钮不通栏：通栏大按钮把整页压成「一条横幅」，居中定宽更稳
 	var start := UI.primary_button(Locale.t("roguelite.start_run", {}, "Start Run"))
-	start.custom_minimum_size = Vector2(0, 54)
-	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	start.custom_minimum_size = Vector2(420, 56)
+	start.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	start.pressed.connect(_pick_hero_for_run)
 	_body.add_child(start)
 
@@ -248,7 +248,7 @@ func _pick_hero_for_run() -> void:
 	modal["body"].add_child(grid)
 
 	for h in Database.all_heroes():
-		var row := UI.panel(UI.PANEL_LIGHT, 10, UI.LINE)
+		var row := UI.bare(6)
 		var inner := UI.hbox(10)
 		row.add_child(inner)
 		var art := Database.hero_texture(h.id)
