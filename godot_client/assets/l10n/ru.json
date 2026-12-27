@@ -1979,6 +1979,5 @@
   "hero_library.hint": "Нажмите на героя: класс, здоровье, навык и история",
   "hero_select.selected": "Выбран",
   "hero_stats.health": "Здоровье",
-  "shop.pay_canceled": "Оплата отменена",
-  "shop.currency_title": "Алмазы и золото"
+  "shop.pay_canceled": "Оплата отменена"
 }

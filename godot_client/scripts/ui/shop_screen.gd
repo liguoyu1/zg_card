@@ -236,7 +236,8 @@ func _rebuild_body() -> void:
 		return
 	for c in _list_box.get_children():
 		c.queue_free()
-	_build_currency()
+	_build_gems()
+	_build_gold_exchange()
 	_build_heroes()
 	_build_cardbacks()
 	_build_cards()
@@ -347,33 +348,24 @@ func _buy_cardback(id: String, currency: String) -> void:
 
 # ── 钻石充值（IAP / Xsolla）───────────────────────────────
 
-func _build_currency() -> void:
-	# 钻石 5 档 + 金币 3 档同处一个网格。
-	#
-	# 原来分成两段、各自 5 列/3 列：1600 逻辑宽时每张卡被拉到 260 宽，
-	# 卡里只有"图标+数字"约 100 宽，中间全是空；两段纵向叠起来又超出
-	# 一屏，金币档的购买按钮被裁在屏幕底下点不到。合到一行 8 档后
-	# 每张卡 180 宽，比例正常，且整块只占一行高度。
-	_list_box.add_child(UI.section(Locale.t("shop.currency_title", {},
-			"Diamonds & Gold")))
-	var grid := UI.auto_grid(170, 8, 12)
+func _build_gems() -> void:
+	# 钻石 = 现金充值（IAP/Xsolla）。这一段卖的是真钱商品，单独成段、
+	# 用带按钮的商品卡，不和下面的金币兑换混排——两者货币与账本完全不同。
+	_list_box.add_child(UI.section(Locale.t("shop.gems_title", {}, "Gems")))
+	var grid := UI.auto_grid(200, 5, 12)
 	_list_box.add_child(grid)
-	_add_gem_tiers(grid)
-	_add_gold_tiers(grid)
-
-
-func _add_gem_tiers(grid: GridContainer) -> void:
 	var chan := Iap.channel()
 	var tier_idx := -1
 	for tier in ShopDefs.GEM_TIERS:
 		tier_idx += 1
 		var gems := int(tier["gems"])
 		var bonus := ShopDefs.gem_bonus(gems, chan)
-		# 每一档都做成"商品卡"：钻石图标 + 数量 + 赠送 + 整宽价格按钮。
-		# 原来只有裸数字叠一块深蓝按钮，玩家看不出这是在卖东西。
 		var accent := UI.GOLD_BRIGHT if tier_idx >= 3 else UI.GOLD
-		var made := UI.product_card("gem", "%d" % gems,
-				Locale.t("common.gem", {}, "Diamonds"),
+		# 横版卡：左边图标+数量+赠送，右边价格按钮。竖版在同宽档位里
+		# 内容只占一百来宽、右边留一条空，横版把宽度用满。
+		# 副标题留空：钻石身份由左侧钻石图标直接表达，"钻石 +2400 赠送"
+		# 这种拼一行的写法在 240 宽档位里会压到价格按钮上
+		var made := UI.product_card_wide("gem", "%d" % gems, "",
 				("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")]) if bonus > 0 else "",
 				ShopDefs.usd_text(float(tier["usd"])), accent)
 		var btn: Button = made["button"]
@@ -562,21 +554,23 @@ func _support_dialog(category: String) -> void:
 
 # ── 钻石换金币 ─────────────────────────────────────────────
 
-func _add_gold_tiers(row: GridContainer) -> void:
+func _build_gold_exchange() -> void:
+	# 金币 = 用钻石兑换（站内消费，不产生真实支付）。做成整宽清单条目，
+	# 一行一条，天然和上面的商品卡区分开，也不占满第二排卡片高度。
+	_list_box.add_child(UI.section(Locale.t("shop.gold_title", {}, "Gold")))
+	# 3 档横排一行：整宽一条条会留下横贯大半屏的空白，
+	# 一行 3 张 480 宽正好能把「数量 - 单价 - 兑换按钮」铺开
+	var grid := UI.auto_grid(300, 3, 12)
+	_list_box.add_child(grid)
 	for tier in ShopDefs.GOLD_EXCHANGE:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
-		# 只标"每 100 金币的钻石单价"，用来横向比较三档划不划算。
-		# 原来写「钻石 20 换 1000 金币」，和标题、按钮重复了三遍同一件事。
 		var per100 := float(gems_cost) * 100.0 / float(maxi(gold_gain, 1))
-		var made := UI.product_card("coin", "%d" % gold_gain,
+		var made := UI.product_row("coin", "%d" % gold_gain,
 				Locale.t("common.gold", {}, "Gold"),
-				# 8 档并排后卡宽只剩 180 上下，「每 100 金币 2.0 钻石」这种整句
-				# 会溢到卡外压住邻卡，压成「钻石 2.0 / 100」，单价含义不变
 				"%s %.1f / 100" % [Locale.t("common.gem", {}, "Diamonds"), per100],
 				"%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gems_cost], UI.GOLD)
 		var btn: Button = made["button"]
-		btn.custom_minimum_size = Vector2(0, 46)
 		btn.pressed.connect(func() -> void:
 			# 兑换要落服务端账本，是 async 的，必须 await 再刷新余额，
 			# 否则界面拿到的还是旧 gems/gold，看起来像「点了没反应」。
@@ -585,7 +579,7 @@ func _add_gold_tiers(row: GridContainer) -> void:
 			else:
 				toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
 			_refresh_currency())
-		row.add_child(made["card"])
+		grid.add_child(made["row"])
 
 
 # ── 英雄直购 ───────────────────────────────────────────────

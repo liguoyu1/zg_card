@@ -1979,6 +1979,5 @@
   "hero_library.hint": "Tap a hero to see class, health, skill and story",
   "hero_select.selected": "Selected",
   "hero_stats.health": "Health",
-  "shop.pay_canceled": "Payment canceled",
-  "shop.currency_title": "Diamonds & Gold"
+  "shop.pay_canceled": "Payment canceled"
 }

@@ -1529,6 +1529,113 @@ static func product_card(kind: String, headline: String, sub: String, badge: Str
 	return {"card": panel, "button": btn}
 
 
+## 现金档商品卡（横版）：左侧图标+数量+副标题，右侧价格按钮。
+## 用于钻石充值——它卖的是「用真钱买的东西」，要和金币兑换区分开，
+## 所以给足卡片体量；横排让 260 宽档位里左侧信息与右侧按钮各占一半，
+## 不会像竖版那样内容只占 100 宽、右边留一大条空。
+static func product_card_wide(kind: String, headline: String, sub: String,
+		badge: String, price_text: String, accent: Color = GOLD,
+		btn_w: float = 118.0) -> Dictionary:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.anti_aliasing = true
+	sb.bg_color = Color(1, 0.98, 0.93, 0.055)
+	sb.set_corner_radius_all(R_LG)
+	sb.corner_detail = 12
+	sb.set_content_margin_all(14)
+	sb.border_width_top = 1
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.26)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var row := hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(row)
+
+	var glyph_box := Control.new()
+	glyph_box.custom_minimum_size = Vector2(30, 30)
+	glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = 30
+	g.color = accent
+	glyph_box.add_child(g)
+	row.add_child(glyph_box)
+
+	var info := vbox(1)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var big := title(headline, FS_H2, accent)
+	info.add_child(big)
+	info.add_child(label(sub + ("  " + badge if badge != "" else ""), FS_TINY, TEXT_DIM))
+	row.add_child(info)
+
+	var btn := button(price_text, FS_SMALL)
+	btn.custom_minimum_size = Vector2(btn_w, 44)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(btn)
+	return {"card": panel, "button": btn}
+
+
+## 兑换行（非现金）：整宽一条，左图标+数量，中间单价，右兑换按钮。
+## 金币是「拿钻石换」，属于站内消费不是付费商品，刻意做成清单条目而不是
+## 商品卡——层级比钻石档低一档，玩家一眼能分清哪排要花钱、哪排花钻石。
+static func product_row(kind: String, headline: String, sub: String,
+		note: String, price_text: String, accent: Color = GOLD) -> Dictionary:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.anti_aliasing = true
+	sb.bg_color = Color(1, 0.98, 0.93, 0.035)
+	sb.set_corner_radius_all(R_MD)
+	sb.corner_detail = 10
+	sb.border_width_left = 3
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.55)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var row := hbox(10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(row)
+
+	var glyph_box := Control.new()
+	glyph_box.custom_minimum_size = Vector2(24, 24)
+	glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = 24
+	g.color = accent
+	glyph_box.add_child(g)
+	row.add_child(glyph_box)
+
+	var big := title(headline, FS_H3, accent)
+	big.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(big)
+	var sub_l := label(sub, FS_SMALL, TEXT_DIM)
+	sub_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(sub_l)
+
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(gap)
+
+	if note != "":
+		var note_l := label(note, FS_SMALL, TEXT_DIM)
+		note_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(note_l)
+
+	var btn := button(price_text, FS_SMALL)
+	btn.custom_minimum_size = Vector2(132, 40)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(btn)
+	return {"row": panel, "button": btn}
+
+
 ## 货币"一枚"：图标 + 紧随的数字（同一基线）。与主页顶栏同一套画法，
 ## 商店余额不再写成"金币 1729 钻石 1200"这种纯文本。
 static func currency_value(kind: String, color: Color) -> Dictionary:
