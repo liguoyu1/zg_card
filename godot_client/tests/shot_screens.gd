@@ -44,6 +44,10 @@ func _ready() -> void:
 		out_dir = "/tmp/ws_shots"
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	var only := OS.get_environment("PROBE_ONLY")
+	# PROBE_LANG=en / ja / de：验证 11 语言文案，出图时不用真机改系统语言
+	var lang_env := OS.get_environment("PROBE_LANG")
+	if lang_env != "":
+		Locale.set_locale(lang_env)
 
 	# 首页要看真实内容：塞几条对局记录，否则「最近对局」是空的看不出排版
 	Meta.history = [
