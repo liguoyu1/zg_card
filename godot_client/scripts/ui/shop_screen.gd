@@ -236,8 +236,7 @@ func _rebuild_body() -> void:
 		return
 	for c in _list_box.get_children():
 		c.queue_free()
-	_build_gems()
-	_build_gold_exchange()
+	_build_currency()
 	_build_heroes()
 	_build_cardbacks()
 	_build_cards()
@@ -348,13 +347,22 @@ func _buy_cardback(id: String, currency: String) -> void:
 
 # ── 钻石充值（IAP / Xsolla）───────────────────────────────
 
-func _build_gems() -> void:
-	_list_box.add_child(UI.section(Locale.t("shop.gems_title", {}, "Gems")))
+func _build_currency() -> void:
+	# 钻石 5 档 + 金币 3 档同处一个网格。
+	#
+	# 原来分成两段、各自 5 列/3 列：1600 逻辑宽时每张卡被拉到 260 宽，
+	# 卡里只有"图标+数字"约 100 宽，中间全是空；两段纵向叠起来又超出
+	# 一屏，金币档的购买按钮被裁在屏幕底下点不到。合到一行 8 档后
+	# 每张卡 180 宽，比例正常，且整块只占一行高度。
+	_list_box.add_child(UI.section(Locale.t("shop.currency_title", {},
+			"Diamonds & Gold")))
+	var grid := UI.auto_grid(170, 8, 12)
+	_list_box.add_child(grid)
+	_add_gem_tiers(grid)
+	_add_gold_tiers(grid)
 
-	# 自适应列数：宽屏 5 列等分，窄屏自动落成 2 列。
-	# 原来用 HBox 横排 5 档，在 720 逻辑宽的手机基准下总宽超过一屏，
-	# 右侧 1500/3000 两档直接被切掉、点不到。
-	var grid := UI.auto_grid(170, 5, 12)
+
+func _add_gem_tiers(grid: GridContainer) -> void:
 	var chan := Iap.channel()
 	var tier_idx := -1
 	for tier in ShopDefs.GEM_TIERS:
@@ -374,7 +382,6 @@ func _build_gems() -> void:
 		if not Iap.supports_gems():
 			btn.disabled = true
 		grid.add_child(made["card"])
-	_list_box.add_child(grid)
 
 	if not Iap.supports_gems():
 		_list_box.add_child(UI.label(
@@ -555,9 +562,7 @@ func _support_dialog(category: String) -> void:
 
 # ── 钻石换金币 ─────────────────────────────────────────────
 
-func _build_gold_exchange() -> void:
-	_list_box.add_child(UI.section(Locale.t("shop.gold_title", {}, "Gold")))
-	var row := UI.auto_grid(190, 3, 12)
+func _add_gold_tiers(row: GridContainer) -> void:
 	for tier in ShopDefs.GOLD_EXCHANGE:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
@@ -566,7 +571,9 @@ func _build_gold_exchange() -> void:
 		var per100 := float(gems_cost) * 100.0 / float(maxi(gold_gain, 1))
 		var made := UI.product_card("coin", "%d" % gold_gain,
 				Locale.t("common.gold", {}, "Gold"),
-				Locale.t("shop.exchange_rate", {"gems": "%.1f" % per100}, ""),
+				# 8 档并排后卡宽只剩 180 上下，「每 100 金币 2.0 钻石」这种整句
+				# 会溢到卡外压住邻卡，压成「钻石 2.0 / 100」，单价含义不变
+				"%s %.1f / 100" % [Locale.t("common.gem", {}, "Diamonds"), per100],
 				"%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gems_cost], UI.GOLD)
 		var btn: Button = made["button"]
 		btn.custom_minimum_size = Vector2(0, 46)
@@ -579,7 +586,6 @@ func _build_gold_exchange() -> void:
 				toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
 			_refresh_currency())
 		row.add_child(made["card"])
-	_list_box.add_child(row)
 
 
 # ── 英雄直购 ───────────────────────────────────────────────

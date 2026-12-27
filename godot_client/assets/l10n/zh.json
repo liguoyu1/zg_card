@@ -1979,5 +1979,6 @@
   "hero_library.hint": "点任意英雄查看职阶、血量、技能与生平",
   "hero_select.selected": "已选择",
   "hero_stats.health": "血量",
-  "shop.pay_canceled": "支付已取消"
+  "shop.pay_canceled": "支付已取消",
+  "shop.currency_title": "钻石与金币"
 }

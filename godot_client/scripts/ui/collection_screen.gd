@@ -173,6 +173,10 @@ func _build() -> void:
 	# 网格被压到 3 列小卡、详情面板半截跑出屏幕，两边都不可用。
 	var body: BoxContainer = UI.vbox(12) if stacked else UI.hbox(18)
 	body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if stacked else Control.SIZE_EXPAND_FILL
+	# 必须横向也撑满：只设纵向时 body 宽度等于「网格最小宽 + 侧栏」，
+	# 1600 逻辑宽的真机上右侧会剩下 300 多逻辑像素的死白（用户看到的
+	# 「卡牌列表右侧一大片空白，然后才是详情栏」就是这个）。
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
@@ -222,8 +226,16 @@ func _build() -> void:
 		side.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_detail = UI.vbox(4)
 		_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		# 右栏只留一层极淡的暗玻璃，没有描边
-		var side_sb := UI.stylebox(Color(UI.SIDE, 0.22), UI.R_LG, Color(0, 0, 0, 0), 0, 12)
+		# 右栏底板：之前 alpha 0.22 的暗玻璃在深水彩背景上几乎隐形，
+		# 玩家看到的是"卡牌列表右边一大片空白，然后才蹦出一些文字"——
+		# 面板其实是撑满的，只是看不见边界。这里提到 0.42 并在左缘加一道
+		# 发丝线：有明确的分区，但仍然是一层玻璃、不是黑框。
+		var side_sb := UI.stylebox(Color(UI.SIDE, 0.42), UI.R_LG,
+				Color(UI.GOLD, 0.16), 0, 14)
+		side_sb.border_width_left = 1
+		side_sb.border_width_right = 0
+		side_sb.border_width_top = 0
+		side_sb.border_width_bottom = 0
 		side.add_theme_stylebox_override("panel", side_sb)
 		side.add_child(_detail)
 		body.add_child(side)
@@ -235,6 +247,26 @@ func _build() -> void:
 	# 布局在首帧还没定量宽度，补一次延迟重排，保证列数与可视宽一致
 	_relayout.call_deferred()
 	_relayout_soon()
+	# 窗口从启动尺寸变到真实屏尺寸（Android 2400×1080、桌面拖窗）时也要重排。
+	# 之前只在 _build 之后补两帧：真机启动瞬间画布还是 1280 宽，卡按 130 排好，
+	# 之后画布变成 1600 再没人重算 —— 网格一直是窄的那一版，右侧留出一大片死白，
+	# 这就是「卡牌列表右边一大片空白」的真正原因。
+	resized.connect(_relayout_debounced)
+	get_window().size_changed.connect(_relayout_debounced)
+
+
+## 尺寸变化重排要防抖：窗口拖动/旋转会连续触发几十次，每帧重建列宽会抖。
+var _relayout_pending := false
+
+
+func _relayout_debounced() -> void:
+	if _relayout_pending:
+		return
+	_relayout_pending = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_relayout_pending = false
+	_relayout()
 
 
 ## 更新筛选折叠态与按钮摘要（折叠时也能一眼看到正在用哪些过滤）
@@ -560,7 +592,10 @@ func _fit_preview() -> void:
 		# 侧栏里除卡面还有标题/属性/状态/描述/两枚按钮，约 200 逻辑像素；
 		# 用 400 扣掉这块固定高度 + 顶栏，卡面才不会顶出面板下沿
 		var left_h := maxf(160.0, get_viewport_rect().size.y - 400.0)
-		cw = clampf(minf(side_w - 30.0, left_h / CardView.ASPECT), 96.0, 300.0)
+		# 卡面与右侧描述是同一行（lower = hbox），卡面一旦吃满 side_w，
+		# 描述栏只剩几十像素，中文两行就被裁在面板右缘外。
+		# 按 46% 分栏：卡面 165 高 266，描述至少留 165 宽。
+		cw = clampf(minf(side_w * 0.46, left_h / CardView.ASPECT), 96.0, 190.0)
 	elif _popup != null and is_instance_valid(_popup):
 		# 浮层内容宽约 384：左卡面 120 + 间距 + 右栏描述/操作，一屏放得下
 		cw = 120.0
@@ -581,18 +616,25 @@ func _relayout_soon() -> void:
 ## 然后才是详情栏」）。现在卡宽按列数摊满可用宽，卡从 110 长到 140~170，
 ## 立绘、名字、攻防圈才看得清。
 func _grid_metrics() -> Dictionary:
+	# 只按「视口 - 左右留白 - 侧栏」推算可用宽，绝不从 content/scroll 自身取宽。
+	#
+	# 为什么：GridContainer 的自身最小宽 = 列数 × 卡宽，而卡宽又是按可用宽算出来的。
+	# 一旦拿 content.size.x 当输入，就形成正反馈——列一多，grid 最小宽变大，
+	# content 被撑得更宽，下一帧又算出更多列，直到整个内容区溢出屏幕右边界
+	# （真机实测 content 被撑到 1653，视口只有 1600，侧栏直接被挤到屏幕外）。
+	# 视口宽是唯一不会被内容反向影响的量，所以以它为基准。
 	var vw := get_viewport_rect().size.x
-	var avail := vw - 352.0 - 18.0 - 168.0
-	if _scroll != null and is_instance_valid(_scroll) and _scroll.size.x > 0.0:
-		# 滚动条已全局隐藏（宽 0），这里只留 4px 呼吸，不再扣 10px 条宽
-		avail = _scroll.size.x - 4.0
-	# 网格自身宽度可能已经包含「被内容撑出去」的部分，超过视口时按视口算
-	if vw > 0.0 and avail > vw:
-		avail = vw
+	var pad_side := 150.0
+	if content != null and is_instance_valid(content):
+		var cx := content.global_position.x
+		if cx > 0.0:
+			pad_side = cx
+	var side_w := 312.0 if vw < 1360.0 else 360.0
+	var avail := vw - pad_side * 2.0 - side_w - 18.0 - 6.0
 	if narrow():
 		# 竖屏视口窄：3 列大卡比 5 列小卡好读，最多 4 列
 		avail = vw - 44.0
-	avail = maxf(avail, 260.0)
+	avail = maxf(avail, 240.0)
 	var cols := int(floor((avail + GRID_GAP) / (GRID_CARD_MIN.x + GRID_GAP)))
 	cols = clampi(cols, 2, 4 if narrow() else 10)
 	var w := (avail - GRID_GAP * float(cols - 1)) / float(cols)
@@ -612,11 +654,16 @@ func _relayout() -> void:
 	_grid.add_theme_constant_override("v_separation", int(GRID_GAP))
 	# 已建好的卡牌跟着新卡宽重排；窗口尺寸变化也走这条路径，不必整页重建
 	var target := Vector2(cw, round(cw * CardView.ASPECT))
+	var changed := false
 	for child in _grid.get_children():
 		if child is CardView:
 			var v := child as CardView
 			if (v.size - target).length() > 0.5:
 				v.resize_to(target)
+				changed = true
+	if changed:
+		# 改的是 custom_minimum_size，容器要重排一次才按新格宽落位
+		_grid.queue_sort()
 
 
 ## 分解一张已拥有的普通卡：源端返 5 钻 + 1 金，然后刷新页面

@@ -1979,5 +1979,6 @@
   "hero_library.hint": "แตะฮีโร่เพื่อดูคลาส พลังชีวิต สกิล และประวัติ",
   "hero_select.selected": "เลือกแล้ว",
   "hero_stats.health": "พลังชีวิต",
-  "shop.pay_canceled": "ยกเลิกการชำระเงินแล้ว"
+  "shop.pay_canceled": "ยกเลิกการชำระเงินแล้ว",
+  "shop.currency_title": "เพชรและทอง"
 }

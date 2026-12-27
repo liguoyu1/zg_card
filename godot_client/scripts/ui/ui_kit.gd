@@ -1253,9 +1253,11 @@ static func auto_grid(min_col_w: int, max_cols: int, sep: int = 12) -> GridConta
 		var vp := g.get_viewport_rect().size.x - 72.0
 		if vp <= 0.0:
 			vp = g.size.x
+		# 只认视口基准，不能拿 g.size.x 当输入：resized 会被自己的重排再次触发，
+		# 上一轮已经排窄的宽度会让这一轮算出更少的列，列一直单调往下掉
+		# （实测 8 档商品应该排一行 8 列，却被自己的旧宽度固化成 7 列，
+		# 第 8 档孤零零掉到第二行）。
 		var avail := vp
-		if g.size.x > 0.0:
-			avail = minf(g.size.x, vp)
 		var cols := int(maxf(1.0, floorf((avail + float(sep)) / float(maxi(40, min_col_w) + sep))))
 		g.columns = clampi(cols, 1, maxi(1, max_cols))
 		# 估算的 min_col_w 只是提示：卡片内边距/按钮文字会让实际最小宽更大。
@@ -1481,7 +1483,7 @@ static func product_card(kind: String, headline: String, sub: String, badge: Str
 	sb.bg_color = Color(1, 0.98, 0.93, 0.05)
 	sb.set_corner_radius_all(R_LG)
 	sb.corner_detail = 12
-	sb.set_content_margin_all(14)
+	sb.set_content_margin_all(12)
 	sb.border_width_top = 1
 	sb.border_width_left = 0
 	sb.border_width_right = 0
@@ -1491,18 +1493,18 @@ static func product_card(kind: String, headline: String, sub: String, badge: Str
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var box := vbox(6)
+	var box := vbox(4)
 	panel.add_child(box)
 
 	var head := hbox(8)
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	var glyph_box := Control.new()
-	glyph_box.custom_minimum_size = Vector2(34, 34)
+	glyph_box.custom_minimum_size = Vector2(28, 28)
 	glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var g := IconGlyph.new()
 	g.kind = kind
-	g.glyph_px = 34
+	g.glyph_px = 28
 	g.color = accent
 	glyph_box.add_child(g)
 	head.add_child(glyph_box)
@@ -1520,7 +1522,9 @@ static func product_card(kind: String, headline: String, sub: String, badge: Str
 	box.add_child(vspace(2))
 
 	var btn := button(price_text, FS_BODY)
-	btn.custom_minimum_size = Vector2(0, 46)
+	# 8 档并排时列宽只有 180 上下，按钮压到 42 高、字号一档，
+	# 否则价格文字会把卡撑高、一行档位在 720 高屏幕上顶出视野
+	btn.custom_minimum_size = Vector2(0, 42)
 	box.add_child(btn)
 	return {"card": panel, "button": btn}
 

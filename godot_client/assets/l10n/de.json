@@ -1979,5 +1979,6 @@
   "hero_library.hint": "Held antippen für Klasse, Leben, Fähigkeit und Geschichte",
   "hero_select.selected": "Gewählt",
   "hero_stats.health": "Leben",
-  "shop.pay_canceled": "Zahlung abgebrochen"
+  "shop.pay_canceled": "Zahlung abgebrochen",
+  "shop.currency_title": "Diamanten & Gold"
 }

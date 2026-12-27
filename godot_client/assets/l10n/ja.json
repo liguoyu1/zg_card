@@ -1979,5 +1979,6 @@
   "hero_library.hint": "英雄を選ぶと職業・体力・スキル・来歴を確認できます",
   "hero_select.selected": "選択中",
   "hero_stats.health": "体力",
-  "shop.pay_canceled": "支払いをキャンセルしました"
+  "shop.pay_canceled": "支払いをキャンセルしました",
+  "shop.currency_title": "ダイヤと金貨"
 }

@@ -1979,5 +1979,6 @@
   "hero_library.hint": "Toca un héroe para ver clase, vida, habilidad e historia",
   "hero_select.selected": "Elegido",
   "hero_stats.health": "Vida",
-  "shop.pay_canceled": "Pago cancelado"
+  "shop.pay_canceled": "Pago cancelado",
+  "shop.currency_title": "Diamantes y oro"
 }

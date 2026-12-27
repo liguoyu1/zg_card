@@ -1979,5 +1979,6 @@
   "hero_library.hint": "Ketik wira untuk lihat kelas, kesihatan, kemahiran dan kisah",
   "hero_select.selected": "Dipilih",
   "hero_stats.health": "Kesihatan",
-  "shop.pay_canceled": "Bayaran dibatalkan"
+  "shop.pay_canceled": "Bayaran dibatalkan",
+  "shop.currency_title": "Berlian & Emas"
 }
