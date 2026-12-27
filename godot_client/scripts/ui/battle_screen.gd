@@ -74,16 +74,14 @@ func _turn_budget() -> int:
 var _turn_left: float = 0.0
 var _countdown_pulsing := false
 var _fatigue_warned := false
-var _fuse_bar: ProgressBar = null
+var _turn_timer: Control = null
 ## _layout_rows 实际分给每片战场的可用高度（随从牌尺寸与之联动）
 var _zone_h: float = 0.0
 ## 行高重排防抖：最小尺寸变化可能连续触发，合并到下一帧只算一次
 var _layout_queued: bool = false
 ## 正在应用自己算出的行高：此时的 minimum_size_changed 是自身造成的，不再重入
 var _in_layout: bool = false
-var _fuse_fill: StyleBoxFlat = null
 var _turn_owner: String = ""
-var _countdown_label: Label
 var _prep_layer: Control = null
 # 伤害/增益飘字与死亡淡出（源 _diffPlayer / _showDamage / _showStatBuff / _dyingCards）
 var _fx_layer: Control
@@ -237,8 +235,8 @@ func _process(delta: float) -> void:
 		_turn_owner = owner
 		_turn_left = float(_turn_budget())
 		_countdown_pulsing = false
-		if is_instance_valid(_fuse_bar):
-			_fuse_bar.value = 1.0
+		if is_instance_valid(_turn_timer):
+			_turn_timer.call("set_state", float(_turn_budget()), float(_turn_budget()), true)
 	_turn_left = maxf(_turn_left - delta, 0.0)
 	_render_countdown(_turn_left, float(_turn_budget()))
 	if _turn_left <= 0.0:
@@ -247,92 +245,24 @@ func _process(delta: float) -> void:
 
 
 func _render_countdown(left: float, budget_sec: float) -> void:
-	if is_instance_valid(_countdown_label):
-		_countdown_label.text = "%ds" % int(ceil(left))
-		_countdown_label.add_theme_color_override("font_color",
-				UI.BLOOD if left <= 5.0 else
-				(Color("#f0b64a") if left <= 10.0 else UI.GOLD))
-	if is_instance_valid(_fuse_bar):
-		_fuse_bar.value = clampf(left / maxf(budget_sec, 1.0), 0.0, 1.0)
-		if is_instance_valid(_fuse_fill):
-			_fuse_fill.bg_color = UI.CRIMSON if left <= 5.0 else \
-					(Color("#f0b64a") if left <= 10.0 else UI.GOLD)
+	# 2026-12-27 第五轮：颜色、脉冲、流动全部下沉到 battle_turn_timer.gd，
+	# 这里只喂「剩余秒数 / 总秒数 / 是否轮到我方」，避免两处各画一半。
+	if is_instance_valid(_turn_timer):
+		_turn_timer.call("set_state", left, budget_sec, true)
 	if left > 5.0 and _countdown_pulsing:
 		_countdown_pulsing = false
 		if is_instance_valid(_pulse_tween):
 			_pulse_tween.kill()
-		if is_instance_valid(_countdown_label):
-			_countdown_label.modulate.a = 1.0
-	if left <= 5.0 and left > 0.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
-		_countdown_pulsing = true
-		if is_instance_valid(_countdown_label):
-			_pulse_tween = _countdown_label.create_tween().set_loops()
-			_pulse_tween.tween_property(_countdown_label, "modulate:a", 0.45, 0.35)
-			_pulse_tween.tween_property(_countdown_label, "modulate:a", 1.0, 0.35)
+			_pulse_tween = null
 
 
 func _reset_countdown_visuals(clear_text: bool) -> void:
-	if clear_text and is_instance_valid(_countdown_label):
-		_countdown_label.text = ""
-	if _countdown_pulsing:
-		_countdown_pulsing = false
-		if is_instance_valid(_pulse_tween):
-			_pulse_tween.kill()
-		if is_instance_valid(_countdown_label):
-			_countdown_label.modulate.a = 1.0
-
-
-## 开战准备：把双方手牌/牌库/场上的卡图先加载并显示进度（源 _beginBattlePrep，最长 3 秒）
-func _battle_prep() -> void:
-	var ids: Array[String] = []
-	for pid in [_my_pid, _opp_pid]:
-		var p := engine.state.player(pid)
-		if p == null:
-			continue
-		for c in p.hand:
-			ids.append(c.base_id)
-		for c in p.deck:
-			ids.append(c.base_id)
-		for c in p.board:
-			ids.append(c.base_id)
-	if ids.is_empty():
-		return
-	_prep_layer = ColorRect.new()
-	(_prep_layer as ColorRect).color = UI.INK
-	_prep_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_prep_layer.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_prep_layer)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_prep_layer.add_child(center)
-	var box := UI.vbox(12)
-	center.add_child(box)
-	box.add_child(UI.label(Locale.t("game.deploying", {}, "Preparing..."), UI.FS_H3,
-			UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(240, 8)
-	bar.show_percentage = false
-	bar.max_value = 100.0
-	box.add_child(bar)
-
-	var total := ids.size()
-	var loaded := 0
-	var waited := 0.0
-	while loaded < total and waited < 3.0:
-		var batch := mini(6, total - loaded)
-		for i in range(batch):
-			Database.card_texture(ids[loaded])
-			loaded += 1
-		if not is_instance_valid(bar):
-			return
-		bar.value = float(loaded) / float(total) * 100.0
-		waited += 0.05
-		await get_tree().create_timer(0.05).timeout
-		if not is_instance_valid(bar) or not is_inside_tree():
-			return
-	if _prep_layer != null:
-		_prep_layer.queue_free()
-		_prep_layer = null
+	if clear_text and is_instance_valid(_turn_timer):
+		_turn_timer.call("clear")
+	_countdown_pulsing = false
+	if is_instance_valid(_pulse_tween):
+		_pulse_tween.kill()
+		_pulse_tween = null
 
 
 func _read_payload() -> void:
@@ -627,33 +557,14 @@ func _midline() -> Control:
 	row.add_child(turn_cap)
 
 	# 中：倒计时数字放大到 28 号，引信条拉长吃满中间剩余宽度
-	_countdown_label = UI.label("", UI.FS_H2, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-	_countdown_label.custom_minimum_size = Vector2(72, 0)
-	_countdown_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_ink(_countdown_label, 6)
-	row.add_child(_countdown_label)
-
-	_fuse_bar = ProgressBar.new()
-	_fuse_bar.min_value = 0.0
-	_fuse_bar.max_value = 1.0
-	_fuse_bar.value = 1.0
-	_fuse_bar.show_percentage = false
-	_fuse_bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
-	_fuse_bar.custom_minimum_size = Vector2(180, 14)
-	_fuse_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fuse_bg := StyleBoxFlat.new()
-	# 引信未走完的那段不再用深灰蓝（在雾上像一条黑杠），改成极淡的白，
-	# 只有「剩余时间」那一截有金色重量。
-	fuse_bg.bg_color = Color(1, 1, 1, 0.10)
-	fuse_bg.set_corner_radius_all(7)
-	_fuse_bar.add_theme_stylebox_override("background", fuse_bg)
-	_fuse_fill = StyleBoxFlat.new()
-	_fuse_fill.bg_color = UI.GOLD
-	_fuse_fill.set_corner_radius_all(7)
-	_fuse_bar.add_theme_stylebox_override("fill", _fuse_fill)
-	row.add_child(_fuse_bar)
+	# 2026-12-27 第五轮：用户嫌横贯整屏的金进度条「太丑」，改为自绘特效计时器——
+	# 环形沙漏（剩余时间沿环消耗、末端呼吸光点）+ 环内大秒数 + 右侧流动细引线。
+	_turn_timer = preload("res://scripts/ui/battle_turn_timer.gd").new()
+	_turn_timer.set("motion_ok", bool(SaveData.get_setting("motion", true)))
+	_turn_timer.custom_minimum_size = Vector2(0, 60)
+	_turn_timer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_turn_timer.size_flags_vertical = Control.SIZE_FILL
+	row.add_child(_turn_timer)
 
 	_ai_phase_label = UI.label("", UI.FS_TINY, UI.CRIMSON)
 	_ai_phase_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
