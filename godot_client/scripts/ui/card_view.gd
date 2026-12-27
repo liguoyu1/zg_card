@@ -542,22 +542,29 @@ func _ellipse(center: Vector2, rx: float, ry: float, rot: float, seg: int = 14) 
 
 
 ## 状态角标：右下角一小条，颜色区分已拥有/试用。
+## 试用徽章：卡左边缘一条竖向玉色细条（顶端一个三角收口）。
+##
+## 原来是一枚「Trial」文字块盖在右上角，正好压在稀有度菱形上——1280 宽下
+## 六列卡每张右上角都糊成一团，玩家分不清那到底是稀有度还是试用标记。
+## 挪到左边缘做「书签」式标记：不占任何内容位（费用在左上 22px 内、
+## 稀有度在右上），形状也跟稀有度菱形完全区分开。
 func _draw_badge(s: float, font: Font) -> void:
 	# 已拥有不再打标：未拥有已有「暗化+锁链」负向标记，
 	# 35 张卡每张盖一个绿 tag 是重复信号，只留试用徽章。
 	if badge != "trial":
 		return
-	var text := Locale.t("card_library.badge_trial", {}, "Trial")
 	var col := Color(0.36, 0.68, 0.66)
-	var fsz := maxi(8, int(8.5 * s))
-	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
-	var pw := tw + 6.0 * s
-	var ph := 12.0 * s
-	# 放右上角：左下有费用、右下有攻防，只有这里空
-	var r := Rect2(size.x - pw - 3.0 * s, 3.0 * s, pw, ph)
-	draw_rect(r, Color(col, 0.9))
-	draw_string(font, Vector2(r.position.x, r.position.y + ph * 0.74), text,
-			HORIZONTAL_ALIGNMENT_CENTER, pw, fsz, Color("#0b0f14"))
+	var bw := maxf(3.0, 3.4 * s)
+	var top := maxf(4.0 * s, size.y * 0.26)
+	var bottom := minf(size.y - 4.0 * s, size.y * 0.62)
+	var r := Rect2(Vector2(2.0 * s, top), Vector2(bw, bottom - top))
+	draw_rect(r, Color(col, 0.92))
+	# 顶端三角收口：一眼看出这是"挂上去的书签"，不是卡框缺了一块
+	var tri := PackedVector2Array([
+		Vector2(r.position.x, top - 3.2 * s),
+		Vector2(r.end.x, top - 3.2 * s),
+		Vector2(r.position.x + r.size.x * 0.5, top)])
+	draw_colored_polygon(tri, Color(col, 0.92))
 
 
 func _draw_stat(font: Font, center: Vector2, r: float, text: String, col: Color, s: float) -> void:
@@ -643,12 +650,15 @@ func _draw_keyword_chips(s: float, font: Font) -> void:
 ## 之前只有颜色单一菱形——三套色并存且仅颜色编码，色盲不可分。
 func _rarity_draw(s: float, rarity: int) -> void:
 	var col := Enums.rarity_color(rarity)
-	var r := 4.5 * s
+	# 菱形收到 3.4s 并贴住右上内沿：旧版 4.5s 的四颗横排在 110 宽卡上
+	# 会一路排到卡名上方，和试用徽章、插画挤在一起。
+	var r := 3.4 * s
 	var count := clampi(rarity + 1, 1, 4)
-	var total_w := (2.0 * r + 2.0 * s) * count
-	var x0 := size.x - r - 6.0 * s - total_w + (2.0 * r + 2.0 * s)
+	var step := 2.0 * r + 1.6 * s
+	var total_w := step * count
+	var x0 := size.x - 4.0 * s - total_w + step * 0.5
 	for i in count:
-		var c := Vector2(x0 + i * (2.0 * r + 2.0 * s), r + 6.0 * s)
+		var c := Vector2(x0 + i * step, 4.0 * s + r)
 		var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0),
 				c + Vector2(0, r), c + Vector2(-r, 0)])
 		draw_colored_polygon(pts, col)

@@ -1974,5 +1974,10 @@
   "game.draw_vs": "เสมอกับ {name}",
   "game.draw_result": "เสมอ",
   "game.opponent_word": "คู่ต่อสู้",
-  "common.you": "คุณ"
+  "common.you": "คุณ",
+  "hero_library.title": "คลังฮีโร่",
+  "hero_library.hint": "แตะฮีโร่เพื่อดูคลาส พลังชีวิต สกิล และประวัติ",
+  "hero_select.selected": "เลือกแล้ว",
+  "hero_stats.health": "พลังชีวิต",
+  "shop.pay_canceled": "ยกเลิกการชำระเงินแล้ว"
 }

@@ -1974,5 +1974,10 @@
   "game.draw_vs": "與對手「{name}」戰成平局",
   "game.draw_result": "平局",
   "game.opponent_word": "對手",
-  "common.you": "你"
+  "common.you": "你",
+  "hero_library.title": "英雄庫",
+  "hero_library.hint": "點任意英雄查看職階、血量、技能與生平",
+  "hero_select.selected": "已選擇",
+  "hero_stats.health": "血量",
+  "shop.pay_canceled": "支付已取消"
 }

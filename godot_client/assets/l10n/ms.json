@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Seri menentang {name}",
   "game.draw_result": "Seri",
   "game.opponent_word": "Lawan",
-  "common.you": "Anda"
+  "common.you": "Anda",
+  "hero_library.title": "Pustaka Wira",
+  "hero_library.hint": "Ketik wira untuk lihat kelas, kesihatan, kemahiran dan kisah",
+  "hero_select.selected": "Dipilih",
+  "hero_stats.health": "Kesihatan",
+  "shop.pay_canceled": "Bayaran dibatalkan"
 }

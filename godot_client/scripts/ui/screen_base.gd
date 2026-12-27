@@ -78,6 +78,10 @@ func _ready() -> void:
 	_build()
 	_mount_main_nav()
 	_sync_web_banner(wants_banner)
+	# 全站交互语言收口：本屏建完后，把直接 Button.new() 出来的按钮（导航 Tab、
+	# 卡位、对战按钮）也补上按压缩放 / 涟漪 / 点击音，并把滚动条全部藏掉。
+	# 各屏数据刷新（卡库换筛选、商店重建档位）后还要再调一次，见各自填充函数的末尾。
+	UI.polish_tree(self)
 
 
 ## Web 端横幅总开关。网页版不挂首页/列表页广告位（用户口径：浏览器里放广告不合适）；
@@ -139,6 +143,13 @@ func topbar(title_text: String, back_to: String = "menu") -> HBoxContainer:
 	row.add_child(back)
 	var t := UI.title(title_text, UI.FS_H2, UI.GOLD)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 竖屏 540 逻辑宽下「返回(120) + 长标题(≥384)」会顶出屏幕；
+	# 标题允许省略并按 HBox 可用宽裁切，不向父级传导最小宽。
+	# 任何带右侧动作按钮的顶栏都可能挤掉标题（1024×768 横屏也会）；
+	# 标题一律允许省略、不向父级传导最小宽，保证顶栏整体不撑出视口。
+	t.clip_text = true
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	t.custom_minimum_size = Vector2(0, 0)
 	row.add_child(t)
 	return row
 

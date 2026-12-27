@@ -6,7 +6,14 @@ var _owner_filter: String = "all"
 var _status_filter: String = "all"
 var _type_filter: int = -1
 ## 网格里的卡面尺寸（手牌比例 126:178）
-const GRID_CARD := Vector2(110, 155)
+## 网格卡宽不再写死：按可用宽度反算列数与卡宽，见 _grid_metrics()。
+## GRID_CARD 只作为首帧/兜底的默认值（140 宽 = 比旧的 110 大 27%，
+## 玩家终于能看清卡面的立绘、名字和攻防）。
+const GRID_CARD := Vector2(140, 225)
+## 列宽下限：低于 140 卡面里的立绘与名字就糊成一块色斑（用户反馈「根本看不见卡图」）。
+const GRID_CARD_MIN := Vector2(140, 225)
+const GRID_CARD_MAX := 200.0
+const GRID_GAP := 12.0
 ## 右侧详情的大卡面（同样比例，只是放大）
 const PREVIEW_CARD := Vector2(300, 424)
 var _grid: GridContainer
@@ -22,7 +29,6 @@ var _popup: Control = null
 var _filters_open: bool = false
 var _filter_toggle: Button = null
 var _filter_details: VBoxContainer = null
-var _filter_arrow: Label = null
 var _filter_summary: Label = null
 ## 同屏渲染上限：196 张卡全部实例化时 draw calls 634、单帧 26ms，
 ## 手机上直接掉帧。先渲染 48 张，其余按需追加（不改任何筛选/排序规则）。
@@ -45,6 +51,14 @@ func _build() -> void:
 	_render_limit = _page_size()
 	var topbar_row := topbar(Locale.t("card_library.title", {}, "Card Library"))
 	content.add_child(topbar_row)
+	# 中等宽度（<1150，含手机竖屏 540）顶栏一行塞不下「返回 + 标题 + 英雄库 +
+	# 编辑卡组 + 计数」：实测 900 宽时标题被压成「卡牌」、计数只剩「串(196)」。
+	# 紧凑模式把右侧三项整体降到第二行，标题永远完整。
+	var compact_top := get_viewport_rect().size.x < 1150.0
+	var top_slot: BoxContainer = topbar_row
+	if compact_top:
+		top_slot = UI.hbox(8)
+		content.add_child(top_slot)
 	# 英雄库入口：英雄级信息（职阶 / 血量 / 英雄技能 / 生平）不占首页，
 	# 统一收在这张图鉴里，和卡牌并列成一个子库。
 	var hero_lib := UI.pill_button(Locale.t("hero_library.title", {}, "Hero Library"),
@@ -52,7 +66,9 @@ func _build() -> void:
 	hero_lib.custom_minimum_size = Vector2(0, UI.touch_min_h(40))
 	hero_lib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hero_lib.pressed.connect(func() -> void: Router.go("hero_library"))
-	topbar_row.add_child(hero_lib)
+	if compact_top:
+		hero_lib.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_slot.add_child(hero_lib)
 
 	# 筛选区 + 网格 + 详情在竖屏下合计 > 960；整页纵向滚动，
 	# 避免详情面板和底部操作按钮被顶出视口。
@@ -104,9 +120,8 @@ func _build() -> void:
 	_filter_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_filter_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar_row.add_child(_filter_summary)
-	_filter_arrow = UI.label("▼", UI.FS_SMALL, UI.GOLD)
-	_filter_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_row.add_child(_filter_arrow)
+	# 不再画 ▼/▲ 箭头（用户明确要求去掉）：展开状态由摘要文字变金色提示，
+	# 点一次展开、再点一次收起。
 	_filter_toggle.add_child(bar_row)
 	fbox.add_child(_filter_toggle)
 
@@ -143,13 +158,15 @@ func _build() -> void:
 	var deck_btn := UI.ghost_button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
 	deck_btn.custom_minimum_size = Vector2(112, UI.touch_min_h(42))
 	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
-	topbar_row.add_child(deck_btn)
+	if compact_top:
+		deck_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_slot.add_child(deck_btn)
 
 	# 数量文案提到顶栏右侧，与「编辑卡组」同层，省出整行高度给卡队列与详情
 	_count_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	_count_label.clip_text = true
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	topbar_row.add_child(_count_label)
+	top_slot.add_child(_count_label)
 
 	# 窄屏改上下排：网格占上半屏，详情面板在下半屏。
 	# 原来固定左右双栏（网格 + 352 宽的详情），竖屏 540 逻辑宽里
@@ -237,8 +254,10 @@ func _sync_filter_toggle() -> void:
 		summary = Locale.t("card_library.all", {}, "All")
 	if _filter_summary != null:
 		_filter_summary.text = summary
-	if _filter_arrow != null:
-		_filter_arrow.text = "▲" if _filters_open else "▼"
+	# 展开时标题与摘要转金色，作为"已展开"的视觉反馈（代替原来的三角箭头）
+	var accent := UI.GOLD_BRIGHT if _filters_open else UI.TEXT_DIM
+	if _filter_summary != null:
+		_filter_summary.add_theme_color_override("font_color", accent)
 
 
 ## 筛选面板内一行：左侧固定 64px 标签 + 右侧自适应 chip 网格
@@ -322,13 +341,18 @@ func _fill_grid() -> void:
 	if _count_label != null:
 		# 三个数分开写：拥有多少、当周试用多少、图鉴总共多少
 		# 之前只有一个「全部卡牌 (196)」，玩家会误以为这些卡自己都已经有了
-		_count_label.text = "%s · %s %d · %s" % [
-			Locale.t("card_library.owned_count", {"count": str(owned.size())},
-					"Owned %d" % owned.size()),
-			Locale.t("card_library.trial", {}, "Trial"), trial.size(),
-			Locale.t("card_library.all_cards_count",
-					{"count": str(Database.all_cards().size())},
-					"All %d" % Database.all_cards().size())]
+		if get_viewport_rect().size.x < 1150.0:
+			# 中窄宽度：三个中文词组排开会把「英雄库 / 编辑卡组」挤出顶栏
+			# （实测 900 宽下标题被截成「卡」、计数只剩「串(196)」），改短格式
+			_count_label.text = "%d / %d" % [owned.size(), Database.all_cards().size()]
+		else:
+			_count_label.text = "%s · %s %d · %s" % [
+				Locale.t("card_library.owned_count", {"count": str(owned.size())},
+						"Owned %d" % owned.size()),
+				Locale.t("card_library.trial", {}, "Trial"), trial.size(),
+				Locale.t("card_library.all_cards_count",
+						{"count": str(Database.all_cards().size())},
+						"All %d" % Database.all_cards().size())]
 	if cards.is_empty() and _status_filter == "wishlist":
 		var empty := UI.vbox(8)
 		empty.custom_minimum_size = Vector2(0, 120)
@@ -345,10 +369,12 @@ func _fill_grid() -> void:
 	# 提前渲染会错过网格的建卡流程（曾导致 collection·card:B004 被判 dead）。
 	if _selected == null or not cards.any(func(c: CardData) -> bool: return c.uid == _selected.uid):
 		_selected = cards[0]
+	var gm := _grid_metrics()
+	var gsize := Vector2(float(gm["w"]), round(float(gm["w"]) * CardView.ASPECT))
 	for c in cards.slice(0, mini(_render_limit, cards.size())):
 		var view := CardView.new()
 		view.setup(c, "small", false)
-		view.resize_to(GRID_CARD)
+		view.resize_to(gsize)
 		view.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var is_owned := owned.has(c.base_id)
 		if is_owned:
@@ -367,6 +393,8 @@ func _fill_grid() -> void:
 	# 「加载更多」必须挂在网格外：塞进 GridContainer 会占掉一个格子，
 	# 网格列宽重算后卡面被压窄、卡面内部布局错位（实测美术偏移、卡名被裁）。
 	_update_load_more(cards.size())
+	# 每次重建都要补一次：卡位是这里 new 出来的，不补它们按下去就不动
+	UI.polish_tree(self)
 
 
 ## 竖屏：点卡牌弹出居中详情浮层（宽屏仍是右侧常驻详情栏）
@@ -525,9 +553,14 @@ func _fit_preview() -> void:
 		return
 	var cw := 128.0
 	if not narrow():
-		var left_h := maxf(120.0, get_viewport_rect().size.y - 340.0)
-		# 上限 122（不是 130）：详情栏最小宽随之收 8px，1280 宽下网格才放得下 6 列
-		cw = clampf(minf(122.0, left_h / CardView.ASPECT), 64.0, 122.0)
+		# 之前上限 122：为了给 6 列网格腾宽把预览卡压成小图，
+		# 详情栏里一张 122 宽的小卡配一栏 312 宽的文字，右侧全空。
+		# 现在网格按卡宽下限反算列数，预览卡可以吃满侧栏宽度。
+		var side_w := 312.0 if get_viewport_rect().size.x < 1360.0 else 360.0
+		# 侧栏里除卡面还有标题/属性/状态/描述/两枚按钮，约 200 逻辑像素；
+		# 用 400 扣掉这块固定高度 + 顶栏，卡面才不会顶出面板下沿
+		var left_h := maxf(160.0, get_viewport_rect().size.y - 400.0)
+		cw = clampf(minf(side_w - 30.0, left_h / CardView.ASPECT), 96.0, 300.0)
 	elif _popup != null and is_instance_valid(_popup):
 		# 浮层内容宽约 384：左卡面 120 + 间距 + 右栏描述/操作，一屏放得下
 		cw = 120.0
@@ -541,32 +574,49 @@ func _relayout_soon() -> void:
 	_relayout()
 
 
+## 网格的列数与单卡宽度：由「可用宽度 ÷ 卡宽下限」反算，而不是固定 6 列。
+##
+## 旧实现对 cols 做了 3~6 的硬夹、卡宽固定 110：1280 宽屏下 6×110 只占 690，
+## 右边硬生生空出一大块（用户看到的就是「卡牌列表右侧一大片空白，
+## 然后才是详情栏」）。现在卡宽按列数摊满可用宽，卡从 110 长到 140~170，
+## 立绘、名字、攻防圈才看得清。
+func _grid_metrics() -> Dictionary:
+	var vw := get_viewport_rect().size.x
+	var avail := vw - 352.0 - 18.0 - 168.0
+	if _scroll != null and is_instance_valid(_scroll) and _scroll.size.x > 0.0:
+		# 滚动条已全局隐藏（宽 0），这里只留 4px 呼吸，不再扣 10px 条宽
+		avail = _scroll.size.x - 4.0
+	# 网格自身宽度可能已经包含「被内容撑出去」的部分，超过视口时按视口算
+	if vw > 0.0 and avail > vw:
+		avail = vw
+	if narrow():
+		# 竖屏视口窄：3 列大卡比 5 列小卡好读，最多 4 列
+		avail = vw - 44.0
+	avail = maxf(avail, 260.0)
+	var cols := int(floor((avail + GRID_GAP) / (GRID_CARD_MIN.x + GRID_GAP)))
+	cols = clampi(cols, 2, 4 if narrow() else 10)
+	var w := (avail - GRID_GAP * float(cols - 1)) / float(cols)
+	return {"cols": cols, "w": clampf(w, GRID_CARD_MIN.x, GRID_CARD_MAX)}
+
+
 func _relayout() -> void:
 	# 页面重建后旧网格可能已释放，size_changed 还会回调到旧实例上
 	if _grid == null or not is_instance_valid(_grid):
 		return
-	var vw := get_viewport_rect().size.x
-	var avail := vw - 352.0 - 18.0 - 168.0
-	if _scroll != null and is_instance_valid(_scroll) and _scroll.size.x > 0.0:
-		# 减去竖向滚动条宽度：按含滚动条的宽度算列数，网格最小宽会多出 8px，
-		# 把外侧详情面板连带整页顶出视口 6px
-		avail = _scroll.size.x - 10.0
-	# 网格自身宽度可能已经包含「被内容撑出去」的部分，超过视口时按视口算，
-	# 否则列数会按溢出后的宽度算，最后一列永远被屏幕切掉
-	if vw > 0.0 and avail > vw:
-		avail = vw
-	# 窄屏直接用视口宽算列数：_scroll.size.x 可能已被内容撑到画布外，
-	# 按它算会多出一列、最后一列永远被屏幕切掉。
-	if narrow():
-		var usable := get_viewport_rect().size.x - 44.0
-		var nc := clampi(int((usable + 12.0) / (GRID_CARD.x + 12.0)), 2, 6)
-		if _grid.columns != nc:
-			_grid.columns = nc
-		return
-	# 上限 6 列：超过 6 列在 720p 下卡面挤成窄条，右侧详情面板也显得空
-	var cols := clampi(int((avail + 12.0) / (GRID_CARD.x + 12.0)), 3, 6)
+	var m := _grid_metrics()
+	var cols: int = m["cols"]
+	var cw: float = m["w"]
 	if _grid.columns != cols:
 		_grid.columns = cols
+	_grid.add_theme_constant_override("h_separation", int(GRID_GAP))
+	_grid.add_theme_constant_override("v_separation", int(GRID_GAP))
+	# 已建好的卡牌跟着新卡宽重排；窗口尺寸变化也走这条路径，不必整页重建
+	var target := Vector2(cw, round(cw * CardView.ASPECT))
+	for child in _grid.get_children():
+		if child is CardView:
+			var v := child as CardView
+			if (v.size - target).length() > 0.5:
+				v.resize_to(target)
 
 
 ## 分解一张已拥有的普通卡：源端返 5 钻 + 1 金，然后刷新页面

@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Match nul contre {name}",
   "game.draw_result": "Match nul",
   "game.opponent_word": "Adversaire",
-  "common.you": "Vous"
+  "common.you": "Vous",
+  "hero_library.title": "Bibliothèque de héros",
+  "hero_library.hint": "Touchez un héros pour voir classe, vie, compétence et histoire",
+  "hero_select.selected": "Choisi",
+  "hero_stats.health": "Vie",
+  "shop.pay_canceled": "Paiement annulé"
 }

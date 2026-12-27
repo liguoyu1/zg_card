@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Unentschieden gegen {name}",
   "game.draw_result": "Unentschieden",
   "game.opponent_word": "Gegner",
-  "common.you": "Du"
+  "common.you": "Du",
+  "hero_library.title": "Heldenbibliothek",
+  "hero_library.hint": "Held antippen für Klasse, Leben, Fähigkeit und Geschichte",
+  "hero_select.selected": "Gewählt",
+  "hero_stats.health": "Leben",
+  "shop.pay_canceled": "Zahlung abgebrochen"
 }

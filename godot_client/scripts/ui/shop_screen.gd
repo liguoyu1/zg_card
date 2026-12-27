@@ -19,7 +19,8 @@ const RARITY_FILTERS := ["all", "common", "rare", "epic", "legendary"]
 
 var _rarity: String = "all"
 var _list_box: VBoxContainer
-var _currency: Label
+var _gold_val: Label
+var _gems_val: Label
 var _overlay: CanvasLayer = null
 var _purchasing := false
 
@@ -55,9 +56,17 @@ func _build() -> void:
 		content.add_child(bar)
 
 	var head := UI.hbox(12)
-	_currency = UI.label("", UI.FS_H3, UI.TEXT)
-	_currency.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_currency)
+	# 余额不再是一行"金币 1729 钻石 1200"：改成和主页顶栏一致的
+	# 图标 + 数字（金币 = 圆钱方孔，钻石 = 切面菱形），一眼能分清两种货币。
+	var gold_chip := UI.currency_value("coin", UI.GOLD)
+	var gem_chip := UI.currency_value("gem", UI.JADE)
+	_gold_val = gold_chip["label"]
+	_gems_val = gem_chip["label"]
+	var chips := UI.hbox(18)
+	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chips.add_child(gold_chip["row"])
+	chips.add_child(gem_chip["row"])
+	head.add_child(chips)
 	# 支付渠道贴在余额右边，玩家一眼知道这台机器会走哪个通道
 	var chan := UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
 	chan.text = "%s · %s" % [Locale.t("shop.pay_channel", {}, "Payment"),
@@ -215,12 +224,11 @@ func _on_purchase_failed(reason: String) -> void:
 
 
 func _refresh_currency() -> void:
-	if _currency == null:
+	if _gold_val == null or _gems_val == null:
 		return
-	# 与首页对齐：只显示金币 / 钻石两种货币
-	_currency.text = "%s %d    %s %d" % [
-		Locale.t("common.gold", {}, "Gold"), Meta.gold,
-		Locale.t("common.gem", {}, "Diamonds"), Meta.gems]
+	# 与首页对齐：只显示金币 / 钻石两种货币，图标已在 chip 里，这里只写数字
+	_gold_val.text = str(Meta.gold)
+	_gems_val.text = str(Meta.gems)
 
 
 func _rebuild_body() -> void:
@@ -234,6 +242,8 @@ func _rebuild_body() -> void:
 	_build_cardbacks()
 	_build_cards()
 	_build_restore()
+	# 档位/商品是这里 new 出来的按钮，重建后统一补按压反馈与隐藏滚动条
+	UI.polish_tree(self)
 
 
 # ── 恢复购买（源端置底的 restore_purchases）─────────────────
@@ -351,30 +361,19 @@ func _build_gems() -> void:
 		tier_idx += 1
 		var gems := int(tier["gems"])
 		var bonus := ShopDefs.gem_bonus(gems, chan)
-		var card := UI.bare(6)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		# 档位视觉递进交给下面的数字颜色（1500/3000 用更亮的金），不再给每个档位套金边
-		var box := UI.vbox(6)
-		card.add_child(box)
-		var gem_num := UI.title("%d" % gems, UI.FS_H2, UI.GOLD_BRIGHT if tier_idx >= 3 else UI.GOLD)
-		gem_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(gem_num)
-		box.add_child(UI.label(Locale.t("common.gem", {}, "Diamonds"), UI.FS_TINY, UI.TEXT_DIM,
-				HORIZONTAL_ALIGNMENT_CENTER))
-		if bonus > 0:
-			box.add_child(UI.label("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")],
-					UI.FS_SMALL, UI.OK_GREEN, HORIZONTAL_ALIGNMENT_CENTER))
-		else:
-			box.add_child(UI.label(" ", UI.FS_SMALL, UI.TEXT_DIM))
-		# 一屏只有价格档位，不能 5 个 L1 青铜牌并列：用普通 L3 次级按钮
-		var btn := UI.button(ShopDefs.usd_text(float(tier["usd"])), UI.FS_BODY)
-		btn.custom_minimum_size = Vector2(0, 46)
+		# 每一档都做成"商品卡"：钻石图标 + 数量 + 赠送 + 整宽价格按钮。
+		# 原来只有裸数字叠一块深蓝按钮，玩家看不出这是在卖东西。
+		var accent := UI.GOLD_BRIGHT if tier_idx >= 3 else UI.GOLD
+		var made := UI.product_card("gem", "%d" % gems,
+				Locale.t("common.gem", {}, "Diamonds"),
+				("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")]) if bonus > 0 else "",
+				ShopDefs.usd_text(float(tier["usd"])), accent)
+		var btn: Button = made["button"]
 		var sku := str(tier["sku"])
 		btn.pressed.connect(func() -> void: _on_buy_gems(sku))
-		box.add_child(btn)
 		if not Iap.supports_gems():
 			btn.disabled = true
-		grid.add_child(card)
+		grid.add_child(made["card"])
 	_list_box.add_child(grid)
 
 	if not Iap.supports_gems():
@@ -562,23 +561,15 @@ func _build_gold_exchange() -> void:
 	for tier in ShopDefs.GOLD_EXCHANGE:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
-		# 内边距给足：14 的时候按钮几乎顶到卡片描边，两层边框贴成双线
-		var card := UI.bare(6)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var box := UI.vbox(10)
-		card.add_child(box)
-		var gold_num := UI.title("%d %s" % [gold_gain, Locale.t("common.gold", {}, "Gold")],
-				UI.FS_H3, UI.GOLD)
-		gold_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(gold_num)
 		# 只标"每 100 金币的钻石单价"，用来横向比较三档划不划算。
 		# 原来写「钻石 20 换 1000 金币」，和标题、按钮重复了三遍同一件事。
 		var per100 := float(gems_cost) * 100.0 / float(maxi(gold_gain, 1))
-		box.add_child(UI.label(Locale.t("shop.exchange_rate", {
-				"gems": "%.1f" % per100}, ""),
-				UI.FS_TINY, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
-		var btn := UI.button("%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gems_cost])
-		btn.custom_minimum_size = Vector2(0, 42)
+		var made := UI.product_card("coin", "%d" % gold_gain,
+				Locale.t("common.gold", {}, "Gold"),
+				Locale.t("shop.exchange_rate", {"gems": "%.1f" % per100}, ""),
+				"%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gems_cost], UI.GOLD)
+		var btn: Button = made["button"]
+		btn.custom_minimum_size = Vector2(0, 46)
 		btn.pressed.connect(func() -> void:
 			# 兑换要落服务端账本，是 async 的，必须 await 再刷新余额，
 			# 否则界面拿到的还是旧 gems/gold，看起来像「点了没反应」。
@@ -587,8 +578,7 @@ func _build_gold_exchange() -> void:
 			else:
 				toast(Locale.t("shop.gems_insufficient_short", {}, "Not enough gems"))
 			_refresh_currency())
-		box.add_child(btn)
-		row.add_child(card)
+		row.add_child(made["card"])
 	_list_box.add_child(row)
 
 

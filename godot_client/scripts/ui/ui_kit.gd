@@ -545,15 +545,15 @@ static func theme() -> Theme:
 		th.set_icon("grabber", "HSlider", knob)
 		th.set_icon("grabber_highlight", "HSlider", knob)
 
-	# 滚动条：窄、暗、悬停才亮
+	# 滚动条：一律不画。
+	#
+	# 用户明确要求「不要那条下拉滚动条，直接滑动窗口就行」：可见的槽 + 滑块
+	# 在这套深色水彩界面里非常扎眼，而且占掉 8–10px 内容宽。用 StyleBoxEmpty
+	# 把 scroll/grabber 全部置空后，滚动条尺寸归零、完全不参与绘制与布局，
+	# 但滚轮、触屏拖动、惯性照旧——手感靠手势，不靠那条 bar。
 	for axis in ["VScrollBar", "HScrollBar"]:
-		var sc_bg := stylebox(Color(1, 1, 1, 0.035), 4, Color(0, 0, 0, 0), 0, 0)
-		sc_bg.content_margin_left = 4
-		sc_bg.content_margin_right = 4
-		th.set_stylebox("scroll", axis, sc_bg)
-		th.set_stylebox("grabber", axis, stylebox(Color("#5a677a"), 4))
-		th.set_stylebox("grabber_highlight", axis, stylebox(Color(GOLD_DIM, 0.95), 4))
-		th.set_stylebox("grabber_pressed", axis, stylebox(GOLD, 4))
+		for part in ["scroll", "grabber", "grabber_highlight", "grabber_pressed"]:
+			th.set_stylebox(part, axis, StyleBoxEmpty.new())
 
 	th.set_stylebox("panel", "TooltipPanel", stylebox(Color("#283444"), 8, GOLD_DIM, 1, 10))
 	th.set_color("font_color", "TooltipLabel", TEXT)
@@ -1467,6 +1467,86 @@ class FrameCorners extends Control:
 				draw_line(Vector2(x, y + sy * arm), Vector2(x, y), tint, width, true)
 				draw_line(Vector2(x, y), Vector2(x + sx * arm, y), tint, width, true)
 
+## 商品卡：商店里每一档必须"像个物件"，而不是一排裸数字叠一块深蓝按钮。
+##
+## 结构自上而下：矢量图标 + 主数量（同一行、同一基线）→ 说明 → 赠送/加量 →
+## 占了整宽的购买按钮。面板只用一层极淡暖白 + 顶边一道 accent 发丝线，
+## 不描边、不套黑框（这套界面的老毛病就是到处一圈框）。
+## 返回 { "card": PanelContainer, "button": Button }，方便调用方接 pressed。
+static func product_card(kind: String, headline: String, sub: String, badge: String,
+		price_text: String, accent: Color = GOLD, value_color: Color = Color(0, 0, 0, 0)) -> Dictionary:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.anti_aliasing = true
+	sb.bg_color = Color(1, 0.98, 0.93, 0.05)
+	sb.set_corner_radius_all(R_LG)
+	sb.corner_detail = 12
+	sb.set_content_margin_all(14)
+	sb.border_width_top = 1
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.border_width_bottom = 0
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.22)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var box := vbox(6)
+	panel.add_child(box)
+
+	var head := hbox(8)
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	var glyph_box := Control.new()
+	glyph_box.custom_minimum_size = Vector2(34, 34)
+	glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = 34
+	g.color = accent
+	glyph_box.add_child(g)
+	head.add_child(glyph_box)
+	var big := title(headline, FS_H2, value_color if value_color.a > 0.0 else accent)
+	big.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(big)
+	box.add_child(head)
+
+	var sub_l := label(sub, FS_TINY, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	box.add_child(sub_l)
+	# 赠送行始终占位：有无赠送的卡片高度一致，一排档位底边才能对齐
+	var badge_l := label(badge if badge != "" else " ", FS_SMALL, OK_GREEN,
+			HORIZONTAL_ALIGNMENT_CENTER)
+	box.add_child(badge_l)
+	box.add_child(vspace(2))
+
+	var btn := button(price_text, FS_BODY)
+	btn.custom_minimum_size = Vector2(0, 46)
+	box.add_child(btn)
+	return {"card": panel, "button": btn}
+
+
+## 货币"一枚"：图标 + 紧随的数字（同一基线）。与主页顶栏同一套画法，
+## 商店余额不再写成"金币 1729 钻石 1200"这种纯文本。
+static func currency_value(kind: String, color: Color) -> Dictionary:
+	var row := hbox(7)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(26, 26)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = 26
+	g.color = color
+	box.add_child(g)
+	row.add_child(box)
+	var l := label("", FS_H3, color)
+	l.custom_minimum_size = Vector2(56, 0)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(l)
+	return {"row": row, "label": l}
+
+
 ## 圆形徽标控件：固定直径，自绘圆底，子 Label 不参与容器最小高度计算。
 class _Badge extends Control:
 	var badge_diameter: int = 34
@@ -1479,3 +1559,58 @@ class _Badge extends Control:
 			var l := get_child(0) as Control
 			l.position = Vector2.ZERO
 			l.size = size
+
+
+## 把一棵 UI 子树里所有按钮/滚动区统一到同一套交互语言。
+##
+## 为什么需要它：`UI.button()` 那条工厂线自带涟漪 + 按压缩放 + 状态覆盖，
+## 但工程里还有一批直接 `Button.new()` 的地方（左侧导航 Tab、卡库里每张卡、
+## 对战的结束回合/技能、英雄选择的卡位）。它们外观归外观，按下去却什么都不动，
+## 玩家会觉得「这排按钮是死的」。这里对整棵树补一次，且全部幂等，
+## 页面数据刷新后重复调用也不会叠加信号。
+static func polish_tree(root: Node) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is ScrollContainer:
+			var sc := n as ScrollContainer
+			# 竖向/横向滚动条一律不显示（保留可滑动），把宽度还给内容
+			if sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+				sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+			if sc.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+				sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+			smooth_scroll(sc)
+		elif n is BaseButton and not (n is CheckButton) and not (n is OptionButton):
+			var cb: BaseButton = n
+			if cb is Control:
+				attach_press_scale(cb as Control)
+			if cb is Button:
+				wire_click(cb)
+				attach_ripple(cb)
+
+
+## 桌面/鼠标环境也能「按住内容往上拖」滚动：触屏本身由引擎处理，
+## 但 macOS/Windows 上鼠标滚轮之外的拖拽滑动是缺的，而滚动条又被藏掉了，
+## 没有这条就只剩滚轮一种滑法。
+static func smooth_scroll(sc: ScrollContainer) -> void:
+	if sc.has_meta("smooth_scroll"):
+		return
+	sc.set_meta("smooth_scroll", true)
+	var drag_from := Vector2.ZERO
+	var dragging := false
+	sc.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			var mb := ev as InputEventMouseButton
+			dragging = mb.pressed
+			drag_from = mb.position
+		elif ev is InputEventMouseMotion and dragging:
+			var mm := ev as InputEventMouseMotion
+			var dy := mm.position.y - drag_from.y
+			var dx := mm.position.x - drag_from.x
+			drag_from = mm.position
+			sc.scroll_vertical = int(sc.scroll_vertical - dy)
+			sc.scroll_horizontal = int(sc.scroll_horizontal - dx))

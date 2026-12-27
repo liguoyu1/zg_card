@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Tabla laban kay {name}",
   "game.draw_result": "Tabla",
   "game.opponent_word": "Kalaban",
-  "common.you": "Ikaw"
+  "common.you": "Ikaw",
+  "hero_library.title": "Aklatang Bayani",
+  "hero_library.hint": "I-tap ang bayani para makita ang klase, buhay, kasanayan at kuwento",
+  "hero_select.selected": "Napili",
+  "hero_stats.health": "Buhay",
+  "shop.pay_canceled": "Kinansela ang bayad"
 }

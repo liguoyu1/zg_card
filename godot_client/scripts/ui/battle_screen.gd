@@ -161,6 +161,10 @@ func _ready() -> void:
 		UI.apply_base_size(get_window(), portrait_base())
 		_layout_rows())
 	_refresh_all()
+	# 对战页不是 ScreenBase 的子类，按钮反馈要自己补：结束回合 / 暂停 / 技能
+	# 这些既有 UI.button() 的，也有直接 Button.new() 的，统一走一次 polish，
+	# 保证按下去会缩、松手会弹、并带点击音与涟漪。
+	UI.polish_tree(self)
 	# 首帧的固定行高度还没算完，刷新完再收敛一次，否则底部操作条会被顶出屏幕
 	call_deferred("_layout_rows")
 	if _online:

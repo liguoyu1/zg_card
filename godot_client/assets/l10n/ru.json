@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Ничья с {name}",
   "game.draw_result": "Ничья",
   "game.opponent_word": "Соперник",
-  "common.you": "Вы"
+  "common.you": "Вы",
+  "hero_library.title": "Библиотека героев",
+  "hero_library.hint": "Нажмите на героя: класс, здоровье, навык и история",
+  "hero_select.selected": "Выбран",
+  "hero_stats.health": "Здоровье",
+  "shop.pay_canceled": "Оплата отменена"
 }

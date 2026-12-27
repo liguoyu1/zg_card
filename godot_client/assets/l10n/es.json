@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Empate contra {name}",
   "game.draw_result": "Empate",
   "game.opponent_word": "Rival",
-  "common.you": "Tú"
+  "common.you": "Tú",
+  "hero_library.title": "Biblioteca de héroes",
+  "hero_library.hint": "Toca un héroe para ver clase, vida, habilidad e historia",
+  "hero_select.selected": "Elegido",
+  "hero_stats.health": "Vida",
+  "shop.pay_canceled": "Pago cancelado"
 }

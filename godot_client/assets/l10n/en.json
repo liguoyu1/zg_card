@@ -1974,5 +1974,10 @@
   "game.draw_vs": "Drew against {name}",
   "game.draw_result": "Draw",
   "game.opponent_word": "Opponent",
-  "common.you": "You"
+  "common.you": "You",
+  "hero_library.title": "Hero Library",
+  "hero_library.hint": "Tap a hero to see class, health, skill and story",
+  "hero_select.selected": "Selected",
+  "hero_stats.health": "Health",
+  "shop.pay_canceled": "Payment canceled"
 }
