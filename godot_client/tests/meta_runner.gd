@@ -1935,6 +1935,15 @@ func _test_pending_payment() -> void:
 	var patch_ios_src := FileAccess.get_file_as_string("res://tools/patch_ios_project.py")
 	check(patch_ios_src.contains("ca-app-pub-8497428839827677~6670277053"),
 			"iOS Info.plist GADApplicationIdentifier 必须为 Flutter iOS 的 ~6670277053")
+	# 联机确定性：空换牌不得消耗 RNG（主机空换两次、客机不换 → 曾导致抽牌/uid 分叉，出牌不同步）
+	var be_src := FileAccess.get_file_as_string("res://scripts/domain/battle_engine.gd")
+	var mi := be_src.find("func mulligan_replace")
+	var mr := be_src.substr(mi, 900)
+	var guard_pos := mr.find("if uids.is_empty():")
+	var ret_pos := mr.find("return", guard_pos)
+	var rng_pos := mr.find("rng.shuffled", guard_pos)
+	check(guard_pos >= 0 and ret_pos > guard_pos and rng_pos > ret_pos,
+			"BattleEngine.mulligan_replace 空列表须在 rng.shuffled 前直接 return，否则联机主/客 RNG 分叉")
 	check(geo_bs.contains("_announce_nodes"), "连发法术的大字宣告未去重，会叠字")
 	check(geo_bs.contains("outline_size") and geo_bs.contains("font_outline_color"),
 			"伤害数字缺少描边，卡面上读不清")

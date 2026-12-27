@@ -245,13 +245,19 @@ export default defineEventHandler(async (event) => {
     
     // Game actions
     if (method === 'POST' && path.endsWith('/game/submit-action')) {
+      // 联机动作必须由登录玩家本人提交：服务端不信任 body.odID，只认 Bearer token 身份
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
       const body = await readBody(event);
-      return await submitGameAction(body.matchId, body.odID, body.seq, body.action);
+      if (String(body.odID || '') !== String(token.playerId)) return { error: 'Forbidden' };
+      return await submitGameAction(body.matchId, token.playerId, body.seq, body.action);
     }
 
     if (method === 'POST' && path.endsWith('/game/poll-actions')) {
       const body = await readBody(event);
-      return await pollGameActions(body.matchId, body.after || 0);
+      return await pollGameActions(body.matchId, body.after || 0, Number(body.wait) || 0);
     }
 
     // === 资产 ===
@@ -944,13 +950,19 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === 'POST' && path.endsWith('/game/submit-action')) {
+      // 联机动作必须由登录玩家本人提交：服务端不信任 body.odID，只认 Bearer token 身份
+      const auth = getRequestHeader(event, 'authorization');
+      if (!auth?.startsWith('Bearer ')) return { error: 'Unauthorized' };
+      const token = verifyToken(auth.slice(7));
+      if (!token) return { error: 'Invalid token' };
       const body = await readBody(event);
-      return await submitGameAction(body.matchId, body.odID, body.seq, body.action);
+      if (String(body.odID || '') !== String(token.playerId)) return { error: 'Forbidden' };
+      return await submitGameAction(body.matchId, token.playerId, body.seq, body.action);
     }
 
     if (method === 'POST' && path.endsWith('/game/poll-actions')) {
       const body = await readBody(event);
-      return await pollGameActions(body.matchId, body.after || 0);
+      return await pollGameActions(body.matchId, body.after || 0, Number(body.wait) || 0);
     }
 
     // ---- 英雄战绩统计（Flutter hero_stats_screen 调 GET /api/hero-stats）----

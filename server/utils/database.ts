@@ -916,6 +916,15 @@ export async function submitGameAction(matchId: string, odID: string, seq: numbe
   // seq 可能超过 32 位（客户端用毫秒时间戳）；数据库列为 BIGINT，按整数写入
   const seqNum = Math.trunc(Number(seq) || 0);
   if (!Number.isSafeInteger(seqNum)) return { error: 'invalid seq' };
+
+  // 幂等/顺序校验：同一玩家同一 seq 重发（网络重试）按成功返回且不重复写入；
+  // 比该玩家已写入的最大 seq 还小的新动作拒绝，避免乱序覆盖。
+  const dup = await prisma.gameRoomAction.findFirst({ where: { matchId, odId: odID, seq: BigInt(seqNum) } });
+  if (dup) return { success: true, seq: seqNum, duplicate: true };
+  const mine = await prisma.gameRoomAction.findMany({ where: { matchId, odId: odID }, select: { seq: true } });
+  const maxSeq = mine.reduce((m, r) => Math.max(m, Number(r.seq)), 0);
+  if (seqNum <= maxSeq) return { error: 'stale seq' };
+
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`
       INSERT INTO "game_room_actions" ("match_id", "seq", "od_id", "action", "ts")
@@ -931,26 +940,41 @@ export async function submitGameAction(matchId: string, odID: string, seq: numbe
   return { success: true, seq: seqNum };
 }
 
-export async function pollGameActions(matchId: string, afterSeq: number) {
+export async function pollGameActions(matchId: string, afterSeq: number, waitMs: number = 0) {
   await ensureRealtimeTablesOnce();
   if (!matchId) return { actions: [], room: null };
-  const roomsRows: any[] = await prisma.$queryRaw`
-    SELECT "match_id", "players", "hero_ids", "created_at" FROM "game_rooms" WHERE "match_id" = ${matchId} LIMIT 1`;
-  if (roomsRows.length === 0) return { actions: [], room: null };
-  const r = roomsRows[0];
   const after = Number(afterSeq) || 0;
-  const actionRows: any[] = await prisma.$queryRaw`
-    SELECT "seq", "od_id", "action", "ts" FROM "game_room_actions"
-    WHERE "match_id" = ${matchId} AND "seq" > ${after} ORDER BY "id" ASC LIMIT 200`;
-  return {
-    actions: actionRows.map((a) => ({ seq: Number(a.seq), odID: String(a.od_id), action: a.action, ts: Number(a.ts) })),
-    room: {
-      matchId: String(r.match_id),
-      players: Array.isArray(r.players) ? r.players.map(String) : [],
-      heroIds: Array.isArray(r.hero_ids) ? r.hero_ids.map(String) : [],
-      created: Number(r.created_at),
-    },
+  const readOnce = async () => {
+    const roomsRows: any[] = await prisma.$queryRaw`
+      SELECT "match_id", "players", "hero_ids", "created_at" FROM "game_rooms" WHERE "match_id" = ${matchId} LIMIT 1`;
+    if (roomsRows.length === 0) return { actions: [], room: null };
+    const r = roomsRows[0];
+    const actionRows: any[] = await prisma.$queryRaw`
+      SELECT "seq", "od_id", "action", "ts" FROM "game_room_actions"
+      WHERE "match_id" = ${matchId} AND "seq" > ${after} ORDER BY "id" ASC LIMIT 200`;
+    return {
+      actions: actionRows.map((a) => ({ seq: Number(a.seq), odID: String(a.od_id), action: a.action, ts: Number(a.ts) })),
+      room: {
+        matchId: String(r.match_id),
+        players: Array.isArray(r.players) ? r.players.map(String) : [],
+        heroIds: Array.isArray(r.hero_ids) ? r.hero_ids.map(String) : [],
+        created: Number(r.created_at),
+      },
+    };
   };
+  let result = await readOnce();
+  // 长轮询：无新动作时最多挂起 waitMs（上限 25s），每 60ms 查一次库；新动作一出现立刻返回。
+  // 客户端收到返回后立即发下一个长轮询 → 对面出牌延迟 = 一次网络往返，而不是一个轮询周期。
+  const wait = Math.min(Math.max(Number(waitMs) || 0, 0), 25000);
+  if (wait > 0 && result.actions.length === 0 && result.room) {
+    const deadline = Date.now() + wait;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      result = await readOnce();
+      if (result.actions.length > 0 || !result.room) break;
+    }
+  }
+  return result;
 }
 
 // ─── 资产（钻石/金币）包含乐观锁版本号 ───

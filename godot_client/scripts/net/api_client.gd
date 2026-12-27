@@ -388,14 +388,22 @@ func submit_action(match_id: String, seq: int, action: Dictionary) -> bool:
 		return false
 	var res := await post("/api/game/submit-action", {
 		"matchId": match_id, "odID": player_id, "seq": seq, "action": action,
-	})
+	}, true)
 	return _ok(res) and not res["data"].has("error")
 
 
-func poll_actions(match_id: String, after: int) -> Array:
+func poll_actions(match_id: String, after: int, wait_ms: int = 0) -> Array:
 	if match_id == "":
 		return []
-	var res := await post("/api/game/poll-actions", {"matchId": match_id, "after": after})
+	var body := {"matchId": match_id, "after": after}
+	var res: Dictionary
+	if wait_ms > 0:
+		# 长轮询：走独立 HTTPRequest（不占 Api._busy 串行队列），否则挂起的 poll 会卡住本地 submit_action。
+		body["wait"] = wait_ms
+		var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+		res = await _perform("POST", base_url + "/api/game/poll-actions", headers, JSON.stringify(body), float(wait_ms) / 1000.0 + 6.0)
+	else:
+		res = await post("/api/game/poll-actions", body)
 	if not _ok(res) or not res["data"] is Dictionary:
 		return []
 	var actions = res["data"].get("actions", [])

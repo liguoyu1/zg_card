@@ -2231,7 +2231,9 @@ func _send(type: String, data: Dictionary) -> void:
 
 func _start_poll() -> void:
 	_poll_timer = Timer.new()
-	_poll_timer.wait_time = 0.5
+	# 联机实时性：旧值 0.5s 叠加一次 HTTPS 往返后，对面出牌要 1~2s 才显示。
+	# _poll_busy 保证不会并发堆积；轮询结果为空时请求很快返回，保持 150ms 的低延迟轮询。
+	_poll_timer.wait_time = 0.15
 	_poll_timer.autostart = true
 	_poll_timer.timeout.connect(_poll_once)
 	add_child(_poll_timer)
@@ -2241,20 +2243,25 @@ func _poll_once() -> void:
 	if _poll_busy or not _online or _match_id == "":
 		return
 	_poll_busy = true
-	var actions: Array = await Api.poll_actions(_match_id, _seen_seq)
+	# 长轮询循环：服务端没有新动作时请求挂起最多 25s，一有新动作立刻返回；
+	# 应用后马上发下一个长轮询 → 对面出牌延迟 = 一次网络往返（不再等固定轮询周期）。
+	while is_inside_tree() and _online and _match_id != "" and not _result_shown:
+		var actions: Array = await Api.poll_actions(_match_id, _seen_seq, 25000)
+		if not is_inside_tree():
+			break
+		if not actions.is_empty():
+			actions.sort_custom(func(a, b): return int(a.get("seq", 0)) < int(b.get("seq", 0)))
+			for raw in actions:
+				var seq := int(raw.get("seq", 0))
+				if seq <= _seen_seq:
+					continue
+				_seen_seq = seq
+				if str(raw.get("odID", "")) == Api.player_id:
+					continue   # 自己的动作本地已经演化过
+				var action: Dictionary = raw.get("action", {})
+				_apply_remote(str(action.get("type", "")), action.get("data", {}))
+		await get_tree().process_frame
 	_poll_busy = false
-	if actions.is_empty():
-		return
-	actions.sort_custom(func(a, b): return int(a.get("seq", 0)) < int(b.get("seq", 0)))
-	for raw in actions:
-		var seq := int(raw.get("seq", 0))
-		if seq <= _seen_seq:
-			continue
-		_seen_seq = seq
-		if str(raw.get("odID", "")) == Api.player_id:
-			continue   # 自己的动作本地已经演化过
-		var action: Dictionary = raw.get("action", {})
-		_apply_remote(str(action.get("type", "")), action.get("data", {}))
 
 
 ## 应用对手动作：直接在同一份确定性引擎上重放，不做状态传输。
@@ -2297,8 +2304,8 @@ func _wait_for_seed() -> void:
 	add_child(_sync_label)
 	var waited := 0.0
 	while _remote_seed == 0 and waited < 20.0:
-		await get_tree().create_timer(0.5).timeout
-		waited += 0.5
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
 		var actions: Array = await Api.poll_actions(_match_id, _seen_seq)
 		for raw in actions:
 			var seq := int(raw.get("seq", 0))

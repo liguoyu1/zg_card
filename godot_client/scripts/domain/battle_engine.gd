@@ -61,6 +61,12 @@ func mulligan_replace(pid: String, uids: Array) -> void:
 	var p := state.player(pid)
 	if p == null:
 		return
+	# 联机实测 P0：空换牌也必须零副作用。旧实现即使 uids 为空仍执行 rng.shuffled(p.deck)，
+	# 主机开局会为 p1/p2 各调一次 mulligan_replace([])，客机不调 → 双方 RNG 序列从第 1 回合起分叉；
+	# 初始手牌相同所以前期只点结束回合时看不出，之后抽到的牌/uid 不同，一方打出抽到的牌在另一方
+	# 重放时找不到 uid → 场面/手牌/血量不同步。空列表直接返回，两边 RNG 永远一致。
+	if uids.is_empty():
+		return
 	var keep: Array[CardData] = []
 	for c in p.hand:
 		if uids.has(c.uid):
