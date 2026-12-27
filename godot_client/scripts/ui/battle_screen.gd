@@ -519,8 +519,10 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 	# 2026-12-27：英雄信息不再是「一条深色横带 + 金色描边」的框。
 	# 参照炉石：英雄头像与血量是浮在桌面上的信息，不该有一条底板横贯整屏。
 	# 这里换成几乎看不见的淡底（0.26 透明）+ 无边框，只有内容本身有视觉重量。
-	panel.add_theme_stylebox_override("panel", UI.stylebox(Color(UI.SUNKEN, 0.26), UI.R_MD,
-			Color(0, 0, 0, 0), 0, 6))
+	# 我方＝HUD 左端的独立胶囊（与回合胶囊同一档透明度，视觉语言统一）；
+	# 对手＝顶部极淡信息层，不做底板，避免又出现「一条横带」。
+	panel.add_theme_stylebox_override("panel", UI.stylebox(Color(UI.SUNKEN, 0.44 if mine else 0.20),
+			UI.R_MD, Color(0, 0, 0, 0), 0, 6))
 	panel.custom_minimum_size = Vector2(0, 48)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_FILL
@@ -551,56 +553,57 @@ func _hero_block(box: VBoxContainer, mine: bool) -> Control:
 
 
 func _midline() -> Control:
-	var bar := PanelContainer.new()
-	# 2026-12-27 主次重构：中线是信息条而不是第二排大按钮。上下内边距 8 -> 4，
-	# 内部按钮走 _compact_hud_button 压掉全局 12px 垂直 margin 与 61px 触控下限，
-	# 整条从实测 77px 收到约 52px，把高度还给两片战场。
-	var bar_sb := UI.stylebox(UI.SUNKEN, 8, UI.HAIRLINE, 1, 8)
-	bar_sb.content_margin_top = 4
-	bar_sb.content_margin_bottom = 4
-	bar.add_theme_stylebox_override("panel", bar_sb)
-	bar.custom_minimum_size = Vector2(0, 44)
+	# 2026-12-27 用户第二轮纠正：中间那条通栏外框去掉。
+	# 「元素之间越独立越好排」——左＝我方英雄胶囊，中＝回合计时胶囊，右＝操作组
+	# （按钮本身就有底色，不再外套一层底板）。三块各自浮在战场上，中间由弹性空白
+	# 分开，改任何一块都不会牵动另外两块，也不会再出现「一条框把一切框死」。
 	var row := UI.hbox(10)
-	bar.add_child(row)
+	row.custom_minimum_size = Vector2(0, 52)
 
-	# 左端：我方英雄（头像 + 名字/血量/法力/牌库/手牌，一行）。
-	# 用户意见：英雄说明应该贴在英雄头像右面，而不是独占一条横贯全屏的横幅；
-	# 挪进 HUD 后，底部整宽都还给了手牌，战场也少了一条横带。
+	# 左：我方英雄（头像 + 名字/血量/能量豆/牌库/手牌），说明就贴在头像右面
 	var hb := _hero_block(_my_panel, true)
-	hb.custom_minimum_size = Vector2(500, 0)
+	hb.custom_minimum_size = Vector2(476, 0)
 	hb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(hb)
-	var hv := VSeparator.new()
-	hv.add_theme_constant_override("separation", 0)
-	hv.custom_minimum_size = Vector2(1, 26)
-	hv.modulate = Color(1, 1, 1, 0.10)
-	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(hv)
+
+	row.add_child(_hud_spacer())
+
+	# 中：第 N 回合 / 你的回合 / 倒计时 / 引信——自成一小块，与英雄和按钮互不牵连
+	var turn_cap := PanelContainer.new()
+	var tc := UI.stylebox(Color(UI.SUNKEN, 0.46), UI.R_MD, Color(0, 0, 0, 0), 0, 6)
+	tc.content_margin_left = 12
+	tc.content_margin_right = 12
+	tc.content_margin_top = 3
+	tc.content_margin_bottom = 3
+	turn_cap.add_theme_stylebox_override("panel", tc)
+	turn_cap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	turn_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var trow := UI.hbox(8)
+	turn_cap.add_child(trow)
 
 	_turn_counter = UI.label("", UI.FS_SMALL, UI.TEXT)
 	_turn_counter.custom_minimum_size = Vector2(64, 0)
-	row.add_child(_turn_counter)
+	trow.add_child(_turn_counter)
 
 	var narrow_mid := get_viewport_rect().size.x < 760.0
 	_turn_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	_turn_label.custom_minimum_size = Vector2(64 if narrow_mid else 96, 0)
+	_turn_label.custom_minimum_size = Vector2(64 if narrow_mid else 92, 0)
 	_turn_label.clip_text = true
-	row.add_child(_turn_label)
+	trow.add_child(_turn_label)
 
 	_countdown_label = UI.label("", UI.FS_SMALL, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_countdown_label.custom_minimum_size = Vector2(34, 0)
-	row.add_child(_countdown_label)
+	trow.add_child(_countdown_label)
 
 	# 燃烧引信：借鉴炉石——时间是「从右往左烧完的绳子」而不是一个干巴巴的数字。
-	# 数字保留，引信条跟随剩余时间缩短，烧到头自动结束回合（逻辑不变）。
 	_fuse_bar = ProgressBar.new()
 	_fuse_bar.min_value = 0.0
 	_fuse_bar.max_value = 1.0
 	_fuse_bar.value = 1.0
 	_fuse_bar.show_percentage = false
 	_fuse_bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
-	_fuse_bar.custom_minimum_size = Vector2(56 if get_viewport_rect().size.x < 760.0 else 120, 9)
+	_fuse_bar.custom_minimum_size = Vector2(56 if narrow_mid else 96, 9)
 	_fuse_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -612,26 +615,27 @@ func _midline() -> Control:
 	_fuse_fill.bg_color = UI.GOLD
 	_fuse_fill.set_corner_radius_all(4)
 	_fuse_bar.add_theme_stylebox_override("fill", _fuse_fill)
-	row.add_child(_fuse_bar)
+	trow.add_child(_fuse_bar)
 
-	_hint = UI.label("", UI.FS_SMALL, UI.TEXT)
-	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hint.custom_minimum_size = Vector2(0, 0)
-	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hint.clip_text = true
-	row.add_child(_hint)
+	_hint = UI.label("", UI.FS_SMALL, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	# 不给固定宽度：无提示时胶囊就短，有提示时随文字撑开，避免中间块为了一个空标签
+	# 常驻占 148px，把「第几回合」推到偏左。
+	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	trow.add_child(_hint)
 
-	# 英雄专属操作（武器攻击 / 英雄技能）也归到这里：它们同样是「本回合我要干什么」
-	var acts := _side_actions()
-	acts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(acts)
-
-	# 结束回合 / 暂停：与回合计时同一条 HUD（用户意见：它们本来就是同一个动作组，
-	# 「看还剩几秒 -> 决定现在结束还是再等等」，不该被拆到画面最底部另一条里去）。
 	_ai_phase_label = UI.label("", UI.FS_TINY, UI.CRIMSON)
 	_ai_phase_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_ai_phase_label.visible = false
-	row.add_child(_ai_phase_label)
+	trow.add_child(_ai_phase_label)
+
+	row.add_child(turn_cap)
+	row.add_child(_hud_spacer())
+
+	# 右：英雄技能/武器（本回合能干什么）+ 结束回合/暂停
+	var acts := _side_actions()
+	acts.size_flags_horizontal = Control.SIZE_SHRINK_END
+	acts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(acts)
 
 	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
 	_end_btn.custom_minimum_size = Vector2(150, 44)
@@ -647,7 +651,16 @@ func _midline() -> Control:
 	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pause_btn.pressed.connect(_toggle_pause)
 	row.add_child(_pause_btn)
-	return bar
+	return row
+
+
+## HUD 弹性空白：把左胶囊/中胶囊/右按钮组拉开，互不挤压。
+func _hud_spacer() -> Control:
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return sp
 
 
 ## 战斗 HUD 密集按钮紧凑化。
@@ -1766,12 +1779,19 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_l.clip_text = true
 	name_line.add_child(name_l)
+	var compact_hero := get_viewport_rect().size.y <= 760.0
 	# 昵称：对手＝本局随机匿名昵称（联机为「对手」）；我方＝账号昵称，没有就显示「你」
 	var nick_text := _opp_nick if not mine else (Api.player_name if Api.player_name != "" else Locale.t("common.you", {}, "你"))
 	if nick_text != "":
 		var nick_l := UI.label("· " + nick_text, UI.FS_TINY, UI.TEXT)
 		nick_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		nick_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if mine and compact_hero:
+			# HUD 左端只有 500 宽，沙盒账号昵称较长（如「线上沙盒A_齐之孙膑」）会把
+			# 后面的血量/能量豆挤出去，这里限宽 + 省略号，保证能量豆永远露出来。
+			nick_l.custom_minimum_size = Vector2(92, 0)
+			nick_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			nick_l.clip_text = true
 		name_line.add_child(nick_l)
 	name_line.add_child(UI.badge(str(p.health), 34,
 			Color("#7a2a1e") if mine else UI.BLOOD.darkened(0.3), UI.TEXT, UI.FS_SMALL))
@@ -1781,18 +1801,19 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	# ≤5 张变红——「后期没牌」要有预警而不是疲劳了才发现。
 	var deck_left := p.deck.size()
 	var deck_col := Color("#2f4a6b") if deck_left > 5 else Color("#7a2b22")
-	var compact_hero := get_viewport_rect().size.y <= 760.0
 	var vp_hero := get_viewport_rect().size
 	if compact_hero:
 		# 短屏紧凑条：敌我完全同一套组件 —— 法力水晶、速览文字、英雄技能名；
 		# 对手额外在条内展示「可见的手牌背」，不再因为高度紧就把对手显示砍没。
 		if mine:
-			# 我方英雄信息嵌在 HUD 左端，可用宽度约 500：水晶 dots 与长句速览
-			# 换成一行短数字，保证血量/法力/牌库都能读出来。
-			var q := UI.label("牌%d·手%d·法%d/%d" % [deck_left, p.hand.size(), p.mana, p.max_mana],
+			# 2026-12-27 用户指出「我方看不到能量豆」：上一版为我方省宽度把 10 颗水晶
+			# 换成了「法3/10」一行字，敌我有 10 颗我才只有文字，本局能打几张牌全靠估。
+			# 现在敌我同规格：都画 10 颗水晶，牌库/手牌缩成短标签让位。
+			name_line.add_child(_mana_pips(p))
+			var q := UI.label("牌%d·手%d" % [deck_left, p.hand.size()],
 					UI.FS_TINY, Color("#ffb3a7") if deck_left <= 5 else UI.GOLD)
 			q.clip_text = true
-			q.custom_minimum_size = Vector2(122, 0)
+			q.custom_minimum_size = Vector2(72, 0)
 			q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			name_line.add_child(q)
 		else:
@@ -1852,13 +1873,15 @@ func _mana_pips(p: PlayerState) -> Control:
 	pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	for i in BattleRules.MAX_MANA:
 		var pip := Panel.new()
-		var col := Color("#3a485c")
+		# 2026-12-27：用户反馈「看不到能量豆」。原来空槽 #3a485c 压在半透明深底上
+		# 几乎与背景同色，只看得见已充能的那几颗。这里把三档全部提亮一档并加大 1px。
+		var col := Color("#4b5c72")
 		if i < p.mana:
 			col = Color("#63b8f5")
 		elif i < p.max_mana:
-			col = Color("#335a78")
-		pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM))
-		pip.custom_minimum_size = Vector2(10, 8)
+			col = Color("#3f6f92")
+		pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM, Color(0, 0, 0, 0.25), 1, 0))
+		pip.custom_minimum_size = Vector2(11, 9)
 		pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pips.add_child(pip)
