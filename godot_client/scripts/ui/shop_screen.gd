@@ -570,10 +570,11 @@ func _build_gold_exchange() -> void:
 	for tier in ShopDefs.GOLD_EXCHANGE:
 		var gems_cost := int(tier["gems"])
 		var gold_gain := int(tier["gold"])
-		var per100 := float(gems_cost) * 100.0 / float(maxi(gold_gain, 1))
+		var gold_per_gem := int(round(float(gold_gain) / float(maxi(gems_cost, 1))))
 		var made := UI.product_row("coin", "%d" % gold_gain,
 				Locale.t("common.gold", {}, "Gold"),
-				"%s %.1f / 100" % [Locale.t("common.gem", {}, "Diamonds"), per100],
+				"1 %s = %d %s" % [Locale.t("common.gem", {}, "Diamonds"),
+						gold_per_gem, Locale.t("common.gold", {}, "Gold")],
 				"%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gems_cost], UI.GOLD)
 		var btn: Button = made["button"]
 		btn.pressed.connect(func() -> void:
@@ -662,6 +663,11 @@ func _toast_purchase_failure(res: Dictionary) -> void:
 			toast(Locale.t("shop.buy_failed", {}, "Purchase failed"))
 		"owned":
 			toast(Locale.t("shop.owned", {}, "Owned"))
+		"rejected":
+			# 服务端明确拒绝（价格越界等）：给玩家通用失败文案，
+			# 技术原因打到 logcat，真机排障时 adb logcat | grep buy_rejected 直接可读。
+			print("[buy_rejected] ", res.get("error", ""))
+			toast(Locale.t("shop.buy_failed", {}, "Purchase failed"))
 		_:
 			toast(Locale.t("shop.insufficient", {}, "Not enough currency"))
 

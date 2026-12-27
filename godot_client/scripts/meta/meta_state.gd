@@ -241,6 +241,29 @@ func mark_restored() -> void:
 	save_game()
 
 
+## 战绩自洽修复：历史对局记录是逐局写的最权威明细，
+## 而 winCount / totalMatches 计数器可能因多端云档写入或旧版本重复累加而漂移
+## （实测存档出现 totalMatches=4、winCount=6 导致 150% 胜率）。
+## 有 history 时以 history 重算；无 history 时至少保证 winCount <= totalMatches。
+func _reconcile_match_stats() -> void:
+	if history is Array and not history.is_empty():
+		var total := 0
+		var wins := 0
+		for rec in history:
+			if not (rec is Dictionary):
+				continue
+			total += 1
+			if bool(rec.get("won", false)):
+				wins += 1
+		stats["totalMatches"] = maxi(int(stats.get("totalMatches", 0)), total)
+		stats["winCount"] = wins
+	else:
+		var total := int(stats.get("totalMatches", 0))
+		var wins := int(stats.get("winCount", 0))
+		if wins > total:
+			stats["winCount"] = total
+
+
 func load_game() -> void:
 	stats = {
 		"winCount": 0, "totalMatches": 0, "totalDamage": 0, "totalGoldEarned": 0,
@@ -274,6 +297,7 @@ func load_game() -> void:
 	if d.get("stats", null) is Dictionary:
 		for k in d["stats"]:
 			stats[str(k)] = int(d["stats"][k])
+	_reconcile_match_stats()
 	streak = int(d.get("streak", 0))
 	best_streak = int(d.get("best_streak", 0))
 	quests = d.get("quests", [])
@@ -556,6 +580,9 @@ func toggle_favorite(base_id: String) -> bool:
 ## 消费同步开关。无头测试里关掉：那里没有网络，await 会把整条测试链卡住，
 ## 测试跑的是纯本地经济规则，本来也不需要服务端。运行时保持开启。
 var spend_sync_enabled := true
+## 最近一次服务端购买拒绝的原因（"invalid cost (min 320)" 之类）。
+## 只用于把真实原因透出给 UI，不参与业务判定。
+var last_purchase_error := ""
 
 ## 测试注入点：把「真正发请求」这一步抽出来，好让正常扣费/余额不足/网络异常
 ## 三种情形都能在无网环境里被验证。生产环境保持 null，走真实的 Api。
@@ -605,7 +632,9 @@ func _buy_asset_remote(kind: String, asset_id: String, cost: int, currency: Stri
 
 
 ## 统一处理服务端购买结果。成功时把本地余额对齐服务端，失败时按原因分类。
-## 返回 "ok" | "owned" | "poor" | "network"。
+## 返回 "ok" | "owned" | "poor" | "rejected" | "network"。
+## rejected = 服务端明确拒绝（价格越界、活动下线等），与真断网区分开：
+## 以前一律归成 network，玩家的真实原因被「网络错误」掩盖，排查只能靠服务端日志。
 func _sync_purchase(kind: String, asset_id: String, cost: int, currency: String) -> String:
 	if not spend_sync_enabled:
 		return "network"  # 测试环境：当作离线，走本地记账
@@ -630,6 +659,10 @@ func _sync_purchase(kind: String, asset_id: String, cost: int, currency: String)
 		currency_changed.emit(gold, gems, dust)
 		save_game()
 		return "poor"
+	last_purchase_error = err
+	# 有明确业务错误码：服务端收到了请求并作了判断，不是网络问题
+	if err != "" and not bool(r.get("network", false)):
+		return "rejected"
 	return "network"
 
 
@@ -1185,6 +1218,8 @@ func buy_hero(hero_id: String, currency: String = "gold") -> Dictionary:
 		changed.emit()
 		save_game()
 		return {"ok": false, "reason": "owned"}
+	if st == "rejected":
+		return {"ok": false, "reason": "rejected", "cost": cost, "error": last_purchase_error}
 	if st == "network":
 		# 同上：真断网不发货；测试/离线模拟模式仍本地记账
 		if spend_sync_enabled:
@@ -1234,6 +1269,8 @@ func buy_card(base_id: String, currency: String) -> Dictionary:
 		changed.emit()
 		save_game()
 		return {"ok": false, "reason": "owned"}
+	if st == "rejected":
+		return {"ok": false, "reason": "rejected", "cost": cost, "error": last_purchase_error}
 	if st == "network":
 		# 同上：真断网不发货；测试/离线模拟模式仍本地记账
 		if spend_sync_enabled:
@@ -1655,3 +1692,11 @@ func win_rate() -> int:
 	if total <= 0:
 		return 0
 	return clampi(int(stats.get("winCount", 0)) * 100 / total, 0, 100)
+
+
+## 供 UI 直接取用的一致胜率（0~100），避免各屏自己算浮点出现 >100%
+func win_rate_percent() -> float:
+	var total := int(stats.get("totalMatches", 0))
+	if total <= 0:
+		return 0.0
+	return clampf(float(int(stats.get("winCount", 0))) * 100.0 / float(total), 0.0, 100.0)

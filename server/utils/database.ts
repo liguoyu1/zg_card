@@ -1536,6 +1536,16 @@ const BP_PREMIUM_GEMS = 300;
  *  不做逐件精确校验（服务端没有卡牌/英雄目录，精确校验会误伤合法价格）。 */
 const MIN_PURCHASE_COST: Record<string, number> = { card: 100, hero: 16000, cardback: 18 };
 
+/** 钻石定价 = 金币定价 / 50（客户端 ShopDefs.hero_gem_price、MetaDefs.gem_price 同一口径）。
+ *  下限必须按币种折算：直接用金币口径的下限会把**所有**钻石购买判成伪造
+ *  （英雄钻石价 320 永远小于 16000），真机实测「钻石买英雄/卡牌 100% 失败」就是这么来的。 */
+const GEM_PRICE_RATIO = 50;
+function minPurchaseCost(kind: string, currency: 'gold' | 'gem'): number {
+  const goldFloor = MIN_PURCHASE_COST[kind] || 1;
+  if (currency !== 'gem') return goldFloor;
+  return Math.max(1, Math.ceil(goldFloor / GEM_PRICE_RATIO));
+}
+
 const ALL_HERO_IDS = [
   'H_B001', 'H_B002', 'H_B003', 'H_D001', 'H_D002', 'H_D003',
   'H_F001', 'H_F002', 'H_F003', 'H_M001', 'H_M002', 'H_M003',
@@ -1555,12 +1565,12 @@ export async function purchasePlayerAsset(
   try {
     const player = await prisma.player.findUnique({ where: { id: odID } });
     if (!player) return { error: 'player not found' };
+    const isGem = currency === 'gem';
     const price = Math.max(0, Math.floor(Number(cost) || 0));
-    const floor = MIN_PURCHASE_COST[kind] || 1;
+    const floor = minPurchaseCost(kind, isGem ? 'gem' : 'gold');
     if (price < floor) {
       return { error: `invalid cost (min ${floor})`, gold: player.gold, gems: player.gems };
     }
-    const isGem = currency === 'gem';
     if (isGem ? player.gems < price : player.gold < price) {
       return { error: isGem ? 'insufficient gems' : 'insufficient gold', gold: player.gold, gems: player.gems };
     }

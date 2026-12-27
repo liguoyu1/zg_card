@@ -44,3 +44,12 @@ assert.ok(os.includes("status: 'unknown', credited: false, gems: 0"), '未知订
 assert.ok(!os.includes('credited: true, gems: txn.amount'), '不得再把历史流水当成当前订单的 paid 结论');
 
 console.log('PAYMENT_CONTRACT_TESTS_PASS');
+
+// 6) 购买下限必须按币种折算（钻石定价是金币价 /50）。
+//    曾用金币口径的下限卡钻石购买：英雄钻石价 320 永远 < 16000，
+//    真机实测「用钻石买英雄/卡牌」100% 返回 invalid cost。
+const dbSrc = readFileSync(join(here, '..', 'utils', 'database.ts'), 'utf8');
+assert.ok(/GEM_PRICE_RATIO\s*=\s*50/.test(dbSrc), '钻石/金币定价比必须是 50');
+assert.ok(dbSrc.includes('function minPurchaseCost('), '购买下限必须按币种分别计算');
+assert.ok(dbSrc.includes("const floor = minPurchaseCost(kind, isGem ? 'gem' : 'gold')"), 'purchasePlayerAsset 必须使用按币种的下限');
+assert.ok(!/const floor = MIN_PURCHASE_COST\[kind\] \|\| 1;/.test(dbSrc), '不得再直接用金币口径的下限卡钻石购买');
