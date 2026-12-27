@@ -117,6 +117,15 @@ var _poll_timer: Timer = null
 var _poll_busy: bool = false
 var _sync_label: Label = null
 
+# ── WebSocket 实时通道与服务端权威回合时钟 ──
+var _server_deadline_ms: float = 0.0
+var _server_budget_ms: float = 20000.0
+var _server_active_odid: String = ""
+var _server_turn_index: int = 0
+## 引擎还没建好（等 seed / 初始化阶段）提前通过 WS 到达的动作先缓冲，建局后按序回放
+var _early_actions: Array = []
+var _pulse_tween: Tween = null
+
 
 func _ready() -> void:
 	Audio.play_music("battle")
@@ -127,6 +136,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(Backdrop.new())
 	_read_payload()
+	if _online:
+		_bind_realtime()
 	if _online and not _is_host:
 		# 客机：先等主机的 seed，拿到之前不能建局（否则两边牌序不一致）
 		await _wait_for_seed()
@@ -144,6 +155,7 @@ func _ready() -> void:
 	# 首帧的固定行高度还没算完，刷新完再收敛一次，否则底部操作条会被顶出屏幕
 	call_deferred("_layout_rows")
 	if _online:
+		Rt.join_room(_match_id)
 		_start_poll()
 		if _is_host:
 			_send("start", {"seed": engine.state.seed_value, "hero": str(Router.payload.get("hero", ""))})
@@ -152,12 +164,21 @@ func _ready() -> void:
 			engine.mulligan_replace(_opp_pid, [])
 			engine.start_battle()
 			_send("begin", {})
-			# 真机双 Android 实测：主机在这里同步开战后没有刷新按钮，首回合「结束回合」保持禁用
-			# （灰暗不可点，只能等倒计时归零自动交回合）；客机收到远端 begin 会走 _after_action 刷新所以正常。
-			# 这里补一次 _after_action() 与客机对称，主机首回合即可正常操作。
 			_after_action()
+		_flush_early_actions()
 	_show_mulligan()
 	Analytics.track("battle_begin", _analytics_ctx())
+
+
+func _exit_tree() -> void:
+	if Rt.action_received.is_connected(_on_rt_action):
+		Rt.action_received.disconnect(_on_rt_action)
+	if Rt.turn_changed.is_connected(_on_rt_turn):
+		Rt.turn_changed.disconnect(_on_rt_turn)
+	if _match_id != "":
+		Rt.leave_room(_match_id)
+	if is_instance_valid(_pulse_tween):
+		_pulse_tween.kill()
 
 ## 埋点上下文：一条事件里带上模式/难度/双方英雄，后台才能按入口切漏斗
 func _analytics_ctx() -> Dictionary:
@@ -191,20 +212,25 @@ func _roll_opp_nick() -> String:
 	return str(OPP_NICK_POOL[randi() % OPP_NICK_POOL.size()])
 
 
-## 玩家回合 20 秒倒计时：超时按「结束回合」处理，与源一致
+## 倒计时：联机时由「服务端 turn.deadline - 对齐后的服务器当前时间」驱动，
+## 双方回合都显示同一个倒计时（己方/对方剩余时间完全一致），超时交回合由服务端裁决广播。
 func _process(delta: float) -> void:
-	# ST-08/C04：切后台回来那一帧 delta 可能是几十秒——原样扣会把玩家的
-	# 回合瞬间烧光、按超时判负。前台计时用 clamp 到单帧上限；
-	# 真正的「挂机时长」由 NOTIFICATION_APPLICATION_* 事件另算（不在本帧）。
 	delta = minf(delta, 0.1)
 	if _ai_paused:
 		return
 	_update_aim()
-	if engine == null or _result_shown or engine.state.is_ended():
+	if engine == null or _result_shown or engine.state.is_ended() or engine.state.phase != Enums.PHASE_PLAYING:
+		_reset_countdown_visuals(true)
 		return
+	if _online and _server_deadline_ms > 0.0 and Rt.is_open():
+		var left := maxf(0.0, (_server_deadline_ms - Rt.server_now_ms()) / 1000.0)
+		_render_countdown(left, _server_budget_ms / 1000.0)
+		# 归 0 后不本地擅自 end_turn，等服务端 ~200ms 内下发的权威超时动作，两端同时交回合
+		return
+
+	# 单机模式 / WS 断线兜底：本地回合计时（只在自己回合计时）
 	if not engine.is_my_turn(_my_pid) or _ai_busy:
-		if is_instance_valid(_countdown_label):
-			_countdown_label.text = ""
+		_reset_countdown_visuals(true)
 		return
 	var owner := str(engine.state.turn_number)
 	if owner != _turn_owner:
@@ -214,26 +240,46 @@ func _process(delta: float) -> void:
 		if is_instance_valid(_fuse_bar):
 			_fuse_bar.value = 1.0
 	_turn_left = maxf(_turn_left - delta, 0.0)
-	if is_instance_valid(_countdown_label):
-		_countdown_label.text = "%ds" % int(ceil(_turn_left))
-		# 三级紧迫感：>10s 金 / ≤10s 琥珀 / ≤5s 红 + 脉冲（尊重 motion 设置）
-		_countdown_label.add_theme_color_override("font_color",
-				UI.CRIMSON if _turn_left <= 5.0 else
-				(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD))
-		# 引信随时间燃短；颜色与数字同步三级变化
-		if is_instance_valid(_fuse_bar):
-			_fuse_bar.value = clampf(_turn_left / float(_turn_budget()), 0.0, 1.0)
-			if is_instance_valid(_fuse_fill):
-				_fuse_fill.bg_color = UI.CRIMSON if _turn_left <= 5.0 else \
-						(Color("#e8a33d") if _turn_left <= 10.0 else UI.GOLD)
-		if _turn_left <= 5.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
-			_countdown_pulsing = true
-			var pt := _countdown_label.create_tween().set_loops()
-			pt.tween_property(_countdown_label, "modulate:a", 0.45, 0.35)
-			pt.tween_property(_countdown_label, "modulate:a", 1.0, 0.35)
+	_render_countdown(_turn_left, float(_turn_budget()))
 	if _turn_left <= 0.0:
 		_turn_owner = ""
 		_on_end_turn()
+
+
+func _render_countdown(left: float, budget_sec: float) -> void:
+	if is_instance_valid(_countdown_label):
+		_countdown_label.text = "%ds" % int(ceil(left))
+		_countdown_label.add_theme_color_override("font_color",
+				UI.CRIMSON if left <= 5.0 else
+				(Color("#e8a33d") if left <= 10.0 else UI.GOLD))
+	if is_instance_valid(_fuse_bar):
+		_fuse_bar.value = clampf(left / maxf(budget_sec, 1.0), 0.0, 1.0)
+		if is_instance_valid(_fuse_fill):
+			_fuse_fill.bg_color = UI.CRIMSON if left <= 5.0 else \
+					(Color("#e8a33d") if left <= 10.0 else UI.GOLD)
+	if left > 5.0 and _countdown_pulsing:
+		_countdown_pulsing = false
+		if is_instance_valid(_pulse_tween):
+			_pulse_tween.kill()
+		if is_instance_valid(_countdown_label):
+			_countdown_label.modulate.a = 1.0
+	if left <= 5.0 and left > 0.0 and not _countdown_pulsing and bool(SaveData.get_setting("motion", true)):
+		_countdown_pulsing = true
+		if is_instance_valid(_countdown_label):
+			_pulse_tween = _countdown_label.create_tween().set_loops()
+			_pulse_tween.tween_property(_countdown_label, "modulate:a", 0.45, 0.35)
+			_pulse_tween.tween_property(_countdown_label, "modulate:a", 1.0, 0.35)
+
+
+func _reset_countdown_visuals(clear_text: bool) -> void:
+	if clear_text and is_instance_valid(_countdown_label):
+		_countdown_label.text = ""
+	if _countdown_pulsing:
+		_countdown_pulsing = false
+		if is_instance_valid(_pulse_tween):
+			_pulse_tween.kill()
+		if is_instance_valid(_countdown_label):
+			_countdown_label.modulate.a = 1.0
 
 
 ## 开战准备：把双方手牌/牌库/场上的卡图先加载并显示进度（源 _beginBattlePrep，最长 3 秒）
@@ -2210,6 +2256,13 @@ func _on_end_turn() -> void:
 		return
 	_clear_selection()
 	_record_turn_observation()
+	if _online:
+		# 联机不做本地乐观 end：交由服务端校验当前行动权与权威回合时钟后统一广播。
+		# 两端在 _apply_remote("end") 里按服务端 turnIndex 幂等收敛，彻底杜绝
+		# 「本地被 has_discover 挡住但服务端已推进」或「本地已推进但服务端丢弃迟到 end」导致的相位死锁。
+		_send("end", {})
+		_refresh_buttons()
+		return
 	engine.end_turn(_my_pid)
 	_send("end", {})
 	_after_action()
@@ -2217,23 +2270,76 @@ func _on_end_turn() -> void:
 		_ai_turn()
 
 
-# ── 联机：动作中继 ─────────────────────────────────────────
+# ── 联机：WebSocket 实时动作 + 服务器权威时钟（HTTP 长轮询仅作断线兜底） ──
 
-## 提交本地动作。seq 用毫秒时间戳，天然单调且两端几乎不可能撞号
-## （服务端只按 seq 过滤，撞号会丢动作）。
+func _bind_realtime() -> void:
+	if not Rt.action_received.is_connected(_on_rt_action):
+		Rt.action_received.connect(_on_rt_action)
+	if not Rt.turn_changed.is_connected(_on_rt_turn):
+		Rt.turn_changed.connect(_on_rt_turn)
+	Rt.join_room(_match_id)
+
+
+## 本地动作已经在本地引擎立即演化过（乐观执行），这里只负责广播给对手。
+## 优先走持久 WebSocket（无新建 TCP/TLS 握手、无 HTTP 队列排队），WS 断开时才退到 HTTP submit。
 func _send(type: String, data: Dictionary) -> void:
 	if not _online or _match_id == "":
 		return
+	var caid := "%s_%d_%d" % [Api.player_id, Time.get_ticks_msec(), int(randi() % 100000)]
+	var payload := {"type": type, "data": data}
+	if Rt.send_action(_match_id, payload, caid):
+		return
 	_seq = maxi(_seq + 1, int(Time.get_unix_time_from_system() * 1000.0))
-	var seq := _seq
-	Api.submit_action(_match_id, seq, {"type": type, "data": data})
+	Api.submit_action(_match_id, _seq, payload)
 
 
+func _on_rt_action(match_id: String, seq: int, od_id: String, action: Dictionary, turn: Dictionary, by_server: bool, _caid: String) -> void:
+	if not _online or match_id != _match_id or not is_inside_tree():
+		return
+	if seq > _seen_seq:
+		_seen_seq = seq
+	var type := str(action.get("type", ""))
+	if type == "start":
+		if not _is_host and _remote_seed == 0:
+			var d: Dictionary = action.get("data", {}) if action.get("data") is Dictionary else {}
+			_remote_seed = int(d.get("seed", 0))
+		return
+	# 普通动作（play/attack 等）本地已乐观执行故跳过自己回执；end 不再跳过，统一按服务端 turnIndex 幂等收敛。
+	if type != "end" and od_id == Api.player_id and not by_server:
+		return
+	var t_idx := int(turn.get("turnIndex", 0)) if not turn.is_empty() else 0
+	if engine == null:
+		_early_actions.append({"type": type, "data": action.get("data", {}), "odID": od_id, "turnIndex": t_idx})
+		return
+	_apply_remote(type, action.get("data", {}) if action.get("data") is Dictionary else {}, od_id, t_idx)
+
+
+func _on_rt_turn(match_id: String, turn: Dictionary) -> void:
+	if not _online or match_id != _match_id:
+		return
+	var dl := float(turn.get("deadline", 0.0))
+	if dl > 0.0:
+		_server_deadline_ms = dl
+	_server_budget_ms = maxf(1000.0, float(turn.get("budgetMs", 20000.0)))
+	_server_active_odid = str(turn.get("activeOdID", ""))
+	_server_turn_index = int(turn.get("turnIndex", _server_turn_index))
+
+
+func _flush_early_actions() -> void:
+	if _early_actions.is_empty():
+		return
+	var pending := _early_actions.duplicate()
+	_early_actions.clear()
+	for item in pending:
+		_apply_remote(str(item.get("type", "")), item.get("data", {}), str(item.get("odID", "")), int(item.get("turnIndex", 0)))
+
+
+## 兜底长轮询：只在 WebSocket 断开时启用；WS 在线时每 0.5s 轻睡一次，不再并发拉连接。
 func _start_poll() -> void:
+	if _poll_timer != null and is_instance_valid(_poll_timer):
+		return
 	_poll_timer = Timer.new()
-	# 联机实时性：旧值 0.5s 叠加一次 HTTPS 往返后，对面出牌要 1~2s 才显示。
-	# _poll_busy 保证不会并发堆积；轮询结果为空时请求很快返回，保持 150ms 的低延迟轮询。
-	_poll_timer.wait_time = 0.15
+	_poll_timer.wait_time = 0.5
 	_poll_timer.autostart = true
 	_poll_timer.timeout.connect(_poll_once)
 	add_child(_poll_timer)
@@ -2243,12 +2349,15 @@ func _poll_once() -> void:
 	if _poll_busy or not _online or _match_id == "":
 		return
 	_poll_busy = true
-	# 长轮询循环：服务端没有新动作时请求挂起最多 25s，一有新动作立刻返回；
-	# 应用后马上发下一个长轮询 → 对面出牌延迟 = 一次网络往返（不再等固定轮询周期）。
 	while is_inside_tree() and _online and _match_id != "" and not _result_shown:
-		var actions: Array = await Api.poll_actions(_match_id, _seen_seq, 25000)
+		if Rt.is_open():
+			await get_tree().create_timer(0.5).timeout
+			continue
+		var actions: Array = await Api.poll_actions(_match_id, _seen_seq, 15000)
 		if not is_inside_tree():
 			break
+		if Api.last_poll_turn is Dictionary and not Api.last_poll_turn.is_empty():
+			_on_rt_turn(_match_id, Api.last_poll_turn)
 		if not actions.is_empty():
 			actions.sort_custom(func(a, b): return int(a.get("seq", 0)) < int(b.get("seq", 0)))
 			for raw in actions:
@@ -2256,18 +2365,28 @@ func _poll_once() -> void:
 				if seq <= _seen_seq:
 					continue
 				_seen_seq = seq
-				if str(raw.get("odID", "")) == Api.player_id:
-					continue   # 自己的动作本地已经演化过
-				var action: Dictionary = raw.get("action", {})
-				_apply_remote(str(action.get("type", "")), action.get("data", {}))
+				Rt.note_seq(_match_id, seq)
+				var od_id := str(raw.get("odID", ""))
+				var action: Dictionary = raw.get("action", {}) if raw.get("action") is Dictionary else {}
+				var type := str(action.get("type", ""))
+				if type == "start":
+					continue
+				# 自己的普通动作本地已执行；HTTP 兜底拉回来的服务端超时动作需要执行
+				if od_id == Api.player_id and not bool(action.get("data", {}).get("auto", false)):
+					continue
+				if engine != null:
+					_apply_remote(type, action.get("data", {}) if action.get("data") is Dictionary else {}, od_id)
 		await get_tree().process_frame
 	_poll_busy = false
 
 
-## 应用对手动作：直接在同一份确定性引擎上重放，不做状态传输。
-func _apply_remote(type: String, data: Dictionary) -> void:
+## 应用远端/服务端动作：pid 由动作发出者的 odID 推导（默认是对手，服务端代某人超时则可能是自己）。
+func _apply_remote(type: String, data: Dictionary, from_odid: String = "", expected_turn_index: int = 0) -> void:
 	if engine == null:
 		return
+	var actor_pid := _opp_pid
+	if from_odid != "" and from_odid == Api.player_id:
+		actor_pid = _my_pid
 	match type:
 		"start":
 			pass                      # seed 已在建局时用过
@@ -2275,23 +2394,36 @@ func _apply_remote(type: String, data: Dictionary) -> void:
 			if engine.state.phase == Enums.PHASE_MULLIGAN:
 				engine.start_battle()
 		"play":
-			engine.play_card(_opp_pid, str(data.get("uid", "")), str(data.get("target", "")))
+			engine.play_card(actor_pid, str(data.get("uid", "")), str(data.get("target", "")))
 		"attack":
-			engine.attack(_opp_pid, str(data.get("attacker", "")), str(data.get("target", "")))
+			engine.attack(actor_pid, str(data.get("attacker", "")), str(data.get("target", "")))
 		"weapon":
-			engine.weapon_attack(_opp_pid)
+			engine.weapon_attack(actor_pid)
 		"power":
-			engine.use_hero_power(_opp_pid, str(data.get("target", "")))
+			engine.use_hero_power(actor_pid, str(data.get("target", "")))
 		"end":
-			engine.end_turn(_opp_pid)
+			if _online and expected_turn_index > 0:
+				# 服务端权威回合收敛：联机 discover 先确定性结算，再把本地引擎推进到服务端 turnIndex。
+				# 重复收到同一 turnIndex（如自己动作的回执/重连补发）不会多走回合；落后多少补齐多少。
+				if engine.state.has_discover():
+					engine.auto_resolve_discover()
+				var guard_turn := 0
+				while engine.state.turn_number < expected_turn_index and not engine.state.is_ended() and guard_turn < 32:
+					guard_turn += 1
+					var prev_turn: int = engine.state.turn_number
+					engine.end_turn(str(engine.state.active_id))
+					if engine.state.turn_number == prev_turn:
+						break
+			else:
+				engine.end_turn(actor_pid)
 		"concede":
-			engine.end_turn(_opp_pid)
+			engine.end_turn(actor_pid)
 		_:
 			return
 	_after_action()
 
 
-## 客机等主机的 seed：最多等 20 秒，超时按 0 处理（会各打各的，不该发生）
+## 客机等主机的 seed：WS 推送（毫秒级）与 HTTP 轮询双通道，谁先收到用谁；最多等 20 秒。
 func _wait_for_seed() -> void:
 	var overlay := ColorRect.new()
 	overlay.color = Color(0.02, 0.03, 0.05, 0.92)
@@ -2304,8 +2436,11 @@ func _wait_for_seed() -> void:
 	add_child(_sync_label)
 	var waited := 0.0
 	while _remote_seed == 0 and waited < 20.0:
-		await get_tree().create_timer(0.2).timeout
-		waited += 0.2
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+		# WS 在线时 start 会直接走 _on_rt_action 设置 _remote_seed，HTTP 轮询只兜底 WS 未连上的情况
+		if Rt.is_open():
+			continue
 		var actions: Array = await Api.poll_actions(_match_id, _seen_seq)
 		for raw in actions:
 			var seq := int(raw.get("seq", 0))
@@ -2315,9 +2450,8 @@ func _wait_for_seed() -> void:
 			if str(action.get("type", "")) == "start":
 				_seen_seq = seq
 				_remote_seed = int(action.get("data", {}).get("seed", 0))
-				# 只消费 start 就停：同一批里的 begin 等动作要留到 engine 建好、
-				# 正常轮询开始后再按序重放。否则在 _wait_for_seed 阶段被跳过
-				# （此时 engine 还是 null），客机会永远卡在换牌阶段。
+				# 只消费 start 就停：同一批里的 begin 等动作留给建局后的正常重放，
+				# 不在 seed 等待阶段提前吃掉。
 				break
 	overlay.queue_free()
 	if _sync_label != null:

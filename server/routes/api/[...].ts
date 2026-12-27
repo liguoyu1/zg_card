@@ -1,5 +1,6 @@
 import { guestLogin, deviceLogin, deleteAccount, register, login, platformLogin, verifyToken, getPlayerProfile, updatePlayerStats, getLeaderboard, getRankings, getPlayerRank, getBalance, addGems, spendGems, addGold, spendGold, getTransactions, addGemsFromXsolla, verifyIAPReceipt, syncBalance, savePlayerArchive, getPlayerArchive, getPlayerSaveVersion, purchasePlayerAsset, unlockBattlePassPremium, recordMatch, listMatches, disenchantPlayerCard, exchangeCurrency, checkin, listAnnouncements, createAnnouncement } from '../../utils/database';
 import { joinMatchQueue, leaveMatchQueue, checkMatchStatus, submitGameAction, pollGameActions } from '../../utils/database';
+import { handleHttpSubmitViaHub } from '../../utils/realtime_hub';
 import { createSupportTicket, listSupportTickets, closeSupportTicket, prisma, setPlayerSandboxPayment, markPaymentOrder, expireStalePaymentOrders } from '../../utils/database';
 import { createPaymentToken, sanitizeReturnUrl, getSignatureSource, handleUserValidation, resolveXsollaAmount, GEM_SKU_MAP, GEM_PRICE_MAP, GEM_PRICE_MAP_BY_SKU, validateXsollaUserToken, isXsollaTestUserId, isDryRunNotification, XSOLLA_TEST_USER_ID } from '../../utils/xsolla';
 import { analyticsDashboardHtml } from '../../utils/analytics_dashboard';
@@ -252,6 +253,9 @@ export default defineEventHandler(async (event) => {
       if (!token) return { error: 'Invalid token' };
       const body = await readBody(event);
       if (String(body.odID || '') !== String(token.playerId)) return { error: 'Forbidden' };
+      // 优先走实时中枢（统一服务端 seq + 权威回合时钟 + WS 广播 + 异步落库）；异常时兜底旧写库路径
+      const viaHub = await handleHttpSubmitViaHub(String(body.matchId || ''), token.playerId, body.action).catch(() => null);
+      if (viaHub) return viaHub;
       return await submitGameAction(body.matchId, token.playerId, body.seq, body.action);
     }
 
@@ -957,6 +961,9 @@ export default defineEventHandler(async (event) => {
       if (!token) return { error: 'Invalid token' };
       const body = await readBody(event);
       if (String(body.odID || '') !== String(token.playerId)) return { error: 'Forbidden' };
+      // 优先走实时中枢（统一服务端 seq + 权威回合时钟 + WS 广播 + 异步落库）；异常时兜底旧写库路径
+      const viaHub = await handleHttpSubmitViaHub(String(body.matchId || ''), token.playerId, body.action).catch(() => null);
+      if (viaHub) return viaHub;
       return await submitGameAction(body.matchId, token.playerId, body.seq, body.action);
     }
 

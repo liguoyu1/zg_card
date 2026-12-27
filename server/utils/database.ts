@@ -3,6 +3,11 @@ import type { TxnContext } from './txn_context';
 import jwt from 'jsonwebtoken';
 import { verifyAppleReceipt, IAP_GEM_MAP } from './apple_iap.ts';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+
+/** 房间动作写入通知：HTTP 长轮询与 WebSocket 提交共用，新动作立刻唤醒挂起的 poll，不再空转 60ms 查库 */
+export const actionBus = new EventEmitter();
+actionBus.setMaxListeners(0);
 
 // 环境变量
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:***@localhost:5432/warring_states';
@@ -784,7 +789,7 @@ async function ensureRealtimeTables() {
     CREATE TABLE IF NOT EXISTS "game_room_actions" (
       "id" BIGSERIAL PRIMARY KEY,
       "match_id" TEXT NOT NULL,
-      "seq" INTEGER NOT NULL,
+      "seq" BIGINT NOT NULL,
       "od_id" TEXT NOT NULL,
       "action" JSONB,
       "ts" BIGINT NOT NULL
@@ -937,12 +942,154 @@ export async function submitGameAction(matchId: string, odID: string, seq: numbe
         SELECT "id" FROM "game_room_actions" WHERE "match_id" = ${matchId} ORDER BY "id" DESC LIMIT 200
       )`;
   });
+  actionBus.emit('room:' + matchId);
   return { success: true, seq: seqNum };
+}
+
+/** WebSocket 权威通道写入：seq 由服务端按房间单调分配（不再用客户端本地时钟当全局序号），
+ *  持久化与广播解耦——广播走内存立即完成，落库在后台完成，落库失败不影响实时对战。 */
+export async function insertServerAction(matchId: string, seqNum: number, odID: string, action: any, ts: number) {
+  await ensureRealtimeTablesOnce();
+  const actionJson = JSON.stringify(action === undefined ? null : action);
+  // 单条 INSERT 本身原子，无需把「插一行 + 删历史 200 行外旧记录」包成大事务每次跑；
+  // 裁剪改为每 100 条异步做一次，避免高频率实时动作在 DB 上产生长事务与锁竞争。
+  const jobs: Promise<any>[] = [
+    prisma.$executeRaw`
+      INSERT INTO "game_room_actions" ("match_id", "seq", "od_id", "action", "ts")
+      VALUES (${matchId}, ${seqNum}, ${odID}, ${actionJson}::jsonb, ${ts})`,
+    prisma.$executeRaw`UPDATE "game_rooms" SET "last_action" = ${ts} WHERE "match_id" = ${matchId}`,
+  ];
+  if (seqNum % 100 === 0) {
+    jobs.push(prisma.$executeRaw`
+      DELETE FROM "game_room_actions"
+      WHERE "match_id" = ${matchId} AND "seq" < ${seqNum - 200}`);
+  }
+  await Promise.all(jobs);
+  actionBus.emit('room:' + matchId);
+}
+
+/** 房间重进内存时恢复服务端单调 seq 与回合奇偶（防服务端重启后 seq 归 0 被客户端 _seen_seq 过滤）。 */
+export async function getGameRoomReplayHint(matchId: string) {
+  await ensureRealtimeTablesOnce();
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT COALESCE(MAX("seq"), 0) AS max_seq,
+           COUNT(*) FILTER (WHERE "action"->>'type' = 'end') AS end_count,
+           COUNT(*) FILTER (WHERE "action"->>'type' IN ('start', 'begin')) AS start_count,
+           COUNT(*) FILTER (WHERE "action"->>'type' = 'concede') AS concede_count
+    FROM "game_room_actions"
+    WHERE "match_id" = ${matchId}`;
+  const r = rows[0] || {};
+  return {
+    maxSeq: Number(r.max_seq || 0),
+    endCount: Number(r.end_count || 0),
+    startCount: Number(r.start_count || 0),
+    concedeCount: Number(r.concede_count || 0),
+  };
+}
+
+/** 查询单个房间基本信息（WebSocket 进房校验成员 / 权威时钟初始化用） */
+export async function getGameRoomInfo(matchId: string) {
+  await ensureRealtimeTablesOnce();
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT "match_id", "players", "hero_ids", "created_at" FROM "game_rooms" WHERE "match_id" = ${matchId} LIMIT 1`;
+  if (!rows.length) return null;
+  const r = rows[0];
+  return {
+    matchId: String(r.match_id),
+    players: Array.isArray(r.players) ? r.players.map(String) : [],
+    heroIds: Array.isArray(r.hero_ids) ? r.hero_ids.map(String) : [],
+    created: Number(r.created_at),
+  };
+}
+
+/** 实时 WebSocket 匹配入队并立即尝试配对。
+ *  配对成功时 room.players 固定按 odID 字典序升序 [p1Id, p2Id]（与客户端 is_host = id < opp_id 完全一致），
+ *  同时写一条 pending_matches 兼容仍在走 HTTP check 的旧端；新端收到 WS 推送后进房即消费掉自己的 pending 记录。 */
+export async function pairOnlineMatch(entry: { odID: string; heroId: string; rating: number; name?: string }) {
+  await ensureRealtimeTablesOnce();
+  const now = Date.now();
+  const rating = Number(entry.rating) || 1000;
+  return await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(4815162342)`;
+    await tx.$executeRaw`
+      INSERT INTO "matchmaking_queue" ("od_id", "od_name", "od_hero_id", "rating", "joined_at")
+      VALUES (${entry.odID}, ${entry.name || ''}, ${entry.heroId || ''}, ${rating}, ${now})
+      ON CONFLICT ("od_id") DO UPDATE
+      SET "od_hero_id" = EXCLUDED."od_hero_id", "rating" = EXCLUDED."rating",
+          "od_name" = EXCLUDED."od_name", "joined_at" = EXCLUDED."joined_at"`;
+
+    // 先看自己有没有已经被对手配好但还没来得及取走的 pending
+    const pend: any[] = await tx.$queryRaw`
+      SELECT "room_id", "opponent" FROM "pending_matches" WHERE "od_id" = ${entry.odID} LIMIT 1`;
+    if (pend.length > 0) {
+      const roomId = String(pend[0].room_id);
+      const roomRows: any[] = await tx.$queryRaw`
+        SELECT "players", "hero_ids" FROM "game_rooms" WHERE "match_id" = ${roomId} LIMIT 1`;
+      if (roomRows.length) {
+        await tx.$executeRaw`DELETE FROM "matchmaking_queue" WHERE "od_id" = ${entry.odID}`;
+        const ps = roomRows[0].players.map(String);
+        const hs = Array.isArray(roomRows[0].hero_ids) ? roomRows[0].hero_ids.map(String) : [];
+        return { matched: true, matchId: roomId, players: ps, heroes: hs };
+      }
+      await tx.$executeRaw`DELETE FROM "pending_matches" WHERE "od_id" = ${entry.odID}`;
+    }
+
+    await tx.$executeRaw`DELETE FROM "matchmaking_queue" WHERE "od_id" = ${entry.odID}`;
+    await tx.$executeRaw`
+      INSERT INTO "matchmaking_queue" ("od_id", "od_name", "od_hero_id", "rating", "joined_at")
+      VALUES (${entry.odID}, ${entry.name || ''}, ${entry.heroId || ''}, ${rating}, ${now})`;
+
+    const cand: any[] = await tx.$queryRaw`
+      SELECT "od_id", "od_name", "od_hero_id", "rating" FROM "matchmaking_queue"
+      WHERE "od_id" <> ${entry.odID} AND ABS("rating" - ${rating}) < 200
+      ORDER BY "joined_at" ASC LIMIT 1`;
+    if (!cand.length) {
+      const cnt: any[] = await tx.$queryRaw`SELECT COUNT(*)::int AS n FROM "matchmaking_queue"`;
+      return { matched: false, queueSize: Number(cnt[0]?.n || 1) };
+    }
+    const e = cand[0];
+    const otherId = String(e.od_id);
+    const ids = [entry.odID, otherId].sort();
+    const heroesMap: Record<string, string> = {
+      [entry.odID]: entry.heroId || '',
+      [otherId]: String(e.od_hero_id || ''),
+    };
+    const namesMap: Record<string, string> = {
+      [entry.odID]: entry.name || '',
+      [otherId]: String(e.od_name || ''),
+    };
+    const p1 = ids[0];
+    const p2 = ids[1];
+    const matchId = crypto.randomUUID();
+    await tx.$executeRaw`DELETE FROM "matchmaking_queue" WHERE "od_id" IN (${entry.odID}, ${otherId})`;
+    await tx.$executeRaw`DELETE FROM "pending_matches" WHERE "od_id" IN (${entry.odID}, ${otherId})`;
+    await tx.$executeRaw`
+      INSERT INTO "game_rooms" ("match_id", "players", "hero_ids", "created_at", "last_action")
+      VALUES (${matchId}, ${JSON.stringify([p1, p2])}::jsonb, ${JSON.stringify([heroesMap[p1], heroesMap[p2]])}::jsonb, ${now}, ${now})`;
+    await tx.$executeRaw`
+      INSERT INTO "pending_matches" ("od_id", "opponent", "room_id", "created_at")
+      VALUES
+        (${p1}, ${JSON.stringify({ odID: p2, odHeroId: heroesMap[p2], odName: namesMap[p2] || '对手' })}::jsonb, ${matchId}, ${now}),
+        (${p2}, ${JSON.stringify({ odID: p1, odHeroId: heroesMap[p1], odName: namesMap[p1] || '对手' })}::jsonb, ${matchId}, ${now})`;
+    return { matched: true, matchId, players: [p1, p2], heroes: [heroesMap[p1], heroesMap[p2]] };
+  });
+}
+
+/** WS 进房后消费本玩家在该房间的 pending_matches，避免下次走 HTTP check 时弹出上一局 */
+export async function consumePendingMatch(odID: string, matchId: string) {
+  await ensureRealtimeTablesOnce();
+  await prisma.$executeRaw`DELETE FROM "pending_matches" WHERE "od_id" = ${odID} AND "room_id" = ${matchId}`;
+}
+
+/** 由 realtime_hub 注入权威回合状态读取器，避免 database ↔ hub 循环依赖 */
+let _turnStateProvider: ((matchId: string) => any) | null = null;
+export function setTurnStateProvider(fn: (matchId: string) => any) {
+  _turnStateProvider = fn;
 }
 
 export async function pollGameActions(matchId: string, afterSeq: number, waitMs: number = 0) {
   await ensureRealtimeTablesOnce();
-  if (!matchId) return { actions: [], room: null };
+  if (!matchId) return { actions: [], room: null, serverNow: Date.now() };
   const after = Number(afterSeq) || 0;
   const readOnce = async () => {
     const roomsRows: any[] = await prisma.$queryRaw`
@@ -951,9 +1098,11 @@ export async function pollGameActions(matchId: string, afterSeq: number, waitMs:
     const r = roomsRows[0];
     const actionRows: any[] = await prisma.$queryRaw`
       SELECT "seq", "od_id", "action", "ts" FROM "game_room_actions"
-      WHERE "match_id" = ${matchId} AND "seq" > ${after} ORDER BY "id" ASC LIMIT 200`;
+      WHERE "match_id" = ${matchId} AND "seq" > ${after} ORDER BY "seq" ASC LIMIT 200`;
     return {
-      actions: actionRows.map((a) => ({ seq: Number(a.seq), odID: String(a.od_id), action: a.action, ts: Number(a.ts) })),
+      actions: actionRows.map((a) => ({
+        seq: Number(a.seq), odID: String(a.od_id), action: a.action, ts: Number(a.ts),
+      })),
       room: {
         matchId: String(r.match_id),
         players: Array.isArray(r.players) ? r.players.map(String) : [],
@@ -962,19 +1111,36 @@ export async function pollGameActions(matchId: string, afterSeq: number, waitMs:
       },
     };
   };
+  const decorate = (res: any) => ({
+    ...res,
+    serverNow: Date.now(),
+    turn: _turnStateProvider ? _turnStateProvider(matchId) : null,
+  });
   let result = await readOnce();
-  // 长轮询：无新动作时最多挂起 waitMs（上限 25s），每 60ms 查一次库；新动作一出现立刻返回。
-  // 客户端收到返回后立即发下一个长轮询 → 对面出牌延迟 = 一次网络往返，而不是一个轮询周期。
+  // 长轮询：无新动作时挂起最多 waitMs。本进程内写入通过 actionBus 事件「零延迟唤醒」，
+  // 另加 500ms 兜底节拍兼容跨进程写入，不再每 60ms 打两次 Postgres。
   const wait = Math.min(Math.max(Number(waitMs) || 0, 0), 25000);
   if (wait > 0 && result.actions.length === 0 && result.room) {
+    const topic = 'room:' + matchId;
     const deadline = Date.now() + wait;
     while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(tm);
+          actionBus.off(topic, finish);
+          resolve();
+        };
+        const tm = setTimeout(finish, Math.min(500, Math.max(1, deadline - Date.now())));
+        actionBus.once(topic, finish);
+      });
       result = await readOnce();
       if (result.actions.length > 0 || !result.room) break;
     }
   }
-  return result;
+  return decorate(result);
 }
 
 // ─── 资产（钻石/金币）包含乐观锁版本号 ───

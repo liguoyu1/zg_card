@@ -56,6 +56,12 @@ func _ready() -> void:
 		push_warning("ZG_API_BASE 在正式构建中被忽略（RK-16）")
 	device_id = _load_or_make_device_id()
 	_load_account()
+	# 真机对拍专用（仅 debug 包）：user://api_base_override.txt 可指向局域网本地服务端，
+	# 用 adb run-as 写入，正式 release 包一律忽略，不会污染线上玩家。
+	if OS.is_debug_build() and FileAccess.file_exists("user://api_base_override.txt"):
+		var ov := FileAccess.get_file_as_string("user://api_base_override.txt").strip_edges()
+		if ov.begins_with("http://") or ov.begins_with("https://"):
+			base_url = ov.trim_suffix("/")
 
 
 # ── 账号 ───────────────────────────────────────────────────
@@ -392,6 +398,10 @@ func submit_action(match_id: String, seq: int, action: Dictionary) -> bool:
 	return _ok(res) and not res["data"].has("error")
 
 
+var last_poll_turn: Dictionary = {}
+var last_poll_server_now: int = 0
+
+
 func poll_actions(match_id: String, after: int, wait_ms: int = 0) -> Array:
 	if match_id == "":
 		return []
@@ -406,7 +416,10 @@ func poll_actions(match_id: String, after: int, wait_ms: int = 0) -> Array:
 		res = await post("/api/game/poll-actions", body)
 	if not _ok(res) or not res["data"] is Dictionary:
 		return []
-	var actions = res["data"].get("actions", [])
+	var d: Dictionary = res["data"]
+	last_poll_turn = d.get("turn", {}) if d.get("turn") is Dictionary else {}
+	last_poll_server_now = int(d.get("serverNow", 0))
+	var actions = d.get("actions", [])
 	return actions if actions is Array else []
 
 

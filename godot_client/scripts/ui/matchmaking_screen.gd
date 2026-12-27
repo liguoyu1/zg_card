@@ -1,13 +1,13 @@
-## 联机匹配：先向正式后台入队，3 秒内没真人就静默降级为 AI 对局。
+## 联机匹配：优先走 WebSocket 实时匹配（服务端配对后主动 push，零轮询延迟）。
 ##
-## 与 Flutter 版 `online_game_screen.dart` + `MatchPolicy` 完全同一套策略：
-##   · 真人窗口 3 秒、每 1.2 秒探一次（窗口内至少探一次）；
-##   · 探不到就退队并以 AI 开局，界面全程只显示「正在匹配」，不打断玩家；
-##   · 降级对局不计入 PK 榜（结算走单机分支），防止刷 AI 冲榜。
-## 差别只在语言：这边是 GDScript，网络走 Api 单例。
+## 策略：
+##   · WebSocket 在线时服务端一配对成功就推送 match.found，两台真机先后点匹配秒级进入同一房间；
+##   · HTTP 每 1.2 秒 check 一次作为兜底；真人窗口放宽到 8 秒（原 3 秒 + 跨境 TLS 往返常常两台真机根本配不上，
+##     双双静默掉进 AI 局，误以为「联机实时性不够 / 匹配不到人」）；
+##   · 8 秒仍无真人才退队并以 AI 开局，降级局不计入 PK 榜。
 extends ScreenBase
 
-const REAL_WINDOW := 3.0
+const REAL_WINDOW := 8.0
 const POLL_INTERVAL := 1.2
 
 var _hero_id: String = ""
@@ -71,6 +71,24 @@ func _build() -> void:
 	center.add_child(bwrap)
 
 	_start_matching_or_cooldown()
+	if not Rt.match_found.is_connected(_on_ws_match_found):
+		Rt.match_found.connect(_on_ws_match_found)
+	Rt.ensure_connected()
+
+
+func _on_ws_match_found(data: Dictionary) -> void:
+	if _matched or not _searching or not is_inside_tree():
+		return
+	var opp: Dictionary = data.get("opponent", {}) if data.get("opponent") is Dictionary else {}
+	var mid := str(data.get("matchId", data.get("roomId", "")))
+	if mid == "" or str(opp.get("odID", "")) == "":
+		return
+	_on_matched({
+		"matched": true,
+		"roomId": mid,
+		"opponent": opp,
+		"is_host": bool(data.get("isHost", Api.player_id < str(opp.get("odID", "")))),
+	})
 
 
 ## 源端 `_bootMatching`：进匹配页的第一件事是查「上一局中途退出」的冷却，
@@ -151,9 +169,13 @@ func _start_matching() -> void:
 		_fallback_ai("login")
 		return
 	var queued: bool = await Api.match_join(_hero_id, Meta.rating)
+	if not _searching or _matched:
+		return
 	if not queued:
 		_fallback_ai("queue")
 		return
+	# WS 实时入队：服务端匹配到对手立即 push match.found，HTTP 轮询只作兜底
+	Rt.queue_join(_hero_id, Meta.rating)
 	_poll_loop()
 
 
@@ -188,7 +210,7 @@ func _on_matched(res: Dictionary) -> void:
 	# 主客机不依赖服务端标记（`/api/match/check` 并不返回 isHost），
 	# 改用双方都能独立算出的一致规则：odID 字典序小的一方当 host（恒为 p1）。
 	# 两端拿到的 id 相同、比较结果相同，因此不会出现「都等对方发 seed」。
-	var is_host := Api.player_id < opp_id
+	var is_host := bool(res.get("is_host", Api.player_id < opp_id))
 	if opp_hero_id == "":
 		_fallback_ai("bad_opponent")
 		return
@@ -196,7 +218,9 @@ func _on_matched(res: Dictionary) -> void:
 		"wait_ms": int((Time.get_ticks_msec() / 1000.0 - _started_at) * 1000.0),
 		"opp_hero_id": opp_hero_id,
 	})
-	await get_tree().create_timer(0.8).timeout
+	await get_tree().create_timer(0.4).timeout
+	if not _matched or not is_inside_tree():
+		return
 	Router.go("battle", {
 		"hero": _hero_id,
 		"enemy_hero": opp_hero_id,
@@ -217,6 +241,8 @@ func _on_matched(res: Dictionary) -> void:
 ##     中途退出照算逃跑冷却。
 func _fallback_ai(reason: String) -> void:
 	_searching = false
+	_matched = false
+	Rt.queue_leave()
 	Api.match_leave()
 	Analytics.track("match_fallback_ai", {
 		"reason": reason,
@@ -257,6 +283,8 @@ func _pick_fallback_hero() -> String:
 
 func _cancel() -> void:
 	_searching = false
+	_matched = false
+	Rt.queue_leave()
 	Analytics.track("match_cancel", {
 		"reason": "user_cancel",
 		"wait_ms": int((Time.get_ticks_msec() / 1000.0 - _started_at) * 1000.0),
@@ -266,8 +294,11 @@ func _cancel() -> void:
 
 
 func _exit_tree() -> void:
+	if Rt.match_found.is_connected(_on_ws_match_found):
+		Rt.match_found.disconnect(_on_ws_match_found)
 	if _cooldown_timer != null:
 		_cooldown_timer.stop()
 	if _searching:
+		Rt.queue_leave()
 		Api.match_leave()
 		_searching = false
