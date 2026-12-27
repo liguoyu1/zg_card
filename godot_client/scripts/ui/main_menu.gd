@@ -422,8 +422,8 @@ func _apply_stage_size(narrow: bool) -> void:
 	if _figures.is_empty():
 		return
 	var vp := get_viewport_rect().size
-	var top := 470.0 if narrow else 200.0
-	var ratio := 0.92 if narrow else 0.95
+	var top := 470.0 if narrow else vp.y * 0.17
+	var ratio := 0.92 if narrow else 0.85
 	var cap := 700.0 if narrow else 540.0
 	var h := clampf((vp.y - top) * ratio, 220.0, cap)
 	# 侧翼比例：竖屏并排放不下三个人，让两侧往中间叠一点（舞台纵深），
@@ -537,8 +537,7 @@ func _hero_figure(h: HeroData, is_main: bool, narrow: bool = false) -> Control:
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(name_l)
-	var sub_text := ("%s · %s" % [Locale.class_name_of(h.class_id), Locale.hero_kingdom(h)]
-			if is_main else Locale.hero_kingdom(h))
+	var sub_text := "%s · %s" % [Locale.class_name_of(h.class_id), Locale.hero_kingdom(h)]
 	var sub := UI.label(sub_text, UI.FS_TINY, UI.TEXT_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL

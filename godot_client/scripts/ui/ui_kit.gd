@@ -453,24 +453,19 @@ static func panel_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
 ## 之前各屏各写一套（商店/设置/版本提示用扁平面板，首页确认框用木框），
 ## 同一款游戏里出现两种「弹窗长相」。现在只从这里取。
 static func dialog_panel(min_width: float = 460.0) -> PanelContainer:
+	# 全站去框后的弹窗：不再套描金框与漆器内层，只留一层很淡的深底保证文字可读，
+	# 顶部一道发丝线做「这是一块对话面」的暗示。层次交给间距，不交给边框。
 	var p := PanelContainer.new()
-	# padding 要给到 9-slice 边宽（46）以内：给 22 时内框会和内容重叠，看着像两层边框
-	p.add_theme_stylebox_override("panel", framed_style(PANEL, 48))
-	# 漆器纹理内层：只在仪式性弹窗出现，压在描金框的内容区内
-	var lacquer := tex("res://assets/ui/panel_lacquer.webp")
-	if lacquer != null:
-		var inner := TextureRect.new()
-		inner.texture = lacquer
-		inner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		inner.stretch_mode = TextureRect.STRETCH_SCALE
-		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		inner.offset_left = 46
-		inner.offset_top = 46
-		inner.offset_right = -46
-		inner.offset_bottom = -46
-		inner.modulate = Color(0.62, 0.66, 0.76, 0.55)
-		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		p.add_child(inner)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.048, 0.055, 0.070, 0.90)
+	sb.set_corner_radius_all(2)
+	sb.border_width_top = 1
+	sb.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.34)
+	sb.content_margin_left = 38
+	sb.content_margin_right = 38
+	sb.content_margin_top = 30
+	sb.content_margin_bottom = 30
+	p.add_theme_stylebox_override("panel", sb)
 	p.custom_minimum_size = Vector2(min_width, 0)
 	return p
 
