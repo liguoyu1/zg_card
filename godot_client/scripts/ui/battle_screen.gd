@@ -39,6 +39,15 @@ var _log_overlay: Control
 var _turn_counter: Label
 
 var _selected_card_uid: String = ""
+## 出牌前一瞬的手牌矩形（牌还停在被选中的抬起位置）。
+## _clear_selection() 会把它按回基线、_refresh_all() 又会重建手牌节点，
+## 所以起飞点只能在这之前抓，否则幽灵卡会「先从抬起位置掉回去、再飞出去」。
+var _pre_play_rects: Dictionary = {}
+## 正在飞行的我方随从 uid：飞行途中战场里对应的视图先藏起来，
+## 落定那一刻才长出来（否则同一张牌会同时出现在空中和场上）
+var _incoming_uid: String = ""
+var _incoming_until: int = 0
+var _incoming_view: CardView = null
 var _selected_attacker: String = ""
 ## 英雄技能进入「选目标」态（源端 _InteractionMode.heroPowerTargeting）
 var _power_targeting: bool = false
@@ -1418,6 +1427,16 @@ func _collect_hand_anchors() -> void:
 			_hand_anchors[cv.card.uid] = cv.get_global_rect()
 
 
+## 手牌里某张 uid 的视图（出牌前拿起飞点用）
+func _hand_view_of(uid: String) -> CardView:
+	if _hand_row == null or not is_instance_valid(_hand_row):
+		return null
+	for ch in _hand_row.get_children():
+		if ch is CardView and ch.visible and ch.card != null and str(ch.card.uid) == uid:
+			return ch
+	return null
+
+
 ## 受击/爆发火花：菱形碎光四散淡出
 func _sparks(global_pos: Vector2, col: Color, count: int = 10) -> void:
 	if _fx_layer == null or global_pos == Vector2.ZERO:
@@ -1508,10 +1527,19 @@ func _play_card_fx(ev: Dictionary) -> void:
 	if tmpl == null:
 		return
 	var vp := get_viewport_rect().size
-	# 起点：我方取动作前捕获的手牌矩形；对手手牌不可见，从其英雄条/手牌区飞出
+	# 起点：我方优先用「出牌前一瞬」抓的矩形（牌还在抬起的选中态），
+	# 其次退回动作前捕获的手牌 anchor；对手手牌不可见，从其英雄条/手牌区飞出
 	var from := Vector2(vp.x * 0.5, vp.y + 60.0)
-	if mine and _hand_anchors.has(uid):
-		from = (_hand_anchors[uid] as Rect2).get_center()
+	var from_size := Vector2(92.0, 130.0)
+	if mine and _pre_play_rects.has(uid):
+		var pre: Rect2 = _pre_play_rects[uid]
+		from = pre.get_center()
+		from_size = pre.size
+		_pre_play_rects.erase(uid)
+	elif mine and _hand_anchors.has(uid):
+		var hr: Rect2 = _hand_anchors[uid]
+		from = hr.get_center()
+		from_size = hr.size
 	elif not mine:
 		if _opp_hand_row != null and is_instance_valid(_opp_hand_row) and _opp_hand_row.visible:
 			from = _opp_hand_row.get_global_rect().get_center()
@@ -1530,27 +1558,51 @@ func _play_card_fx(ev: Dictionary) -> void:
 		var hp: Control = _my_panel if mine else _opp_panel
 		if hp != null:
 			to = hp.get_global_rect().get_center()
+	if mine and kind == "minion":
+		# 告诉 _refresh_board：这张随从先别长出来，等幽灵卡落定
+		_incoming_uid = uid
+		_incoming_until = Time.get_ticks_msec() + 640
 	var a := _fx_local(from)
 	var b := _fx_local(to)
 	# 起点→终点：宽晕 + 亮芯两层光束
 	BattleVfx.trail(_fx_layer, a, b, Color(UI.GOLD_BRIGHT, 0.55), 28.0, 0.34)
 	BattleVfx.trail(_fx_layer, a, b, Color(1.0, 0.97, 0.9, 0.9), 9.0, 0.26)
-	# 幽灵卡面：从手牌位飞到落点
+	# 幽灵卡面：三段式出牌 —— ①先垂直弹起（比手牌折叠态再高 20%）
+	# ②带弧线甩向落点 ③落到格子上时收小、淡出，交给战场里长出来的那张牌。
+	# 我方用整张手牌尺寸 + hand 样式（插画/费用/名字都在），飞出去认得清是哪张；
+	# 对手手牌不可见，仍用小卡。
 	var ghost := CardView.new()
-	ghost.setup(tmpl, "small", false)
-	ghost.resize_to(Vector2(92, 130))
+	if mine:
+		ghost.setup(tmpl, "hand", false)
+		ghost.resize_to(from_size)
+	else:
+		ghost.setup(tmpl, "small", false)
+		ghost.resize_to(Vector2(92, 130))
 	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ghost.z_index = 30
-	ghost.position = a - ghost.size * 0.5
-	ghost.modulate = Color(1.15, 1.1, 1.02, 0.96)
+	var gsize := ghost.size
+	ghost.pivot_offset = gsize * 0.5
+	var p0 := a - gsize * 0.5
+	var p2 := b - gsize * 0.5
+	# 控制点：先上顶（弹起）再横向推进，形成「举起来 → 甩出去」的弧
+	var p1 := p0 + (p2 - p0) * 0.30 - Vector2(0.0, gsize.y * (0.30 if mine else 0.10))
+	ghost.position = p0
+	ghost.modulate = Color(1.15, 1.1, 1.02, 0.98)
 	_fx_layer.add_child(ghost)
+	var fly_t := 0.34 if mine else 0.24
+	var end_s := 0.78 if kind == "minion" else 1.24
 	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(ghost, "position", b - ghost.size * 0.5, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(ghost, "scale", Vector2(1.28, 1.28) if kind == "spell" else Vector2(0.78, 0.78), 0.24)
-	tw.tween_property(ghost, "rotation", -0.08 if mine else 0.08, 0.24)
-	tw.chain().tween_property(ghost, "modulate:a", 0.0, 0.1)
-	tw.chain().tween_callback(ghost.queue_free)
+	tw.tween_method(func(t: float) -> void:
+		var u := 1.0 - t
+		ghost.position = p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
+		# 中段鼓到 1.12（被举起来的那一下），末段收到战场比例
+		var rise := 1.0 + 0.12 * sin(minf(t / 0.5, 1.0) * PI * 0.5)
+		var sc := lerpf(rise, end_s, smoothstep(0.52, 1.0, t))
+		ghost.scale = Vector2(sc, sc)
+		ghost.rotation = lerpf(0.06, 0.0, minf(t * 2.2, 1.0))
+	, 0.0, 1.0, fly_t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(ghost, "modulate:a", 0.0, 0.10).set_delay(fly_t - 0.08)
+	tw.tween_callback(ghost.queue_free)
 	# 落点爆发
 	var tint := UI.class_color(tmpl.owner)
 	var finish := func() -> void:
@@ -1600,8 +1652,27 @@ func _play_card_fx(ev: Dictionary) -> void:
 				BattleVfx.motes(_fx_layer, t, Color(UI.GOLD_BRIGHT, 0.92), 14, 38.0, 70.0, 0.85, 14.0)
 				BattleVfx.sparks(_fx_layer, t, UI.GOLD, 14, 160.0, 16.0)
 				BattleVfx.star(_fx_layer, t, 150.0, Color(1, 0.96, 0.85, 0.9), 0.32)
-	var tm := get_tree().create_timer(0.23, true, false, true)
-	tm.timeout.connect(finish)
+	# 落点爆发与随从「长出来」都对齐幽灵卡落定的那一帧
+	# （飞行 0.34s，别再提前 0.23s 就炸，否则牌还在空中场上已经站好了）
+	var tm := get_tree().create_timer(float(fly_t), true, false, true)
+	tm.timeout.connect(func() -> void:
+		if is_instance_valid(_incoming_view):
+			var iv := _incoming_view
+			iv.pivot_offset = iv.size * 0.5
+			iv.scale = Vector2(0.94, 0.94)
+			iv.modulate.a = 0.0
+			var ltw := create_tween()
+			ltw.set_parallel(true)
+			ltw.tween_property(iv, "scale", Vector2.ONE, 0.16) \
+					.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			ltw.tween_property(iv, "modulate:a", 1.0, 0.10)
+			var s3: Dictionary = _board_seen.get(_my_pid, {})
+			if _incoming_uid != "":
+				s3[_incoming_uid] = true
+				_board_seen[_my_pid] = s3
+			_incoming_view = null
+		_incoming_uid = ""
+		finish.call())
 
 
 ## 英雄技能释放：英雄条金色脉冲 + 头像处双环与火花 + 居中技能名
@@ -1979,6 +2050,13 @@ func _refresh_board(row: HBoxContainer, p: PlayerState, mine: bool) -> void:
 		var seen: Dictionary = _board_seen.get(str(p.id), {})
 		if _board_ready and not seen.has(c.uid):
 			view.pivot_offset = board_size * 0.5
+			if mine and str(c.uid) == _incoming_uid and Time.get_ticks_msec() < _incoming_until:
+				# 出牌飞行还在空中：这张随从先只占位、不显示，
+				# 等幽灵卡落定那一刻再长出来（同一张牌不能同时出现在空中和场上）
+				view.scale = Vector2(0.94, 0.94)
+				view.modulate.a = 0.0
+				_incoming_view = view
+				continue
 			view.scale = Vector2(0.88, 0.88)
 			view.modulate.a = 0.0
 			var tw := create_tween()
@@ -2234,7 +2312,11 @@ func _on_hand_clicked(uid: String) -> void:
 
 
 func _play(uid: String, target: String) -> void:
+	var mine_cv := _hand_view_of(uid)
+	if mine_cv != null:
+		_pre_play_rects[uid] = mine_cv.get_global_rect()
 	if not engine.play_card(_my_pid, uid, target):
+		_pre_play_rects.erase(uid)
 		return
 	_send("play", {"uid": uid, "target": target})
 	_clear_selection()
