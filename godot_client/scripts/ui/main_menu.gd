@@ -16,6 +16,13 @@ var _hero: HeroData = null
 ## 英雄台上的人像：[{node, holder, main, hero}]，供尺寸反算与测试核对
 var _figures: Array = []
 var _stage_row: HBoxContainer = null
+## 英雄台轮播：全员环形表 + 当前 C 位索引（C 位就是当前主将）
+var _roster: Array = []
+var _slot: int = 0
+var _stage_narrow: bool = false
+## 舞台根节点：窄屏时它的高度是算出来的定值，否则人物会溢出到按钮上
+var _stage_host: Control = null
+var _rotating: bool = false
 var _news_icon: Button = null
 var _checkin_icon: Button = null
 var _news_more: LinkButton = null
@@ -145,6 +152,12 @@ func _build() -> void:
 	if _hero == null:
 		var all := Database.all_heroes()
 		_hero = all[0] if not all.is_empty() else null
+	# 轮播环形表：把全员按库序排好，索引对上当前主将；左右切换就是在表上走一位
+	_roster = Database.all_heroes()
+	_slot = 0
+	for i in _roster.size():
+		if _hero != null and _roster[i].id == _hero.id:
+			_slot = i
 
 	content.add_theme_constant_override("separation", 10)
 	content.add_child(_header(narrow))
@@ -236,7 +249,7 @@ func _player_chip() -> Control:
 
 	var signed_in := Api.has_account() and Api.player_name != ""
 	var shown := Api.player_name if signed_in else Locale.t("auth.login", {}, "Login")
-	row.add_child(_avatar_disc(shown.substr(0, 1).to_upper()))
+	row.add_child(_avatar_disc(shown.substr(0, 1).to_upper(), 46))
 
 	var col := UI.vbox(0)
 	col.add_theme_constant_override("separation", 0)
@@ -277,7 +290,7 @@ func _avatar_disc(text: String, px: int = 36) -> Control:
 
 ## 设置只留齿轮：文字按钮和玩家名挤在一起，看起来像两个输入框
 func _settings_btn() -> Button:
-	var b := UI.icon_button("settings", 20, Locale.t("general.settings", {}, "Settings"))
+	var b := UI.icon_button("settings", 26, Locale.t("general.settings", {}, "Settings"), 54)
 	b.pressed.connect(func() -> void: Router.go("settings"))
 	return b
 
@@ -297,46 +310,64 @@ func _status_line() -> Control:
 ## 底部系统公告条（对齐源端 AnnouncementBar：独立一条，有则显示、无则整条隐藏）
 ## 公告与签到都收成小图标：首页不再有一条占满宽度的通告带。
 func _news_btn() -> Button:
-	var b := UI.icon_button("bell", 20, Locale.t("home.announce", {}, "News"))
+	var b := UI.icon_button("bell", 26, Locale.t("home.announce", {}, "News"), 54)
 	_news_icon = b
 	b.pressed.connect(_show_news)
 	return b
 
 
 func _checkin_btn() -> Button:
-	var b := UI.icon_button("gift", 20, Locale.t("home.btn_checkin", {}, "Check in"))
+	var b := UI.icon_button("gift", 26, Locale.t("home.btn_checkin", {}, "Check in"), 54)
 	_checkin_icon = b
 	b.pressed.connect(func() -> void: _do_checkin(b))
 	return b
 
 func _currency_bar() -> Control:
-	var row := UI.hbox(8)
+	# 货币不再是字体符号（◆ / ❖ 与全站的矢量线稿图标不是一套语言）：
+	# 每种货币 = 一个 26px 线稿图标 + 紧随的数字，图标与数字同一基线。
+	var row := UI.hbox(18)
 	_gold_label = UI.label("")
 	_gems_label = UI.label("")
-	# 系统只有金币 / 钻石两种货币，不显示第三种「尘」
-	# 货币不再套胶囊底：一个菱形、一个数字，直接排在顶栏上
-	for pair in [[_gold_label, UI.GOLD], [_gems_label, UI.JADE]]:
-		var l: Label = pair[0]
-		l.add_theme_font_size_override("font_size", UI.FS_BODY)
-		l.add_theme_color_override("font_color", pair[1])
+	for entry in [[_gold_label, "coin", UI.GOLD], [_gems_label, "gem", UI.JADE]]:
+		var l: Label = entry[0]
+		l.add_theme_font_size_override("font_size", UI.FS_H3)
+		l.add_theme_color_override("font_color", entry[2])
 		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
 		l.add_theme_constant_override("shadow_offset_x", 1)
 		l.add_theme_constant_override("shadow_offset_y", 1)
 		l.custom_minimum_size = Vector2(60, 0)
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(l)
+		row.add_child(_currency_item(str(entry[1]), entry[2], l))
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_paint_currency(Meta.gold, Meta.gems, Meta.dust)
 	Meta.currency_changed.connect(_paint_currency)
 	return row
 
 
+## 一枚货币：26px 线稿图标（金币 = 圆钱方孔，钻石 = 切面菱形）+ 数字。
+func _currency_item(kind: String, color: Color, label: Label) -> Control:
+	var row := UI.hbox(7)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(26, 26)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := UI.IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = 26
+	g.color = color
+	box.add_child(g)
+	row.add_child(box)
+	row.add_child(label)
+	return row
+
+
 func _paint_currency(g: int, m: int, d: int) -> void:
 	if _gold_label == null:
 		return
-	_gold_label.text = "◆ %d" % g
-	_gems_label.text = "❖ %d" % m
+	_gold_label.text = str(g)
+	_gems_label.text = str(m)
 
 
 # ── 主将 ───────────────────────────────────────────────────
@@ -346,10 +377,15 @@ func _paint_currency(g: int, m: int, d: int) -> void:
 ## 段位、场次、战令这些用户级信息不放在首页——它们分别归账户页、成就页、商店。
 
 func _hero_stage(narrow: bool = false) -> Control:
-	var p := UI.bare(0)
+	# 用裸 Control 而不是容器：左右切换箭头要按锚点自由贴在两侧，
+	# PanelContainer 会把每个子节点强行铺满。
+	var p := Control.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.size_flags_vertical = Control.SIZE_SHRINK_END if narrow else Control.SIZE_EXPAND_FILL
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL if not narrow else Control.SIZE_SHRINK_END
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
 	p.clip_contents = false
+	_stage_narrow = narrow
+	_stage_host = p
 	# 地光：底沿一团很淡的暖光。人物原画偏暗，直接立在暗背景上会糊成剪影；
 	# 一层 16% 的暖色径向光既不改变背景画面，又能把人从背景里托出来。
 	var glow := ColorRect.new()
@@ -373,12 +409,23 @@ func _hero_stage(narrow: bool = false) -> Control:
 	col.add_child(UI.vspace(22))
 	_stage_row = row
 
-	_figures.clear()
-	for h in _stage_heroes():
-		if h == null:
-			continue
-		var is_main: bool = _hero != null and h.id == _hero.id
-		row.add_child(_hero_figure(h, is_main, narrow))
+	# 轮播左右箭头：细线图标，静息几乎透明，悬停才亮
+	var nav_l := _stage_nav("back", func() -> void: _rotate(-1))
+	nav_l.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	nav_l.offset_left = 8
+	nav_l.offset_right = 56
+	nav_l.offset_top = -24
+	nav_l.offset_bottom = 24
+	p.add_child(nav_l)
+	var nav_r := _stage_nav("arrow_right", func() -> void: _rotate(1))
+	nav_r.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	nav_r.offset_left = -56
+	nav_r.offset_right = -8
+	nav_r.offset_top = -24
+	nav_r.offset_bottom = 24
+	p.add_child(nav_r)
+
+	_rebuild_figures(false)
 
 	if narrow:
 		_apply_stage_size(true)
@@ -391,23 +438,101 @@ func _hero_stage(narrow: bool = false) -> Control:
 	return p
 
 
-## 台上站谁：当前主将在中间，两侧各取一名同库英雄（不再露整套图鉴）。
-func _stage_heroes() -> Array:
-	var all := Database.all_heroes()
-	if all.is_empty():
-		return []
-	if _hero == null:
-		return [null, all[0], null] if all.size() == 1 else [all[0], all[1], null]
-	var others: Array = []
-	for h in all:
-		if h != null and h.id != _hero.id:
-			others.append(h)
-	if others.size() >= 2:
-		return [others[0], _hero, others[1]]
-	if others.size() == 1:
-		return [others[0], _hero, null]
-	return [null, _hero, null]
+func _stage_nav(kind: String, action: Callable) -> Button:
+	var b := UI.icon_button(kind, 22, "", 52)
+	b.pressed.connect(action)
+	return b
 
+
+## 换人时的入场：三人依次淡入，新 C 位额外从 0.93 放大到原尺寸。
+func _play_stage_intro() -> void:
+	if _figures.is_empty():
+		return
+	_rotating = true
+	var i := 0
+	for f in _figures:
+		var node: Control = f["node"]
+		node.modulate.a = 0.0
+		var tw := create_tween()
+		tw.tween_interval(0.04 * float(i))
+		tw.tween_property(node, "modulate:a", 1.0, 0.20)
+		if bool(f["main"]):
+			var tw2 := create_tween()
+			tw2.tween_interval(0.04)
+			tw2.tween_callback(func() -> void:
+				node.pivot_offset = Vector2(node.size.x * 0.5, node.size.y)
+				node.scale = Vector2(0.93, 0.93))
+			tw2.tween_property(node, "scale", Vector2.ONE, 0.26) \
+					.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		i += 1
+	var guard := create_tween()
+	guard.tween_interval(0.45)
+	guard.tween_callback(func() -> void: _rotating = false)
+
+
+## 台上站谁：环形表上以 C 位为中心取三人（左邻 / C 位 / 右邻），
+## 左右切换就是在这张表上走一格，所以「谁在中间」永远等于当前主将。
+func _stage_heroes() -> Array:
+	if _roster.is_empty():
+		return []
+	var n := _roster.size()
+	if n == 1:
+		return [_roster[0]]
+	var c: int = wrapi(_slot, 0, n)
+	return [_roster[wrapi(c - 1, 0, n)], _roster[c], _roster[wrapi(c + 1, 0, n)]]
+
+
+## 切换 C 位：重建三个立绘，新中位放大淡入，两侧跟着一起换人。
+func _rotate(step: int) -> void:
+	if _roster.size() < 2 or _rotating:
+		return
+	_slot = _next_slot(_slot, step, _roster.size())
+	_hero = _roster[_slot]
+	SaveData.remember_hero(_hero.id)
+	SaveData.save_game()
+	_rebuild_figures(true)
+
+
+## 环形表上走一位（表尾接表头）。抽成纯函数，测试可以直接验边界。
+static func _next_slot(slot: int, step: int, n: int) -> int:
+	if n <= 1:
+		return 0
+	return wrapi(slot + step, 0, n)
+
+
+## 切到指定英雄（点侧翼直接请他上 C 位）
+func _rotate_to(hero_id: String) -> void:
+	for i in _roster.size():
+		if _roster[i].id == hero_id:
+			if i != _slot:
+				_slot = i
+				_hero = _roster[i]
+				SaveData.remember_hero(_hero.id)
+				SaveData.save_game()
+				_rebuild_figures(true)
+			else:
+				Router.go("hero_select")
+			return
+
+
+## 重建英雄台的三个人像（旧节点立刻出树，避免一帧里堆五个人）
+func _rebuild_figures(animate: bool) -> void:
+	if _stage_row == null:
+		return
+	for f in _figures:
+		var old_node: Node = f["node"]
+		if old_node != null and old_node.get_parent() == _stage_row:
+			_stage_row.remove_child(old_node)
+			old_node.queue_free()
+	_figures.clear()
+	for h in _stage_heroes():
+		if h == null:
+			continue
+		var is_main: bool = _hero != null and h.id == _hero.id
+		_stage_row.add_child(_hero_figure(h, is_main, _stage_narrow))
+	_apply_stage_size(_stage_narrow)
+	if animate:
+		_play_stage_intro()
 
 func _fit_stage() -> void:
 	_apply_stage_size(false)
@@ -422,9 +547,10 @@ func _apply_stage_size(narrow: bool) -> void:
 	if _figures.is_empty():
 		return
 	var vp := get_viewport_rect().size
-	var top := 470.0 if narrow else vp.y * 0.17
+	# 竖屏：人像要给下面的两个大按钮让出位置，给 560 封顶；宽屏按视口比例算。
+	var top := 500.0 if narrow else vp.y * 0.17
 	var ratio := 0.92 if narrow else 0.85
-	var cap := 700.0 if narrow else 540.0
+	var cap := 560.0 if narrow else 540.0
 	var h := clampf((vp.y - top) * ratio, 220.0, cap)
 	# 侧翼比例：竖屏并排放不下三个人，让两侧往中间叠一点（舞台纵深），
 	# 中间那位才能画得够大。宽屏留 6px 缝，不叠。
@@ -466,6 +592,10 @@ func _apply_stage_size(narrow: bool) -> void:
 		var fh := h if main else h * side_ratio
 		var fw := fh * _fig_aspect(f)
 		(f["holder"] as Control).custom_minimum_size = Vector2(roundf(fw), roundf(fh))
+	# 舞台高度 = 人像 + 名字块 + 天头。Control 不会从子节点聚合最小尺寸，
+	# 不显式给高度的话竖屏舞台是 0 高，人物会直接压到大按钮上。
+	if _stage_host != null:
+		_stage_host.custom_minimum_size = Vector2(_stage_host.custom_minimum_size.x, roundf(h + 78.0))
 	if _stage_row != null:
 		_stage_row.add_theme_constant_override("separation", sep)
 
@@ -544,9 +674,23 @@ func _hero_figure(h: HeroData, is_main: bool, narrow: bool = false) -> Control:
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(sub)
 
+	# 手势：轻点 = 请他上 C 位（已经是 C 位就进选将页）；左右甩过 60px = 轮播翻页。
+	# 用一次按下/抬起的水平位移判断，比额外挂 Drag 手势更稳，也不会和点击抢事件。
+	var press_x := -1.0
 	fig.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			Router.go("hero_select"))
+		if not (ev is InputEventMouseButton) or ev.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if ev.pressed:
+			press_x = ev.position.x
+			return
+		if press_x < 0.0:
+			return
+		var dx: float = ev.position.x - press_x
+		press_x = -1.0
+		if absf(dx) >= 60.0:
+			_rotate(-1 if dx > 0.0 else 1)
+		else:
+			_rotate_to(h.id))
 	_figures.append({"node": fig, "holder": holder, "main": is_main,
 			"hero": h.id, "tex": art.texture})
 	return fig
@@ -659,13 +803,13 @@ func _action_panel(narrow: bool = false) -> Control:
 	p.add_child(v)
 
 	var battle := UI.primary_button(Locale.t("home.btn_battle", {}, "Battle"))
-	battle.custom_minimum_size = Vector2(0, 66)
+	battle.custom_minimum_size = Vector2(0, 78)
 	battle.pressed.connect(func() -> void: Router.go("hero_select"))
 	v.add_child(battle)
 
 	var online := UI.accent_button(
 			Locale.t("home.pk", {}, "PK").replace("⚔", "").strip_edges(), "crimson", UI.FS_H3)
-	online.custom_minimum_size = Vector2(0, 54)
+	online.custom_minimum_size = Vector2(0, 64)
 	online.pressed.connect(func() -> void: Router.go("hero_select", {"mode": "online"}))
 	v.add_child(online)
 
@@ -699,12 +843,12 @@ func _icon_tile(kind: String, text: String, action: Callable) -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b := UI.icon_button(kind, 20, text)
-	b.custom_minimum_size = Vector2(0, 42)
+	var b := UI.icon_button(kind, 28, text, 58)
+	b.custom_minimum_size = Vector2(0, 58)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(action)
 	box.add_child(b)
-	var lb := UI.label(text, UI.FS_TINY, UI.TEXT_DIM)
+	var lb := UI.label(text, UI.FS_SMALL, UI.TEXT_DIM)
 	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lb.clip_text = true
 	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -783,7 +927,7 @@ func _guest_row() -> Control:
 func _more_btn() -> Button:
 	# 与设置、账户按钮同一种控件（实心按钮），图标用 IconPainter 现画三点，
 	# 不再用文字「更多」——三个按钮排在一起时文字版明显像另一种控件。
-	var b := UI.icon_button("more", 20, Locale.t("home.more", {}, "More"))
+	var b := UI.icon_button("more", 26, Locale.t("home.more", {}, "More"), 54)
 	b.pressed.connect(_show_more_menu)
 	return b
 

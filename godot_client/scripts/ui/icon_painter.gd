@@ -224,6 +224,24 @@ static func _paths(kind: String) -> Array:
 						Vector2(17, 13), Vector2(18, 16), Vector2(6, 16)]],
 				["l", [Vector2(10, 19), Vector2(14, 19)]],
 			]
+		"coin":
+			# 金币：双环 + 方孔。单环加方孔会被读成「@」，双环一眼就是铜钱
+			return [
+				["c", [Vector2(12, 12), 8.8, 0.0, TAU, 44]],
+				["c", [Vector2(12, 12), 6.6, 0.0, TAU, 36]],
+				["r", [Vector2(9.7, 9.7), Vector2(4.6, 4.6)]],
+			]
+		"gem":
+			# 钻石：菱形宝石 + 腰线 + 两道冠部切面
+			return [
+				["p", [Vector2(12, 3.6), Vector2(19.6, 9.6), Vector2(12, 20.4),
+						Vector2(4.4, 9.6), Vector2(12, 3.6)]],
+				["l", [Vector2(4.4, 9.6), Vector2(19.6, 9.6)]],
+				["l", [Vector2(12, 3.6), Vector2(8.8, 9.6)]],
+				["l", [Vector2(12, 3.6), Vector2(15.2, 9.6)]],
+				["l", [Vector2(8.8, 9.6), Vector2(12, 20.4)]],
+				["l", [Vector2(15.2, 9.6), Vector2(12, 20.4)]],
+			]
 		"plus":
 			return [
 				["l", [Vector2(12, 5), Vector2(12, 19)]],

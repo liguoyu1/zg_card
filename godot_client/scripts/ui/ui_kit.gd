@@ -1320,9 +1320,9 @@ static func set_tip(c: Control, text: String) -> void:
 		c.tooltip_text = text
 
 
-static func icon_button(kind: String, px: int = 20, tip: String = "") -> Button:
+static func icon_button(kind: String, px: int = 20, tip: String = "", box_px: int = 44) -> Button:
 	var b := button("", FS_BODY)
-	b.custom_minimum_size = Vector2(44, 44)
+	b.custom_minimum_size = Vector2(box_px, box_px)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	set_tip(b, tip)
 	var g := IconGlyph.new()

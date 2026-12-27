@@ -999,6 +999,25 @@ func _test_screens() -> void:
 					"人像应显示手型指针（否则玩家不知道能点）")
 			check(reg.gui_input.get_connections().size() > 0,
 					"人像没有挂点击处理器")
+	# 英雄台轮播：环形索引的边界（表尾→表头、表头→表尾）+ 重建后台上仍三人、
+	# 中间那位必须是当前主将。这里只验状态与控件，动画交给真机看。
+	var roster: Array = menu.get("_roster")
+	check(roster is Array and roster.size() >= 3, "轮播环形表至少要有 3 位英雄")
+	if roster is Array and roster.size() >= 3:
+		var n := roster.size()
+		check(int(menu.call("_next_slot", n - 1, 1, n)) == 0, "轮播走到表尾应回到第一位")
+		check(int(menu.call("_next_slot", 0, -1, n)) == n - 1, "轮播从第一位向左应回到末位")
+		check(int(menu.call("_next_slot", 1, 0, n)) == 1, "轮播步长为 0 时不应换人")
+		var hero_now := str(menu.get("_hero").id) if menu.get("_hero") != null else ""
+		menu.call("_rebuild_figures", false)
+		var figs2: Array = menu.get("_figures")
+		check(figs2.size() == 3, "重建后台上应仍是三个人像，实际 %d" % figs2.size())
+		if figs2.size() == 3:
+			var mid: Dictionary = figs2[1]
+			check(bool(mid.get("main")), "中间那位必须是当前主将")
+			check(str(mid.get("hero")) == hero_now, "C 位人像与当前主将不一致")
+		check(int(menu.get("_slot")) == int(roster.find(menu.get("_hero"))),
+				"C 位索引与当前主将不对应")
 	var labels := ""
 	for b in _buttons(menu):
 		labels += b.text + "|"
