@@ -156,7 +156,6 @@ func _ready() -> void:
 	_layout_rows()
 	_make_fx_layer()
 	_snapshot = _snapshot_state()
-	call_deferred("_battle_prep")
 	resized.connect(_layout_rows)
 	get_window().size_changed.connect(func() -> void:
 		UI.apply_base_size(get_window(), portrait_base())
@@ -2998,6 +2997,18 @@ func _report_online_result(won: bool, draw: bool) -> void:
 
 # ── 换牌 / 发现 / 结算 ─────────────────────────────────────
 
+## 换牌页的实时回执：已选几张、保留几张，按钮文案跟着变。
+func _update_mulligan_ui(counter: Label, confirm: Button, picked: Array, total: int) -> void:
+	var n := picked.size()
+	if is_instance_valid(counter):
+		counter.text = Locale.t("game.mulligan_counter", {"n": n, "keep": total - n},
+				"Selected %d · Keeping %d" % [n, total - n])
+	if is_instance_valid(confirm):
+		confirm.text = Locale.t("game.mulligan_confirm", {}, "Confirm") if n == 0 \
+				else Locale.t("game.mulligan_confirm_n", {"n": n},
+						"Replace %d and redraw" % n)
+
+
 func _show_mulligan() -> void:
 	if _online:
 		return   # 联机已自动 keep 双方起手并开打，见 _ready
@@ -3011,11 +3022,27 @@ func _show_mulligan() -> void:
 	var overlay := Overlay.new()
 	add_child(overlay)
 	overlay.add_title(Locale.t("game.mulligan", {}, "Choose cards to replace"))
+	# 原来这一页只有标题和牌：点一张牌只是加个金边，没有任何文字说明，
+	# 玩家不知道点了会发生什么、确认后又换掉了哪几张。补三样：说明、实时计数、结果回执。
+	var me := engine.state.player(_my_pid)
+	var hint := UI.label(Locale.t("game.mulligan_hint", {},
+			"Tap a card to mark it for replacement. Leave all unselected to keep them."),
+			UI.FS_SMALL, Color(UI.TEXT_DIM, 0.95), HORIZONTAL_ALIGNMENT_CENTER)
+	hint.custom_minimum_size = Vector2(0, 22)
+	overlay.body.add_child(hint)
+	var counter := UI.label(Locale.t("game.mulligan_counter", {"n": 0, "keep": me.hand.size()},
+			"Selected 0 · Keeping %d" % me.hand.size()), UI.FS_BODY, UI.GOLD,
+			HORIZONTAL_ALIGNMENT_CENTER)
+	overlay.body.add_child(counter)
 
 	var row := UI.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var picked: Array[String] = []
-	var me := engine.state.player(_my_pid)
+	# 按钮晚于卡牌创建，而 GDScript 的 lambda 是「按值捕获」局部变量：
+	# 直接捕获 confirm 会永远拿到 null，点牌时按钮文案就不会变。
+	# 用一个字典当容器（引用类型）承接，闭包里读 holder["confirm"] 才是那个真按钮。
+	var holder := {"confirm": null}
+	var confirm: Button = null
 	var pw := clampf((get_viewport_rect().size.x - 120.0) / float(maxi(me.hand.size(), 1)) - 14.0,
 			124.0, 176.0)
 	var psize := Vector2(pw, round(pw * 1.613))
@@ -3028,8 +3055,14 @@ func _show_mulligan() -> void:
 				picked.erase(uid)
 			else:
 				picked.append(uid)
-			view.selected = picked.has(uid)
-			view.refresh())
+			var on := picked.has(uid)
+			view.selected = on
+			# 只是金边太弱、分不清「选中看详情」还是「标记要换掉」，
+			# 再压暗一档：暗掉的就是会被换走的那张。压暗走 CardView.dimmed
+			# 而不是 modulate —— modulate 会把金边一起压暗，选中反而看不出来。
+			view.dimmed = on
+			view.refresh()
+			_update_mulligan_ui(counter, holder["confirm"], picked, me.hand.size()))
 		row.add_child(view)
 	# 放得下就居中直排；放不下才套横向滚动（窄屏 6 张手牌时不能再把牌压小）
 	var total_w: float = me.hand.size() * psize.x + maxf(me.hand.size() - 1, 0) * 12.0
@@ -3045,14 +3078,22 @@ func _show_mulligan() -> void:
 	else:
 		overlay.body.add_child(row)
 
-	var confirm := UI.primary_button(Locale.t("common.confirm", {}, "Confirm"))
-	confirm.custom_minimum_size = Vector2(220, 46)
+	confirm = UI.primary_button(Locale.t("game.mulligan_confirm", {}, "Confirm"))
+	holder["confirm"] = confirm
+	confirm.custom_minimum_size = Vector2(260, 48)
 	confirm.pressed.connect(func() -> void:
+		var n_pick := picked.size()
+		var keep := me.hand.size() - n_pick
 		engine.mulligan_replace(_my_pid, picked)
 		engine.mulligan_replace(_opp_pid, [])
 		engine.start_battle()
 		overlay.queue_free()
-		_after_action())
+		_after_action()
+		# 结果回执：确认之后原来什么都不显示，玩家不知道自己到底换了几张。
+		var done := Locale.t("game.mulligan_done", {"n": n_pick, "keep": keep},
+				"Mulligan done: replaced %d, kept %d" % [n_pick, keep])
+		_log(done)
+		_announce(done, UI.GOLD))
 	var wrap := UI.hbox(0)
 	wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	wrap.add_child(confirm)
@@ -3680,6 +3721,9 @@ class Overlay extends Control:
 	func _init() -> void:
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_STOP
+		# 手牌为了斗地主式叠放给每张牌设了 z_index = 张序（1..n），
+		# overlay 默认 z=0 会被牌盖住——「换牌时卡牌挡住后面的按钮」就是这么来的。
+		z_index = 60
 		var dim := ColorRect.new()
 		dim.color = Color(0.02, 0.03, 0.05, 0.93)
 		dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

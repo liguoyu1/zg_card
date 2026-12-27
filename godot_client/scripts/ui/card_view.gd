@@ -22,6 +22,8 @@ var card: CardData = null
 var view_mode: String = "hand"      # hand / board / preview / small
 var playable: bool = true
 var selected: bool = false
+## 整卡压暗（换牌页标记「将被换掉」），与 selected 金边叠加：遮罩在下、金边在上
+var dimmed: bool = false
 var targetable: bool = false
 ## 未拥有的卡：整卡压暗 + 锁链，明确「看得到但用不了」
 var locked: bool = false
@@ -460,6 +462,10 @@ func _draw() -> void:
 		if card.max_health > 0 and card.health < card.max_health:
 			hp_text = "%d/%d" % [card.health, card.max_health]
 		_draw_stat(font, Vector2(w - badge_r - 3 * s, y), badge_r, hp_text, hp_col, s)
+
+	# 换牌页「这张会被换掉」的压暗：画在状态叠层之前，金边才不会被一起压暗
+	if dimmed:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.44))
 
 	# 状态叠层：组合态而非互斥（C-07），选中金边 + 可目标玉角标同时可见
 	if targetable:
