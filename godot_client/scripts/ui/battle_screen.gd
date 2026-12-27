@@ -1017,6 +1017,19 @@ func _layout_rows() -> void:
 		if engine != null and get_viewport_rect().size.y <= 760.0:
 			_refresh_board(_opp_board, engine.state.player(_opp_pid), false)
 			_refresh_board(_my_board, engine.state.player(_my_pid), true)
+	# 视口尺寸稳定后校正手牌：进战斗的首帧里视口还没量好，_hand_size_for 会把牌算小
+	# （联机主机最明显：牌变小、整排偏左）。这里发现与实际差 >2px 就重算一次。
+	if engine != null and _hand_row != null and _hand_row.get_child_count() > 0:
+		var me := engine.state.player(_my_pid)
+		if me != null and not me.hand.is_empty():
+			var want := _hand_size_for(me.hand.size())
+			var cur := 0.0
+			for ch in _hand_row.get_children():
+				if ch is CardView:
+					cur = (ch as CardView).size.x
+					break
+			if cur > 0.0 and absf(cur - want.x) > 2.0:
+				_refresh_hand()
 
 
 # ── 绘制 ───────────────────────────────────────────────────
@@ -2044,6 +2057,9 @@ func _refresh_hand() -> void:
 		_hand_row.add_child(view)
 	if _hand_row.has_method("layout_cards"):
 		_hand_row.call("layout_cards")
+		# 首帧 hand_box 还没被父容器量过（size 为 0/旧值），立刻排会算错位置；
+		# 下一帧尺寸稳定后再排一次，否则主机进战斗时手牌会偏在左边。
+		_hand_row.call_deferred("layout_cards")
 
 
 ## 牌底到英雄面板的呼吸位（手牌区高度 = 牌高 + 该余量）。
