@@ -131,8 +131,9 @@ func _draw() -> void:
 		draw_circle(tip, RING_W + 1.2, tone)
 		var halo := 0.22 + 0.18 * (0.5 + 0.5 * sin(_pulse * 0.55))
 		draw_circle(tip, 10.5, Color(tone, halo * 0.55))
-		# 起点留一个很淡的缺口标记，让圆环读起来是"在消耗"而不是"在增长"
-		draw_arc(c, r, a0 - 0.10, a0, 16, Color(0.04, 0.06, 0.09, 0.55), RING_W + 1.0, true)
+		# 起点缺口只在已经走动时出现；满环时画缺口会被看成"环没画完"
+		if ratio < 0.995:
+			draw_arc(c, r, a0 - 0.10, a0, 16, Color(0.04, 0.06, 0.09, 0.55), RING_W + 1.0, true)
 
 	# 最后 5 秒：向外的扩散脉冲，像引信烧到指尖
 	if _active and _left <= 5.0 and _left > 0.0 and motion_ok:
@@ -157,7 +158,7 @@ func _draw_flow(c: Vector2, r: float, tone: Color) -> void:
 	for i in seg:
 		var t0 := float(i) / float(seg)
 		var t1 := float(i + 1) / float(seg)
-		var a := 0.16 * (1.0 - absf(t0 * 2.0 - 1.0))
+		var a := 0.20 * (1.0 - absf(t0 * 2.0 - 1.0))
 		var rail := tone if _active else Color(1, 1, 1, 1)
 		draw_line(Vector2(lerpf(x0, x1, t0), y), Vector2(lerpf(x0, x1, t1), y),
 				Color(rail, a), 1.2)
@@ -178,7 +179,7 @@ func _draw_flow(c: Vector2, r: float, tone: Color) -> void:
 			if px < x0 or px > x1:
 				continue
 			var d := float(i) * FLOW_STEP
-			var a := 0.78 * exp(-d * d / 900.0)
+			var a := 0.95 * exp(-d * d / 900.0)
 			if not _active:
 				a *= 0.45
-			draw_line(Vector2(px, y), Vector2(minf(px + FLOW_STEP, x1), y), Color(col, a), 2.0)
+			draw_line(Vector2(px, y), Vector2(minf(px + FLOW_STEP, x1), y), Color(col, a), 2.4)
