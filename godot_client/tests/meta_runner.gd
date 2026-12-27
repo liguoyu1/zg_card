@@ -1802,7 +1802,9 @@ func _test_pending_payment() -> void:
 	var geo_bs := FileAccess.get_file_as_string("res://scripts/ui/battle_screen.gd")
 	check(geo_bs.contains("battle_zone.gd") and FileAccess.file_exists("res://scripts/ui/battle_zone.gd"),
 			"对战战场区未用只认分配高度的容器，会把手牌/底栏顶出视口")
-	check(geo_bs.contains("is_instance_valid(_fuse_bar)"),
+	# 2026-12-27：计时器换成自绘的 _turn_timer（环形分阶段），守门对象跟着换，
+	# 但守的是同一件事——回调里必须先 is_instance_valid 再写已释放的控件。
+	check(geo_bs.contains("is_instance_valid(_turn_timer)"),
 			"对战回合计时回调未守卫已释放控件")
 	# 战斗表现层：出牌飞卡 / 法术爆发 / 英雄技能 / 武器攻击 / 火星与宣告必须都在
 	for fn in ["_play_card_fx", "_hero_power_fx", "_hero_attack_fx", "_sparks",
