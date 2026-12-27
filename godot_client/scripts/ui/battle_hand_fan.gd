@@ -1,31 +1,33 @@
-## 手牌扇形排布容器（对照炉石/ Marvel Snap 的手牌处理）。
+## 手牌排布容器：斗地主式动态叠放（2026-12-27 第七轮）
 ##
-## 旧实现把手牌塞进 ScrollContainer + HBox，张数一多就靠 `_hand_cap_for`
-## 把牌从 126×203 压到 83×134 —— 牌一小，插画被挤成邮票、描述糊成一团，
-## 这正是「卡图看不见」的根因。成熟卡牌的做法相反：**牌尺寸不缩**，
-## 张数多时让相邻牌重叠（扇形），选中那张再抬起来。
+## 演进：最早是 ScrollContainer + HBox，张数一多就把牌缩成 83×134（卡图看不见）；
+## 上一版改成「牌不缩、放不下才重叠」，但在 1222px 宽的手牌带上 10 张 126 宽的牌
+## 几何上根本放得下，所以永远不叠——用户要的是**斗地主那种一层压一层的叠放手感**，
+## 不是「放不下才叠」。
 ##
-## 这里只做几何：牌宽由外部给定（固定值），本容器按「总宽放不下就重叠」算出
-## 每张的 x。高度由父级（底部行的可用高）决定，牌在纵向居中。
+## 现在按张数分档主动叠放（露出宽度随张数递减），并保留两个手感细节：
+##   ① 选中/按下某张时，那张上浮 10% 牌高，**右侧的牌整体让开**，
+##      像斗地主把牌抽出来看一眼；
+##   ② 牌一侧始终露出「费用角标 + 名字」的那一条，叠着也认得出是哪张。
 extends Control
 
-## 牌与牌之间的最小间隙（不重叠时）
-const GAP := 6.0
-## 允许的最大重叠比例：再多就认不出牌面了，宁可让最外侧一张略微出界
-const MAX_OVERLAP_RATIO := 0.62
+## 牌与牌之间的最小间隙（并排不重叠时）
+const GAP := 18.0
+## 重叠下限：相邻牌至少露出 28% 宽度，再窄就只剩一条色带、认不出牌了
+const MIN_REVEAL := 0.28
+## 选中牌的上浮比例：用户要求「高出其他牌 10% 牌高左右」
+const LIFT_RATIO := 0.10
+## 抽出让位：选中某张后，它右边的牌整体右移这么多牌宽，露出被选中的整张
+const DRAW_ASIDE := 0.34
 
 var card_w: float = 126.0
 var card_h: float = 203.0
-## 当前被抬起（选中/悬停）的牌，排布时给它更高 z_index
+## 当前被抬起（选中/悬停）的牌
 var lifted: CardView = null
+## 视觉居中补偿：手牌区右侧有左下角英雄块占位时，把整排往左推半个英雄块宽
+var center_bias: float = 0.0
 
 var _step := 0.0
-## 视觉居中补偿：手牌区右侧有左下角英雄块占位时，把整排牌往左推半个英雄块宽，
-## 让 4~6 张这种「铺得开」的手牌回到屏幕视觉中心；张数多到铺满时自动退回 0。
-var center_bias: float = 0.0
-## 选中牌的上浮比例：用户要求「高出其他牌 10% 牌高左右」，配合 CardView 的金边高亮，
-## 一眼就能看出当前点的是哪一张。
-const LIFT_RATIO := 0.10
 
 
 func _notification(what: int) -> void:
@@ -47,7 +49,19 @@ func set_lifted(cv: CardView) -> void:
 	layout_cards()
 
 
-## 逐张排 x：优先「不重叠铺开」，放不下才按比例收间距。
+## 张数 → 允许的单张露出比例上限。张数越多叠得越紧，但绝不小于 MIN_REVEAL。
+func _reveal_cap(n: int) -> float:
+	if n <= 4:
+		return 1.0
+	if n <= 6:
+		return 0.80
+	if n <= 9:
+		return 0.62
+	if n <= 12:
+		return 0.45
+	return 0.34
+
+
 func layout_cards() -> void:
 	var cards: Array[CardView] = []
 	for c in get_children():
@@ -56,35 +70,44 @@ func layout_cards() -> void:
 	var n := cards.size()
 	if n == 0:
 		return
-	# 张数少时间距拉大（3 张时 18px），手感更舒展；张数多时收紧并允许重叠
-	var gap := 18.0 if n <= 4 else (12.0 if n <= 6 else GAP)
-	var avail := maxf(size.x, 1.0)
-	var step := card_w + gap
-	var total := card_w + step * float(n - 1)
-	if total > avail and n > 1:
-		step = (avail - card_w) / float(n - 1)
-		# 重叠下限：相邻牌至少露出 38% 宽度，否则看不出是哪张
-		var min_step := card_w * (1.0 - MAX_OVERLAP_RATIO)
-		if step < min_step:
-			step = min_step
+	# 右端预留：用户要求手牌右侧至少空出一张牌宽（不贴到 HUD 按钮、也给抽出让位留余地）
+	var reserve := card_w
+	var avail := maxf(size.x - reserve, card_w + 1.0)
+
+	# 目标步距：先按张数档位取「露出比例」，再用可用宽度收一次，最后托住下限
+	var cap := _reveal_cap(n)
+	var step := card_w * cap + (GAP if cap >= 1.0 else 0.0)
+	if n > 1:
+		var fit := (avail - card_w) / float(n - 1)
+		if step > fit:
+			step = fit
+		step = maxf(step, card_w * MIN_REVEAL)
 	_step = step
+
 	var span := card_w + step * float(n - 1)
 	var x0 := (avail - span) * 0.5
 	if span > avail:
+		# 张数太多、叠到下限仍放不下：从左边贴边排，向右吃掉预留（容器不裁剪）
 		x0 = 0.0
 	elif center_bias > 0.0:
-		# 只补可用空间允许的偏移量，绝不把最左边一张推出容器
 		x0 -= minf(center_bias, x0)
+
 	var y := (size.y - card_h) * 0.5
 	var lift_off := card_h * LIFT_RATIO
+	var lifted_i := -1
+	if lifted != null:
+		lifted_i = cards.find(lifted)
+	var aside := card_w * DRAW_ASIDE if lifted_i >= 0 else 0.0
+
 	for i in n:
 		var cv := cards[i]
-		# 选中那张整张上浮 10% 牌高（容器不裁剪，允许露出到手牌带上方）
-		var up := lift_off if cv == lifted else 0.0
-		cv.position = Vector2(x0 + step * float(i), y - up)
+		var up := lift_off if i == lifted_i else 0.0
+		# 让位：被选中那张右边的牌整体右移，把这张牌完整露出来
+		var shift := aside if (lifted_i >= 0 and i > lifted_i) else 0.0
+		cv.position = Vector2(x0 + step * float(i) + shift, y - up)
 		cv.size = Vector2(card_w, card_h)
 		cv.custom_minimum_size = Vector2(card_w, card_h)
 		cv.pivot_offset = Vector2(card_w, card_h) * 0.5
-		# 右侧牌压在左侧牌之上（炉石同款），选中那张永远最上
-		cv.z_index = 200 if cv == lifted else i
+		# 右侧牌压在左侧牌之上（斗地主同款），选中那张永远最上
+		cv.z_index = 200 if i == lifted_i else i
 		cv.queue_redraw()
