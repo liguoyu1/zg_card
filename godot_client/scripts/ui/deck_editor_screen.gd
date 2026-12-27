@@ -100,7 +100,7 @@ func _build() -> void:
 	# 上下排时卡池必须吃掉剩余高度：否则 VBox 只给它内容最小高，
 	# 列表被压成 0 高 —— 屏幕上只剩一个搜索框，一张牌都看不见。
 	pool_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pool_panel.custom_minimum_size = Vector2(0, 260)
+	pool_panel.custom_minimum_size = Vector2(0, 200 if narrow_mode else 260)
 	var pool_v := UI.vbox(6)
 	pool_panel.add_child(pool_v)
 	pool_v.add_child(UI.label(Locale.t("deck_editor.pool_title", {}, "Card pool"), UI.FS_SMALL, UI.GOLD))
@@ -124,7 +124,7 @@ func _build() -> void:
 	deck_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if narrow_mode:
 		# 上下排时卡组面板不能抢走全部高度，给卡池留可视区
-		deck_panel.custom_minimum_size = Vector2(0, 240)
+		deck_panel.custom_minimum_size = Vector2(0, 200)
 		deck_panel.size_flags_vertical = Control.SIZE_FILL
 	var deck_v := UI.vbox(6)
 	deck_panel.add_child(deck_v)
@@ -191,7 +191,7 @@ func _card_row(c: CardData, in_deck: bool) -> Control:
 	thumb_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var tint: Color = UI.class_color(c.owner)
 	thumb_frame.add_theme_stylebox_override("panel",
-			UI.stylebox(Color("#0b1018"), 5, Color(tint, 0.55), 1, 0))
+			UI.stylebox(Color("#232d3c"), 5, Color(tint, 0.65), 1, 0))
 	var thumb := TextureRect.new()
 	thumb.texture = Database.card_texture(c.base_id)
 	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -270,8 +270,7 @@ func _refresh_deck() -> void:
 			if _auto_pulse != null and _auto_pulse.is_valid():
 				_auto_pulse.kill()
 			_auto_btn.modulate = Color(1, 1, 1)
-			for st in ["normal", "hover", "pressed"]:
-				_auto_btn.remove_theme_stylebox_override(st)
+			UI.chip_unselected(_auto_btn)
 	if _cards.is_empty():
 		# 空态给足引导：图标+一句话，比一个「空」字友好
 		_deck_box.add_child(UI.empty_state("i_deck",

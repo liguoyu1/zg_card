@@ -586,7 +586,7 @@ func _rank_card() -> Control:
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size = Vector2(0, 8)
 	# 主题给 ProgressBar 的默认最小高度是 24，必须连样式一起换掉才压得下去
-	var bar_bg := UI.stylebox(Color("#1b2231"), 4, Color(0, 0, 0, 0), 0, 0)
+	var bar_bg := UI.stylebox(Color("#3a475b"), 4, Color(0, 0, 0, 0), 0, 0)
 	bar_bg.content_margin_top = 0
 	bar_bg.content_margin_bottom = 0
 	bar.add_theme_stylebox_override("background", bar_bg)
@@ -769,7 +769,7 @@ func _bp_progress_row() -> Control:
 	var wrap := UI.vbox(4)
 	wrap.add_child(row)
 	var bar_bg := ColorRect.new()
-	bar_bg.color = Color("#1b2733")
+	bar_bg.color = Color("#3a475b")
 	bar_bg.custom_minimum_size = Vector2(0, 4)
 	wrap.add_child(bar_bg)
 	var fill := ColorRect.new()

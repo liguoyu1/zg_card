@@ -24,7 +24,8 @@ func _build() -> void:
 	content.add_child(center)
 
 	# 和商店/设置/版本提示同一套弹窗质感（描金木框），不要单独一种「扁平蓝卡」
-	var panel := UI.dialog_panel(520.0)
+	# 窄屏（540 逻辑宽）扣掉左右各 30 边距后放不下 520，按视口收缩
+	var panel := UI.dialog_panel(minf(520.0, get_viewport_rect().size.x - 76.0))
 	center.add_child(panel)
 	var box := UI.vbox(14)
 	panel.add_child(box)
@@ -36,14 +37,12 @@ func _build() -> void:
 		_signed_in(box)
 		return
 
-	var tabs := UI.hbox(8)
+	var tabs := UI.responsive_row(8)
 	for pair in [["login", "auth.login", "Login"], ["register", "auth.register", "Register"],
 			["guest", "auth.guest_login", "Guest"]]:
 		var mode: String = pair[0]
-		var btn := UI.button(Locale.t(pair[1], {}, pair[2]), UI.FS_SMALL)
+		var btn := UI.filter_chip(Locale.t(pair[1], {}, pair[2]), mode == _mode)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if mode == _mode:
-			UI.chip_selected(btn, Color(UI.GOLD, 0.22))
 		btn.pressed.connect(func() -> void:
 			_mode = mode
 			_swap(""))
@@ -98,7 +97,7 @@ func _field(placeholder: String, secret: bool = false) -> LineEdit:
 	edit.add_theme_color_override("font_color", UI.TEXT)
 	edit.add_theme_color_override("font_placeholder_color", UI.TEXT_DIM)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("#0e141d")
+	sb.bg_color = Color("#263242")
 	sb.border_color = UI.LINE
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(8)

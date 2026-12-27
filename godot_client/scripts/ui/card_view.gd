@@ -273,23 +273,27 @@ func _draw() -> void:
 	# 底框
 	var bg := UI.CARD_BG
 	if card.type == Enums.SPELL:
-		bg = Color("#141b2a")
+		bg = Color("#2a3952")
 	elif card.type == Enums.WEAPON:
-		bg = Color("#1a1712")
+		bg = Color("#3b3328")
 	if _sb_cache == null:
 		_sb_cache = StyleBoxFlat.new()
 		_sb_cache.anti_aliasing = true
 	_sb_cache.bg_color = bg
-	_sb_cache.set_corner_radius_all(int(8 * s))
-	_sb_cache.set_border_width_all(maxi(1, int(1.5 * s)))
+	_sb_cache.set_corner_radius_all(int(UI.R_LG * s))
+	_sb_cache.set_border_width_all(maxi(1, int(2.0 * s)))
 	_sb_cache.border_color = frame_border
+	_sb_cache.shadow_color = Color(0, 0, 0, 0.46)
+	_sb_cache.shadow_size = maxi(2, int(7 * s))
+	_sb_cache.shadow_offset = Vector2(0, 2.5 * s)
 	draw_style_box(_sb_cache, Rect2(Vector2.ZERO, size))
 
-	# 牌面层次：纯色底太平，加一道顶部提亮 + 内描边，才有「压铸金属」的质感
+	# 牌面层次：顶部提亮 + 内描金线 + 四角包铜角，做「压铸金属框」质感
 	draw_rect(Rect2(Vector2(2 * s, 2 * s), Vector2(w - 4 * s, h * 0.34)),
 			Color(1, 1, 1, 0.045))
-	draw_rect(Rect2(Vector2(2 * s, 2 * s), Vector2(w - 4 * s, h - 4 * s)),
-			Color(1, 1, 1, 0.05), false, maxi(1, int(s * 0.8)))
+	draw_rect(Rect2(Vector2(3 * s, 3 * s), Vector2(w - 6 * s, h - 6 * s)),
+			Color(frame_border, 0.42), false, maxi(1, int(s * 0.8)))
+	_draw_frame_corners(s, Color(UI.GOLD_BRIGHT, 0.72))
 
 	# 立绘位：优先用 Flutter 版同一张 webp 立绘，缺图才回落学派底色
 	# 不看描述的场合（收藏格 small、场上牌 board）立绘吃满整张牌：
@@ -330,14 +334,15 @@ func _draw() -> void:
 				# 顶部对齐：留 0 顶部偏移，往下裁
 				var src := Rect2((tex_size.x - src_w) * 0.5, 0.0, src_w, src_h)
 				draw_texture_rect_region(tex, art, src, Color(1, 1, 1, 1))
-		# 插画下沿分 6 段渐变融进卡身底色，去掉插画与描述区之间的硬边
+		# 插画下沿渐隐：单个顶点渐变多边形（片元级插值），不再 6 段 draw_rect 硬切
 		var fade_h := art.size.y * (0.20 if full_art else 0.32)
-		var steps := 6
-		var seg_h := fade_h / float(steps)
-		for i in range(steps):
-			var t := float(i + 1) / float(steps)
-			draw_rect(Rect2(art.position.x, art.end.y - fade_h + seg_h * i,
-					art.size.x, seg_h + 1.0), Color(bg, t))
+		var fx0 := art.position.x
+		var fx1 := art.end.x
+		var fy0 := art.end.y - fade_h
+		var fy1 := art.end.y
+		draw_polygon(
+				PackedVector2Array([Vector2(fx0, fy0), Vector2(fx1, fy0), Vector2(fx1, fy1), Vector2(fx0, fy1)]),
+				PackedColorArray([Color(bg, 0.0), Color(bg, 0.0), Color(bg, 1.0), Color(bg, 1.0)]))
 	draw_rect(art, Color(1, 1, 1, 0.06), false, maxi(1, int(s)))
 	if tex == null and card.type == Enums.SPELL:
 		# 法术：中央菱形符印
@@ -367,11 +372,14 @@ func _draw() -> void:
 	var gem_center := Vector2(gem_r + 2 * s, gem_r + 2 * s)
 	var gem_col := UI.GOLD
 	if mana_available >= 0 and card.cost > mana_available:
-		gem_col = Color("#7a2b22")
+		gem_col = UI.DANGER
+	draw_circle(gem_center + Vector2(0, 1.2 * s), gem_r + 1.2 * s, Color(0, 0, 0, 0.42))
 	draw_circle(gem_center, gem_r, gem_col)
+	draw_arc(gem_center, gem_r - 1.2 * s, 0, TAU, 24,
+			Color(UI.GOLD_BRIGHT, 0.65), maxi(1, int(0.9 * s)), true)
 	draw_arc(gem_center, gem_r, 0, TAU, 24, Color(0, 0, 0, 0.45), maxi(1, int(s)), true)
 	draw_string(font, gem_center + Vector2(-gem_r, gem_r * 0.42), str(card.cost),
-			HORIZONTAL_ALIGNMENT_CENTER, gem_r * 2.0, int(15 * s), Color("#141005"))
+			HORIZONTAL_ALIGNMENT_CENTER, gem_r * 2.0, int(15 * s), Color("#1c1409"))
 
 	# 稀有度菱形：右上角小宝石，白/蓝/紫/橙对齐炉石心智。
 	# 此前稀有度只存在于详情页文字里，卡面完全没有收集价值信号。
@@ -416,7 +424,8 @@ func _draw() -> void:
 		var desc_h: float = box.desc_h
 		var fs: float = box.fs
 		if desc_h > 10.0:
-			var desc_color := UI.TEXT_DIM if playable else Color("#6d7484")
+			# 不可出的牌也要读得清规则（不可出态由下方 0.18 轻压暗表达，文字本身保持高对比）
+			var desc_color := UI.TEXT_DIM
 			# 行数按「实际放得下的高度」再收一次：layout 给的 lines 在小卡上
 			# 可能比剩余空间高，多行文本会压过攻防圈甚至溢出卡框。
 			var fits := int((desc_h) / (fs * 1.4))
@@ -441,16 +450,19 @@ func _draw() -> void:
 			hp_text = "%d/%d" % [card.health, card.max_health]
 		_draw_stat(font, Vector2(w - badge_r - 3 * s, y), badge_r, hp_text, hp_col, s)
 
-	# 状态叠层
+	# 状态叠层：组合态而非互斥（C-07），选中金边 + 可目标玉角标同时可见
+	if targetable:
+		draw_style_box(_glow_style(UI.JADE_BRIGHT, 2.6), Rect2(Vector2.ZERO, size))
+		_draw_target_reticle(s)
 	if selected:
-		draw_style_box(_glow_style(UI.GOLD, 3.0), Rect2(Vector2.ZERO, size))
-	elif targetable:
-		draw_style_box(_glow_style(UI.JADE, 2.5), Rect2(Vector2.ZERO, size))
-	elif _hover:
-		draw_style_box(_glow_style(Color(1, 1, 1, 0.35), 1.5), Rect2(Vector2.ZERO, size))
+		draw_style_box(_glow_style(UI.GOLD_BRIGHT, 3.2), Rect2(Vector2.ZERO, size))
+		draw_rect(Rect2(2 * s, 2 * s, w - 4 * s, 3.2 * s), Color(UI.GOLD_BRIGHT, 0.9))
+	elif _hover and not targetable:
+		draw_style_box(_glow_style(Color(1, 1, 1, 0.42), 1.6), Rect2(Vector2.ZERO, size))
 
 	if not playable and view_mode == "hand":
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.45))
+		# 轻度压暗（0.18）提示「现在出不了」，不再盖一层 45% 黑罩把卡名/描述压糊
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.18))
 	if card.is_dormant and view_mode == "board":
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.08, 0.35))
 
@@ -464,7 +476,7 @@ func _draw() -> void:
 func _draw_lock(s: float) -> void:
 	var w := size.x
 	var h := size.y
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05, 0.56))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.07, 0.10, 0.38))
 	var steel := Color(0.74, 0.77, 0.82, 0.92)
 	var lw := maxf(1.6, 2.1 * s)
 	var cx := w * 0.5
@@ -533,13 +545,39 @@ func _draw_badge(s: float, font: Font) -> void:
 
 func _draw_stat(font: Font, center: Vector2, r: float, text: String, col: Color, s: float) -> void:
 	draw_circle(center + Vector2(0, 1.4 * s), r + 1.0 * s, Color(0, 0, 0, 0.34))
-	draw_circle(center, r, Color("#0d1117"))
-	draw_arc(center, r, 0, TAU, 20, col, maxi(1, int(1.6 * s)), true)
+	draw_circle(center, r, Color("#202b3b"))
+	draw_arc(center, r, 0, TAU, 20, col, maxi(1, int(2.0 * s)), true)
+	draw_arc(center, maxf(1.0, r - 1.8 * s), 0, TAU, 20,
+			Color(col, 0.28), maxi(1, int(0.8 * s)), true)
 	var fs := int(13 * s)
 	if text.length() > 2:
 		fs = int(9 * s)
-	draw_string(font, center + Vector2(-r, fs * 0.42), text,
+	draw_string(font, center + Vector2(-r, fs * 0.42 + 0.5 * s), text,
 			HORIZONTAL_ALIGNMENT_CENTER, r * 2, fs, col)
+
+
+## 四角包铜角：只在 9-slice 角区，不污染卡面内容
+func _draw_frame_corners(s: float, col: Color) -> void:
+	var w := size.x
+	var h := size.y
+	var arm := 9.0 * s
+	var inset := 4.0 * s
+	var lw := maxf(1.0, 1.4 * s)
+	for sx in [1.0, -1.0]:
+		for sy in [1.0, -1.0]:
+			var x := inset if sx > 0 else w - inset
+			var y := inset if sy > 0 else h - inset
+			draw_line(Vector2(x, y + sy * arm), Vector2(x, y), col, lw, true)
+			draw_line(Vector2(x, y), Vector2(x + sx * arm, y), col, lw, true)
+
+
+## 可目标角标：卡牌右上/下沿的玉色准星，和选中金边可同时出现
+func _draw_target_reticle(s: float) -> void:
+	var c := Vector2(size.x - 9 * s, size.y - 9 * s)
+	var r := 3.4 * s
+	draw_circle(c, r + 2.0 * s, Color(UI.JADE_BRIGHT, 0.22))
+	draw_arc(c, r, 0.0, TAU, 16, UI.JADE_BRIGHT, maxf(1.0, 1.4 * s), true)
+	draw_circle(c, 1.1 * s, UI.JADE_BRIGHT)
 
 
 ## 关键词小标画在卡底栏：左右两个攻防圈之间居中，横排不越界就逐个排。
@@ -587,13 +625,7 @@ func _draw_keyword_chips(s: float, font: Font) -> void:
 ## 【A11Y-2】几何二次编码：菱形数量 = 稀有度档位（1~4），色盲也能区分。
 ## 之前只有颜色单一菱形——三套色并存且仅颜色编码，色盲不可分。
 func _rarity_draw(s: float, rarity: int) -> void:
-	var col := Color("#b9c2cc")   # common 白
-	if rarity == Enums.RARE:
-		col = Color("#4a9dd6")    # rare 蓝
-	elif rarity == Enums.EPIC:
-		col = Color("#a86fd6")    # epic 紫
-	elif rarity == Enums.LEGENDARY:
-		col = Color("#e8a33d")    # legendary 橙
+	var col := Enums.rarity_color(rarity)
 	var r := 4.5 * s
 	var count := clampi(rarity + 1, 1, 4)
 	var total_w := (2.0 * r + 2.0 * s) * count

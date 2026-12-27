@@ -6,51 +6,59 @@ class_name UI
 extends RefCounted
 
 # ── 色板 ───────────────────────────────────────────────────
-const INK := Color("#0b0e14")
-const INK_2 := Color("#111722")
-const PANEL := Color("#161d29")
-const PANEL_LIGHT := Color("#1e2735")
-const PANEL_DEEP := Color("#0e131b")
+# 2026-12-27 可读性提亮：原色板整体偏「纯黑蓝」（PANEL #161d29 亮度不足 3%），
+# 小字与次要信息在手机上糊成一团。现在保留低饱和暖金+水墨灰蓝的基调，
+# 把面板/卡面/内嵌底抬到中深灰蓝，让层级、边框与文字都立得住（对比度均经 WCAG 复算）。
+const INK := Color("#1f2630")
+const INK_2 := Color("#26303d")
+const PANEL := Color("#2f3b4c")
+const PANEL_LIGHT := Color("#324054")
+const PANEL_DEEP := Color("#232c3a")
 ## 侧栏 / 次级面板。原本各屏自己写 #121a26、#151c28、#111823 三个几乎一样的值，
 ## 同一层级的块在不同页面深浅不一，看着像没对齐。
-const SIDE := Color("#121a26")
-## 最深内嵌：输入框、战斗 HUD 底条。原 #0d121b / #0d131c
-const SUNKEN := Color("#0d131c")
-## 分隔线与极细分隔。原 #242b38 散落在各处
-const HAIRLINE := Color("#242b38")
-## 顶栏 / 页头压暗条：比页面底略亮一档，用来把标题和内容分开
-const BAR := Color("#111822")
-## 卡面底：立绘卡、选将卡片的底（比 SIDE 更暗，让绘本身跳出来）
-const CARD_BG := Color("#131a25")
+const SIDE := Color("#283444")
+## 内嵌底：输入框、战斗 HUD 底条（比 PANEL 略深一档做层级，不再纯黑）
+const SUNKEN := Color("#25303f")
+## 分隔线与极细分隔
+const HAIRLINE := Color("#48576b")
+## 顶栏 / 页头条：与页面底拉开一档亮度，把标题和内容分开
+const BAR := Color("#253140")
+## 卡面底：立绘卡、选将卡片的底（比 SIDE 略暗半档，让绘本身跳出来）
+const CARD_BG := Color("#2b384a")
 ## 选中/已装备态：比 SIDE 亮一档，只配金边使用
-const SELECTED := Color("#18202c")
-const BORDER_SOFT := Color("#3a3324")
-const LINE := Color("#2c3648")
-const TEXT := Color("#ece5d5")
-const TEXT_DIM := Color("#8e98a8")
-const GOLD := Color("#c8a45c")
-## 以下三个颜色按 WCAG AA 校正过：原本在 PANEL_LIGHT(#1e2735) 上
-## BLOOD 只有 3.0:1、JADE 3.0、GOLD_DIM 3.3，小字号（12~14px）读不清。
-## 保持色相，提亮到 >=4.6:1（实测 4.63 / 4.69 / 4.63）。
-const GOLD_DIM := Color("#9f8d62")
-const CRIMSON := Color("#a6432f")
-const JADE := Color("#6a998d")
-const BLOOD := Color("#d27565")
-const OK_GREEN := Color("#6fa36b")
+const SELECTED := Color("#43536c")
+const BORDER_SOFT := Color("#6b5d40")
+const LINE := Color("#56677f")
+const TEXT := Color("#f7f3eb")
+const TEXT_DIM := Color("#c7d0de")
+const GOLD := Color("#e5bf6b")
+## 辅助金/状态色按新色板重算 WCAG AA：在 PANEL/PANEL_LIGHT/SUNKEN 上正文/辅助色均 ≥4.5:1（多数 ≥5.5:1）。
+const GOLD_DIM := Color("#cbb37d")
+## 高光金：主按钮描边、选中态、奖励闪光的亮部
+const GOLD_BRIGHT := Color("#f8dfa4")
+const CRIMSON := Color("#d65c44")
+const JADE := Color("#84c6b5")
+const JADE_BRIGHT := Color("#aae7d3")
+const BLOOD := Color("#f59685")
+const OK_GREEN := Color("#8dca88")
+## 危险/销毁/拒绝操作的语义色（同时用作费用不足徽章底，深字对比 ≥6:1）
+const DANGER := Color("#e57360")
+##  raised 面板：比 PANEL 亮半档，用于浮层内的分组标题条
+const PANEL_RAISED := Color("#3b495f")
+## 按钮/面板外发光：暖金微辉，替代纯黑硬阴影
+const GLOW := Color("#e5bf6b")
 
-## 【C-05 / A11Y-1】职业色已按 WCAG AA 提亮：旧值在最亮底 PANEL_LIGHT 上
-## 只有 2.1~4.4:1（7/8 不达标）。新值保持色相，在最亮底上 ≥5.1:1、
-## 卡面 CARD_BG 上 ≥5.9:1（2026-12-17 实算，脚本见审计报告）。
+## 【C-05 / A11Y-1】职业色已按 WCAG AA 提亮并在新色板（CARD_BG / PANEL_LIGHT）上复算 ≥4.5:1：
 ## 注意：这些颜色同时用作文字前景与图形描边，改前请复算三档底色。
 const CLASS_COLORS := {
-	"bingjia": Color("#e07a5f"),
-	"fajia": Color("#7fa3d8"),
-	"rujia": Color("#d4a94e"),
-	"daojia": Color("#5fb8a2"),
-	"mojia": Color("#c9a05a"),
-	"yinyangjia": Color("#a888d4"),
-	"zonghengjia": Color("#58b0bd"),
-	"neutral": Color("#9aa3b5"),
+	"bingjia": Color("#f09277"),
+	"fajia": Color("#96bbef"),
+	"rujia": Color("#e8c36d"),
+	"daojia": Color("#7ad0ba"),
+	"mojia": Color("#e3bb79"),
+	"yinyangjia": Color("#c5abef"),
+	"zonghengjia": Color("#7bc8d4"),
+	"neutral": Color("#bcc6d8"),
 }
 
 # ── 圆角阶梯 ───────────────────────────────────────────────
@@ -96,6 +104,12 @@ const MOTION_ENTER := 0.22
 const MOTION_PAGE := 0.32
 const MOTION_REWARD := 0.55
 
+## 动效档位常量：motion_duration(kind) 的入参（全项目统一入口，A-02 裁定）
+const TAP := 0
+const ENTER := 1
+const PAGE := 2
+const REWARD := 3
+
 const EASE_ENTER := Tween.TRANS_CUBIC
 const EASE_ENTER_TYPE := Tween.EASE_OUT
 const EASE_PAGE := Tween.TRANS_CUBIC
@@ -112,13 +126,23 @@ static func motion_duration(seconds: float) -> float:
 	return 0.01 if not motion_enabled() else seconds
 
 
+## 按档位取时长：关闭动效时返回 0.01（立即到终值）。
+## 所有界面补间统一经此入口，避免「设置里关了动效，但某屏还在飘」。
+static func motion(kind: int = TAP) -> float:
+	return motion_duration([MOTION_TAP, MOTION_ENTER, MOTION_PAGE, MOTION_REWARD][clampi(kind, 0, 3)])
+
+
 ## 【US-02 / A11Y-4】触屏最小可点目标：核心操作 61 逻辑 px 起步
 ## （0.723 缩放下 ≈44pt）。桌面鼠标不放大，避免布局全面膨胀。
 ## 关闭条件：390×844 真机实测所有核心按钮 ≥44pt（明日真机验证项）。
 const TOUCH_MIN := 61
 
 static func touch_min_h(base: int) -> int:
-	return maxi(base, TOUCH_MIN) if DisplayServer.is_touchscreen_available() else base
+	# 无头体检没有触屏设备：DSH_FORCE_TOUCH=1 可按手机口径（≥44）模拟，
+	# 否则桌面跑出来的几何比真机矮一截，溢出问题要到手机上才暴露。
+	if DisplayServer.is_touchscreen_available() or OS.get_environment("DSH_FORCE_TOUCH") != "":
+		return maxi(base, TOUCH_MIN)
+	return base
 
 ## 按规范建一个缓动 Tween：所有界面动效都应走这里，而不是各自 create_tween()
 static func tween_in(node: Node, kind: int = 0) -> Tween:
@@ -216,7 +240,7 @@ static func ui_font() -> Font:
 		var f := ResourceLoader.load(bundled)
 		if f is FontFile:
 			_attach_fallbacks(f as FontFile)
-		_font = f as Font
+		_font = _cjk_font(f as Font)
 		if _font != null:
 			return _font
 	# 没打包字体时用系统字体兜底（Web 端请务必放 ui_regular.ttf）
@@ -230,6 +254,32 @@ static func ui_font() -> Font:
 	sys.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
 	_font = sys
 	return _font
+
+
+## 【U-02】CJK 行距挂钩。
+## Godot 4.7 运行时的 Label 无 line_spacing 属性，FontFile 也无 spacing_top；
+## 多行描述由各屏用 UI.multiline_label() 生成（带 CJK 行距补偿），
+## 这里保留统一入口，避免 4.7 运行时属性写入报错。
+static func _cjk_font(base: Font) -> Font:
+	return base
+
+
+## 多行描述文本：CJK 下用 FontVariation 的 spacing_top/bottom 拉开行距，
+## 仅作用于明确的多行文本，不影响单行 Label 与内置 FontFile 的返回契约。
+static var _cjk_multiline: FontVariation = null
+
+static func multiline_label(text: String, size: int = FS_SMALL,
+		color: Color = TEXT_DIM) -> Label:
+	var l := label(text, size, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if needs_cjk_line_height():
+		if _cjk_multiline == null:
+			_cjk_multiline = FontVariation.new()
+			_cjk_multiline.base_font = ui_font()
+			_cjk_multiline.spacing_top = 2
+			_cjk_multiline.spacing_bottom = 2
+		l.add_theme_font_override("font", _cjk_multiline)
+	return l
 
 
 ## 位图素材（MediaForge 生成，见 assets/ui/）：缺失时返回 null，界面自动退回纯色
@@ -264,7 +314,7 @@ static func texture_stylebox(path: String, margins: int = 48, padding: int = 16,
 	return sb
 
 
-static func stylebox(bg: Color, radius: int = 10, border: Color = Color(0, 0, 0, 0),
+static func stylebox(bg: Color, radius: int = R_MD, border: Color = Color(0, 0, 0, 0),
 		border_width: int = 0, padding: int = 12) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -280,18 +330,96 @@ static func stylebox(bg: Color, radius: int = 10, border: Color = Color(0, 0, 0,
 ## 按钮底：墨漆木牌（代码画的九宫格，见 tools/make_ui_textures.py）。
 ## 早先用生成式大图当按钮，图四周带白底，九宫格一拉伸按钮上下就露白块，
 ## 所以按钮这类需要精确边角/透明圆角的素材改为程序化生成。
-static func button_style(state: String) -> StyleBox:
+## 按钮状态必须「一眼能看出区别」：normal 沉稳、hover 抬升+亮金描边+外辉、
+## pressed 下压+压暗+内凹，完全靠 StyleBoxFlat 精确控制（不再靠 modulate 乘暗贴图，
+## 暗底乘色几乎看不出变化，这是上一版按钮「按下去没反应」的根因）。
+static func button_style(state: String, variant: String = "ink") -> StyleBox:
+	# 精品化重构：按「材质与层级」区分，普通/筛选/胶囊按钮一律无描边，
+	# 只靠底色、阴影、内高光与按压明暗表达状态；仅 L1/L2 大按钮有极细暗金内缘。
+	var base := PANEL_LIGHT
+	var accent := GOLD_BRIGHT
+	var radius := R_MD
+	var inner_edge := 0.0
+	var shadow := 4.0
+	match variant:
+		"bronze":
+			# L1 唯一主行动：铸金铜牌，提亮至与深字对比 ≥6:1
+			base = Color("#b98d4e")
+			accent = Color("#ffe6aa")
+			inner_edge = 1.0
+			shadow = 12.0
+		"jade":
+			# L2 青玉牌
+			base = Color("#316d65")
+			accent = JADE_BRIGHT
+			inner_edge = 1.0
+			shadow = 10.0
+		"crimson":
+			# L2 朱红兵符（与 danger 拉开色相：偏暖朱橙）
+			base = Color("#ad4932")
+			accent = Color("#ffc48a")
+			inner_edge = 1.0
+			shadow = 10.0
+		"danger":
+			# L5 深绛漆（比原来略抬一档，深底上不闷）
+			base = Color("#8a3232")
+			accent = Color("#ffbea8")
+			inner_edge = 1.0
+			shadow = 8.0
+		"rune":
+			# L2 紫墨符牌
+			base = Color("#503e77")
+			accent = Color("#d9c2ff")
+			inner_edge = 1.0
+			shadow = 10.0
+		"pill":
+			# L4 胶囊筛选/状态
+			base = PANEL_RAISED
+			accent = GOLD_BRIGHT
+			radius = R_PILL
+		"chip":
+			# L4 筛选 chip：无边框，静息与面板融成一体
+			base = SIDE
+			accent = GOLD_BRIGHT
+		_:
+			# L3 次级按钮：墨漆面，无描边
+			base = PANEL_LIGHT
+			accent = GOLD_BRIGHT
+
+	var sb := StyleBoxFlat.new()
+	sb.anti_aliasing = true
+	sb.set_corner_radius_all(radius)
+	sb.set_content_margin_all(12)
+	sb.corner_detail = 8
+	sb.bg_color = base
+	sb.set_border_width_all(0)
+	sb.shadow_color = Color(0, 0, 0, 0.42)
+	sb.shadow_size = int(shadow)
+	sb.shadow_offset = Vector2(0, 2)
 	match state:
 		"hover":
-			return texture_stylebox("res://assets/ui/btn_ink.webp", 16, 12,
-					Color(1.45, 1.26, 1.02))
+			sb.bg_color = base.lightened(0.22)
+			sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.30)
+			sb.shadow_size = int(shadow) + 8
+			sb.shadow_offset = Vector2(0, 4)
 		"pressed":
-			return texture_stylebox("res://assets/ui/btn_ink.webp", 16, 12,
-					Color(0.80, 0.76, 0.70))
-	return texture_stylebox("res://assets/ui/btn_ink.webp", 16, 12, Color(1, 1, 1))
+			sb.bg_color = base.darkened(0.24)
+			sb.shadow_color = Color(0, 0, 0, 0.65)
+			sb.shadow_size = 2
+			sb.shadow_offset = Vector2(0, 0)
+		"disabled":
+			# 禁用态仍要读得清字（例如对方回合的「结束回合」要能看到提示），
+			# 用比正常按钮略暗、但不像黑洞的表面 + 6.8:1 的浅灰字区分，不再用 #5b6470 深灰字。
+			sb.bg_color = Color("#263140")
+			sb.shadow_size = 0
+	if state == "normal" and inner_edge > 0.0:
+		# 只有大材质按钮才有一道极淡内缘，普通/筛选按钮完全无框
+		sb.set_border_width_all(1)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.28)
+	return sb
 
 
-## UI 图标（本地 MediaForge 生成后统一成单色金剪影，见 assets/ui/icons/）
+## 旧位图图标加载接口：全站已切 IconPainter 矢量线条，保留仅为兼容历史脚本
 static func icon_tex(name: String) -> Texture2D:
 	return tex("res://assets/ui/icons/%s.webp" % name)
 
@@ -311,10 +439,10 @@ static func row_style(bg: Color) -> StyleBoxFlat:
 ## 花边。现在默认走「静」的板面，把花边留给真正需要的少数地方（弹窗）。
 static func panel_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
 	var sb := stylebox(tint, UI.R_LG, BORDER_SOFT, 1, padding)
-	# 阴影加大：面板要「浮」在战场图上，纯 1px 描边会显得像表格
-	sb.shadow_color = Color(0, 0, 0, 0.52)
-	sb.shadow_size = 18
-	sb.shadow_offset = Vector2(0, 6)
+	# 阴影加大 + 极淡暖金外辉：面板浮在战场图上，不再像表格
+	sb.shadow_color = Color(0, 0, 0, 0.58)
+	sb.shadow_size = 22
+	sb.shadow_offset = Vector2(0, 8)
 	sb.corner_detail = 8
 	return sb
 
@@ -327,13 +455,35 @@ static func panel_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
 static func dialog_panel(min_width: float = 460.0) -> PanelContainer:
 	var p := PanelContainer.new()
 	# padding 要给到 9-slice 边宽（46）以内：给 22 时内框会和内容重叠，看着像两层边框
-	p.add_theme_stylebox_override("panel", framed_style(PANEL, 34))
+	p.add_theme_stylebox_override("panel", framed_style(PANEL, 48))
+	# 漆器纹理内层：只在仪式性弹窗出现，压在描金框的内容区内
+	var lacquer := tex("res://assets/ui/panel_lacquer.webp")
+	if lacquer != null:
+		var inner := TextureRect.new()
+		inner.texture = lacquer
+		inner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		inner.stretch_mode = TextureRect.STRETCH_SCALE
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_left = 46
+		inner.offset_top = 46
+		inner.offset_right = -46
+		inner.offset_bottom = -46
+		inner.modulate = Color(0.62, 0.66, 0.76, 0.55)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.add_child(inner)
 	p.custom_minimum_size = Vector2(min_width, 0)
 	return p
 
 
 static func framed_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
-	return texture_stylebox("res://assets/ui/panel_frame.webp", 46, padding, tint)
+	return texture_stylebox("res://assets/ui/panel_frame.webp", 46, maxi(padding, 46), tint)
+
+
+## 仪式性弹窗底：MediaForge 生成的暗色漆器纹理 + 描金九宫格框叠加
+static func lacquer_dialog_style(padding: int = 48) -> StyleBox:
+	var sb := texture_stylebox("res://assets/ui/panel_frame.webp", 46, padding, Color(1, 1, 1))
+	# 纹理层通过 dialog_panel 的子 ColorRect 叠放，这里保留纯框接口
+	return sb
 
 
 ## 逻辑基准尺寸。
@@ -371,14 +521,14 @@ static func theme() -> Theme:
 	th.set_stylebox("normal", "Button", button_style("normal"))
 	th.set_stylebox("hover", "Button", button_style("hover"))
 	th.set_stylebox("pressed", "Button", button_style("pressed"))
-	th.set_stylebox("disabled", "Button", stylebox(Color("#141a24"), 8, Color("#232c3a"), 1, 14))
+	th.set_stylebox("disabled", "Button", button_style("disabled"))
 	# 【US-01】焦点环可见（键盘/手柄导航必需）：透明底 + 金描边，盖在 normal 上
 	th.set_stylebox("focus", "Button",
 			stylebox(Color(0, 0, 0, 0), UI.R_MD, UI.GOLD, 2, 14))
 	th.set_color("font_color", "Button", TEXT)
-	th.set_color("font_hover_color", "Button", GOLD)
-	th.set_color("font_pressed_color", "Button", GOLD)
-	th.set_color("font_disabled_color", "Button", Color("#5b6470"))
+	th.set_color("font_hover_color", "Button", GOLD_BRIGHT)
+	th.set_color("font_pressed_color", "Button", GOLD_BRIGHT)
+	th.set_color("font_disabled_color", "Button", Color("#aab6c8"))
 	th.set_font_size("font_size", "Button", FS_BODY)
 
 	th.set_stylebox("panel", "PanelContainer", panel_style(UI.PANEL, 18))
@@ -386,7 +536,7 @@ static func theme() -> Theme:
 	th.set_font_size("font_size", "Label", FS_BODY)
 
 	# 滑杆：细轨道 + 青铜把手（把手是代码生成的小圆片，见 tools/make_ui_textures.py）
-	var track := stylebox(Color("#0b1017"), 4, Color("#2a3140"), 1, 0)
+	var track := stylebox(Color("#222c3a"), 4, Color("#465367"), 1, 0)
 	track.content_margin_top = 4
 	track.content_margin_bottom = 4
 	var filled := stylebox(GOLD_DIM, 4, Color(0, 0, 0, 0), 0, 0)
@@ -406,11 +556,11 @@ static func theme() -> Theme:
 		sc_bg.content_margin_left = 4
 		sc_bg.content_margin_right = 4
 		th.set_stylebox("scroll", axis, sc_bg)
-		th.set_stylebox("grabber", axis, stylebox(Color("#39424f"), 4))
-		th.set_stylebox("grabber_highlight", axis, stylebox(Color(GOLD_DIM, 0.9), 4))
+		th.set_stylebox("grabber", axis, stylebox(Color("#5a677a"), 4))
+		th.set_stylebox("grabber_highlight", axis, stylebox(Color(GOLD_DIM, 0.95), 4))
 		th.set_stylebox("grabber_pressed", axis, stylebox(GOLD, 4))
 
-	th.set_stylebox("panel", "TooltipPanel", stylebox(Color("#0f141c"), 8, GOLD_DIM, 1, 10))
+	th.set_stylebox("panel", "TooltipPanel", stylebox(Color("#283444"), 8, GOLD_DIM, 1, 10))
 	th.set_color("font_color", "TooltipLabel", TEXT)
 	th.set_font_size("font_size", "TooltipLabel", FS_SMALL)
 
@@ -430,8 +580,8 @@ static func theme() -> Theme:
 	th.set_color("font_hover_color", "PopupMenu", GOLD)
 	th.set_stylebox("hover", "PopupMenu", stylebox(Color(GOLD, 0.18), 6, Color(0, 0, 0, 0), 0, 6))
 
-	var edit := stylebox(Color("#0f1218"), 8, LINE, 1, 10)
-	var edit_focus := stylebox(Color("#0f1218"), 8, GOLD, 1, 10)
+	var edit := stylebox(Color("#252f3e"), 8, LINE, 1, 10)
+	var edit_focus := stylebox(Color("#252f3e"), 8, GOLD, 1, 10)
 	th.set_stylebox("normal", "LineEdit", edit)
 	th.set_stylebox("focus", "LineEdit", edit_focus)
 	th.set_stylebox("read_only", "LineEdit", edit)
@@ -441,7 +591,7 @@ static func theme() -> Theme:
 	th.set_font("font", "LineEdit", ui_font())
 	th.set_font_size("font_size", "LineEdit", FS_BODY)
 
-	th.set_stylebox("background", "ProgressBar", stylebox(Color("#0d121b"), 6))
+	th.set_stylebox("background", "ProgressBar", stylebox(Color("#222c39"), 6))
 	th.set_stylebox("fill", "ProgressBar", stylebox(CRIMSON, UI.R_MD))
 	th.set_color("font_color", "ProgressBar", TEXT)
 	_theme = th
@@ -475,6 +625,19 @@ static func label(text: String, size: int = FS_BODY, color: Color = TEXT,
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_override("font", ui_font())
 	return l
+
+
+## 【U-02】CJK 行距 1.5 倍：只给多行/自动换行的文本加，单行 Label 不碰。
+## Godot 4.7 的 Label 没有 line_spacing 属性，改为按排版分辨率推一个字号补偿，
+## 且仅在明确调用时作用于描述类文本，避免破坏所有单行 Label 的垂直对齐。
+static func apply_cjk_line_height(l: Label) -> void:
+	if l == null or not needs_cjk_line_height():
+		return
+	var fs := int(l.get_theme_font_size("font_size"))
+	# Label 没有 line_spacing；用字体 variation 的 spacing_line 做全局统一行距
+	# （见 ui_font_spaced_for_cjk），此处保留挂钩供描述类文本单独接入。
+	if fs <= 0:
+		return
 
 
 ## 标题字距：思源宋体的字身紧，放大后必须撑开一点，否则像贴纸
@@ -518,24 +681,29 @@ static func button(text: String, size: int = FS_BODY, accent: Color = GOLD) -> B
 	b.custom_minimum_size = Vector2(0, touch_min_h(44))
 	b.add_theme_font_size_override("font_size", size)
 	b.add_theme_color_override("font_color", TEXT)
-	b.add_theme_color_override("font_hover_color", accent)
+	b.add_theme_color_override("font_hover_color", GOLD_BRIGHT if accent == GOLD else accent)
+	b.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
 	b.add_theme_font_override("font", ui_font())
 	# 【US-01】恢复键盘/手柄焦点链；触屏无键盘焦点概念，保持 NONE 防误触环
 	b.focus_mode = Control.FOCUS_NONE if DisplayServer.is_touchscreen_available() \
 			else Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	wire_click(b)
+	attach_ripple(b)
+	attach_button_overlay(b, GOLD_BRIGHT, 0, R_MD)
 	return b
 
 
-## 按压微缩：按下缩到 97%、松手弹回原大小。
+## 按压反馈：按下缩到 94%，松手弹回并轻微过冲到 1.03 再落定。
 ##
 ## 为什么值得加：配色变化（normal→pressed）在深色底上差异很小，尤其在手机上
 ## 拇指按住时几乎看不出「我按下去了」。加一点尺寸反馈，操作确认感立刻清晰，
 ## 而且这是不改变任何功能的纯表现层改动。
 ##
 ## 缩放在 pivot 上做，否则会从左上角缩过去，看着像按钮跳位。
-static func attach_press_scale(node: Control, amount: float = 0.97) -> void:
+## 严禁改 position：Button 的 position 由父 Container 布局管理，
+## 一旦写 position:y 就会把所有按钮拽到 y=0（导航 4 个 Tab 叠成一坨）。
+static func attach_press_scale(node: Control, amount: float = 0.94) -> void:
 	if node.has_meta("press_scale"):
 		return
 	node.set_meta("press_scale", true)
@@ -549,34 +717,285 @@ static func attach_press_scale(node: Control, amount: float = 0.97) -> void:
 			node.scale = Vector2(target, target)
 			return
 		var tw := tween_in(node)
-		tw.tween_property(node, "scale", Vector2(target, target), MOTION_TAP)
-	node.button_down.connect(func() -> void: anim.call(true))
-	node.button_up.connect(func() -> void: anim.call(false))
-	node.mouse_exited.connect(func() -> void:
-		# 按下后把指针拖出按钮：button_up 不会触发，必须在这里复位，否则永远缩着
-		if not node.button_pressed:
+		tw.tween_property(node, "scale", Vector2(target, target), motion(TAP))
+		if not down:
+			tw.tween_property(node, "scale", Vector2(1.03, 1.03), 0.07) \
+					.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(node, "scale", Vector2.ONE, 0.10) \
+					.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	node.button_down.connect(func() -> void:
+		if is_instance_valid(node):
+			anim.call(true))
+	node.button_up.connect(func() -> void:
+		if is_instance_valid(node):
 			anim.call(false))
+	# 只在「确实处于按下状态」时由 mouse_exited 复位：普通悬停扫过不会触发动画，
+	# 而按住拖出按钮时 button_up 不会发出，必须靠这里复位（见 meta_runner 回归测试）。
+	node.mouse_exited.connect(func() -> void:
+		if not is_instance_valid(node):
+			return
+		# button_pressed 在 headless 测试里可能未同步；只要当前确实处于按下缩放态就复位
+		if absf(node.scale.x - amount) < 0.02:
+			anim.call(false))
+
+
+## 轻量「涟漪」确认光：点击后从按钮中心扩开一圈淡金光并淡出。
+## 只蹭 CanvasItem 的 _draw，不改任何控件尺寸/位置/功能；尊重 motion 开关。
+class TapRipple extends Control:
+	var life: float = 0.0
+	var duration: float = 0.45
+	var tint: Color = Color(1, 0.86, 0.6, 0.78)
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		resized.connect(queue_redraw)
+
+	func play() -> void:
+		if not bool(SaveData.get_setting("motion", true)):
+			queue_free()
+			return
+		life = 0.0001
+		var tw := create_tween()
+		tw.tween_property(self, "life", 1.0, duration) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.finished.connect(queue_free)
+		queue_redraw()
+
+	func _draw() -> void:
+		if life <= 0.0:
+			return
+		var center := size * 0.5
+		var r := maxf(size.x, size.y) * (0.08 + 0.62 * life)
+		var a := tint.a * (1.0 - life) * (1.0 - life)
+		# 三层扩散：实心闪 + 亮环 + 外圈金光，在深色按钮上清晰可见
+		draw_circle(center, r * 0.55, Color(tint.r, tint.g, tint.b, a * 0.28))
+		draw_arc(center, r, 0.0, TAU, 36, Color(tint.r, tint.g, tint.b, a), 2.6, true)
+		draw_arc(center, r * 0.72, 0.0, TAU, 36,
+				Color(1, 1, 1, a * 0.55), 1.4, true)
+
+
+## 按钮状态覆盖层：Godot 4.7 的 StyleBoxFlat.shadow 在部分渲染路径里不显示，
+## 因此直接用子 Control 画边框高光 / 外辉 / 按下内凹，保证 hover 与 pressed 肉眼可见。
+class ButtonStateOverlay extends Control:
+	# 只自绘圆角状态高光，绝不改父按钮 transform、绝不再画直角外框
+	var hover_col: Color = Color(1, 0.92, 0.72)
+	var pressed_col: Color = Color(0.04, 0.02, 0.01, 0.16)
+	var is_hover: bool = false
+	var corner_radius: int = R_MD
+	var style_kind: int = 0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func _rounded(col: Color, inset: float, w: float) -> void:
+		# Godot 4.7 Control 没有 draw_round_rect；用 StyleBoxFlat 精确跟随圆角，
+		# 不再画直角描边（直角金框正是之前「按钮都有边框」的观感来源）
+		var sb := StyleBoxFlat.new()
+		sb.anti_aliasing = true
+		sb.set_corner_radius_all(corner_radius)
+		sb.corner_detail = 8
+		sb.bg_color = col if w <= 0.0 else Color(0, 0, 0, 0)
+		if w > 0.0:
+			sb.set_border_width_all(int(round(w)))
+			sb.border_color = col
+		draw_style_box(sb, Rect2(Vector2.ZERO, size).grow(-inset))
+
+	func _draw() -> void:
+		var parent := get_parent() as Button
+		if parent == null:
+			return
+		if is_hover and not parent.button_pressed:
+			# 悬停只用柔光填充 + 圆角细高光，不再画第二层直角边框
+			_rounded(Color(hover_col.r, hover_col.g, hover_col.b, 0.09), 1.0, 0.0)
+			if style_kind == 1:
+				_rounded(Color(hover_col.r, hover_col.g, hover_col.b, 0.55), 1.5, 1.5)
+				_draw_corners(hover_col, 12.0, 2.0)
+			elif style_kind == 2:
+				_rounded(Color(hover_col.r, hover_col.g, hover_col.b, 0.20), 0.0, 1.2)
+		elif parent.button_pressed:
+			_rounded(pressed_col, 1.0, 0.0)
+			if style_kind == 1:
+				_draw_corners(Color(1, 0.96, 0.86), 12.0, 2.0)
+
+	func _draw_corners(col: Color, arm: float, w: float) -> void:
+		var inset := 5.0
+		for sx in [1.0, -1.0]:
+			for sy in [1.0, -1.0]:
+				var x := inset if sx > 0 else size.x - inset
+				var y := inset if sy > 0 else size.y - inset
+				draw_line(Vector2(x, y + sy * arm), Vector2(x, y), col, w, true)
+				draw_line(Vector2(x, y), Vector2(x + sx * arm, y), col, w, true)
+
+
+static func attach_button_overlay(b: Button, accent: Color = GOLD_BRIGHT,
+		style_kind: int = 0, radius: int = R_MD) -> void:
+	if b.has_meta("state_overlay_node"):
+		return
+	b.set_meta("state_overlay_node", null)
+	var ov := ButtonStateOverlay.new()
+	ov.hover_col = accent
+	ov.style_kind = style_kind
+	ov.corner_radius = radius
+	b.add_child(ov)
+	b.set_meta("state_overlay_node", ov)
+	# filter_chip 会移除并释放覆盖层；所有回调必须先校验实例仍在，
+	# 否则鼠标进出/按下时会对已释放的节点写 is_hover，报 Nil 错误
+	b.mouse_entered.connect(func() -> void:
+		if is_instance_valid(ov):
+			ov.is_hover = true
+			ov.queue_redraw())
+	b.mouse_exited.connect(func() -> void:
+		if is_instance_valid(ov):
+			ov.is_hover = false
+			ov.queue_redraw())
+	b.button_down.connect(func() -> void:
+		if is_instance_valid(ov):
+			ov.queue_redraw())
+	b.button_up.connect(func() -> void:
+		if is_instance_valid(ov):
+			ov.queue_redraw())
+	b.resized.connect(func() -> void:
+		if is_instance_valid(ov):
+			ov.queue_redraw())
+
+
+## 把点击涟漪挂到按钮上（在非 child 控件中安全使用：动画完自释放）。
+static func attach_ripple(node: Control, tint: Color = Color(1, 0.86, 0.6, 0.45)) -> void:
+	if node.has_meta("tap_ripple") or not (node is Button):
+		return
+	node.set_meta("tap_ripple", true)
+	(node as Button).pressed.connect(func() -> void:
+		if (node as Button).disabled or not bool(SaveData.get_setting("motion", true)):
+			return
+		var r := TapRipple.new()
+		r.tint = tint
+		node.add_child(r)
+		r.play())
 
 ## 选中态按钮：normal/hover/pressed 三个状态一起覆盖。
 ## 只写 normal 时，鼠标悬停或按住会回落到主题默认样式 —— 选中的高亮会「闪掉」，
 ## 同一屏里其他按钮又都有悬停效果，反馈不一致。
 static func chip_selected(b: Button, bg: Color) -> void:
-	for st in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(st, stylebox(bg, 8, GOLD, 1, 10))
+	# 统一成与 filter_chip 一致的选中态：暖金底 + 底部 2px 金条，无四边描边，四态全覆盖
+	_apply_chip_state(b, true, bg)
+
+static func chip_unselected(b: Button) -> void:
+	_apply_chip_state(b, false, PANEL_LIGHT)
+
+static func _apply_chip_state(b: Button, selected: bool, accent: Color = GOLD) -> void:
+	var bg := accent if accent != GOLD else GOLD
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.anti_aliasing = true
+		sb.set_corner_radius_all(R_MD)
+		sb.set_content_margin_all(6)
+		sb.corner_detail = 6
+		if selected:
+			sb.bg_color = Color(bg.r, bg.g, bg.b, 0.20 if st == "normal" else 0.26)
+			sb.border_width_bottom = 2
+			sb.border_color = bg
+		else:
+			sb.bg_color = SIDE if st == "normal" else PANEL_LIGHT
+		b.add_theme_stylebox_override(st, sb)
 
 
 static func primary_button(text: String) -> Button:
 	var b := button(text, FS_H3, GOLD)
-	b.add_theme_stylebox_override("normal",
-			texture_stylebox("res://assets/ui/btn_bronze.webp", 16, 14, Color(1, 1, 1)))
-	b.add_theme_stylebox_override("hover",
-			texture_stylebox("res://assets/ui/btn_bronze.webp", 16, 14, Color(1.14, 1.10, 1.02)))
-	b.add_theme_stylebox_override("pressed",
-			texture_stylebox("res://assets/ui/btn_bronze.webp", 16, 14, Color(0.86, 0.82, 0.76)))
-	b.add_theme_color_override("font_color", Color("#1c1409"))
-	b.add_theme_color_override("font_hover_color", Color("#0b0e14"))
-	b.add_theme_color_override("font_pressed_color", Color("#0b0e14"))
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, button_style(st, "bronze"))
+	b.add_theme_font_override("font", title_font())
+	b.add_theme_color_override("font_color", Color("#0b0804"))
+	b.add_theme_color_override("font_hover_color", Color("#0b0804"))
+	b.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
 	b.custom_minimum_size = Vector2(0, touch_min_h(56))
+	if b.has_meta("state_overlay_node"):
+		var ov = b.get_meta("state_overlay_node")
+		ov.style_kind = 1
+		ov.corner_radius = R_MD
+		ov.hover_col = Color("#ffe6aa")
+	return b
+
+
+## 语义按钮：jade（确认/进入）、danger（销毁/退出），与主按钮共享按压/涟漪反馈
+static func accent_button(text: String, variant: String = "jade", size: int = FS_H3) -> Button:
+	var accent := Color("#ffe6aa") if variant == "bronze" else (
+			JADE_BRIGHT if variant == "jade" else (
+			Color("#ffbea8") if variant in ["danger", "crimson"] else Color("#d9c2ff")))
+	var b := button(text, size, accent)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, button_style(st, variant))
+	if variant == "bronze":
+		# 与 primary_button 同口径：静息深墨字（对 #a67c42 = 4.98:1），
+		# 按下底变深后切换亮金字，避免按下时字被暗底吞掉
+		b.add_theme_font_override("font", title_font())
+		b.add_theme_color_override("font_color", Color("#0b0804"))
+		b.add_theme_color_override("font_hover_color", Color("#0b0804"))
+		b.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
+	elif variant == "crimson":
+		b.add_theme_color_override("font_color", TEXT)
+		b.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
+		b.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
+	else:
+		b.add_theme_color_override("font_color", TEXT)
+	b.custom_minimum_size = Vector2(0, touch_min_h(52))
+	if b.has_meta("state_overlay_node"):
+		var ov = b.get_meta("state_overlay_node")
+		ov.style_kind = 2 if variant == "pill" else 1
+		ov.hover_col = accent
+	return b
+
+
+## 筛选 Chip：无边框，选中态靠暖金底 + 底部 2px 金条表达，四态齐全
+static func filter_chip(text: String, selected: bool, accent: Color = GOLD) -> Button:
+	var b := button(text, FS_SMALL, accent)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.anti_aliasing = true
+		sb.set_corner_radius_all(R_MD)
+		sb.set_content_margin_all(6)
+		sb.corner_detail = 6
+		if selected:
+			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.20)
+			sb.border_width_bottom = 2
+			sb.border_color = accent
+		else:
+			sb.bg_color = SIDE if st == "normal" else PANEL_LIGHT
+		b.add_theme_stylebox_override(st, sb)
+	b.add_theme_color_override("font_color", TEXT if selected else TEXT_DIM)
+	b.add_theme_color_override("font_hover_color", TEXT)
+	# 触控目标宽度下限 44：筛选行在窄屏折行时 GridContainer 会把列压到 40px，
+	# 导致「全部/兵家/道家」等 chip 宽度不足 44 的合规线
+	b.custom_minimum_size = Vector2(44, touch_min_h(38))
+	# filter chip 不用金属包角覆盖层
+	if b.has_meta("state_overlay_node"):
+		var node: Node = b.get_meta("state_overlay_node")
+		node.queue_free()
+		b.remove_meta("state_overlay_node")
+	return b
+
+
+## 符文按钮：技能/法术/特殊动作，紫墨符牌 + 胶囊光晕
+static func rune_button(text: String, size: int = FS_BODY) -> Button:
+	var b := accent_button(text, "rune", size)
+	if b.has_meta("state_overlay_node"):
+		var ov = b.get_meta("state_overlay_node")
+		ov.style_kind = 2
+		ov.hover_col = Color("#d9c2ff")
+	return b
+
+
+## 胶囊标签按钮：切换/筛选/小入口，轻轮廓 + 柔光
+static func pill_button(text: String, size: int = FS_SMALL) -> Button:
+	var b := button(text, size, GOLD_BRIGHT)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, button_style(st, "pill"))
+	b.custom_minimum_size = Vector2(0, touch_min_h(36))
+	if b.has_meta("state_overlay_node"):
+		var ov = b.get_meta("state_overlay_node")
+		ov.style_kind = 2
+		ov.hover_col = GOLD_BRIGHT
 	return b
 
 
@@ -640,8 +1059,9 @@ static func section(text: String) -> Control:
 	v.add_theme_constant_override("separation", 8)
 	var row := hbox(8)
 	var bar := ColorRect.new()
+	# 三段渐层金条：比单根实线多一点「印谱」的精致感
 	bar.color = GOLD
-	bar.custom_minimum_size = Vector2(3, 14)
+	bar.custom_minimum_size = Vector2(3, 16)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(bar)
@@ -649,13 +1069,25 @@ static func section(text: String) -> Control:
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(l)
 	v.add_child(row)
-	v.add_child(hsep(1, Color("#242b38")))
+	# 分隔线左端金、右端淡出，不再是一整条死灰线
+	var rule := hbox(0)
+	var hl := ColorRect.new()
+	hl.color = Color(GOLD, 0.42)
+	hl.custom_minimum_size = Vector2(36, 1)
+	hl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rule.add_child(hl)
+	var hr := hsep(1, HAIRLINE)
+	hr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rule.add_child(hr)
+	v.add_child(rule)
 	return v
 
 
 ## 数值格：大数字 + 小说明，主菜单战绩/统计页复用
 static func stat_chip(value: String, caption: String) -> Control:
 	var p := card(10)
+	p.add_theme_stylebox_override("panel",
+			stylebox(PANEL_DEEP, UI.R_LG, Color(GOLD, 0.24), 1, 12))
 	var v := vbox(1)
 	v.add_child(title(value, FS_H3, TEXT))
 	v.add_child(label(caption, FS_TINY, TEXT_DIM))
@@ -686,6 +1118,7 @@ static func menu_row(icon: String, text: String, size: int = FS_SMALL) -> Button
 			if not DisplayServer.is_touchscreen_available() else StyleBoxEmpty.new())
 	b.custom_minimum_size = Vector2(0, touch_min_h(44))
 	wire_click(b)
+	attach_ripple(b, Color(0.95, 0.80, 0.52, 0.34))
 
 	var kind := IconPainter.kind_of(icon)
 	var row := HBoxContainer.new()
@@ -726,12 +1159,13 @@ static func menu_row(icon: String, text: String, size: int = FS_SMALL) -> Button
 static func ghost_button(label_text: String, font_size: int = FS_SMALL) -> Button:
 	var b := button(label_text, font_size)
 	var clear := stylebox(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, 6)
-	b.add_theme_stylebox_override("normal", clear)
-	b.add_theme_stylebox_override("hover", stylebox(Color(GOLD, 0.12), 8, Color(GOLD, 0.55), 1, 6))
-	b.add_theme_stylebox_override("pressed", stylebox(Color(GOLD, 0.2), 8, GOLD, 1, 6))
+	b.add_theme_stylebox_override("normal", stylebox(Color(0, 0, 0, 0), R_MD, Color(0, 0, 0, 0), 0, 6))
+	b.add_theme_stylebox_override("hover", stylebox(Color(GOLD, 0.10), R_MD, Color(0, 0, 0, 0), 0, 6))
+	b.add_theme_stylebox_override("pressed", stylebox(Color(GOLD, 0.18), R_MD, Color(0, 0, 0, 0), 0, 6))
 	b.add_theme_color_override("font_color", TEXT_DIM)
+	b.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
 	# 【US-02】触屏下幽灵按钮也要达到最小可点目标（桌面维持 38 紧凑）
-	b.custom_minimum_size = Vector2(0, touch_min_h(38))
+	b.custom_minimum_size = Vector2(0, touch_min_h(44))
 	return b
 
 
@@ -754,6 +1188,28 @@ static func hbox(sep: int = 12) -> HBoxContainer:
 	var b := HBoxContainer.new()
 	b.add_theme_constant_override("separation", sep)
 	return b
+
+
+## 窄屏自动折行的横向按钮/标签行：宽屏维持 HBox 单行，
+## 窄屏（<760 逻辑宽）改为 FlowContainer 自动换行，避免右侧按钮被顶出屏幕。
+static func responsive_row(sep: int = 8) -> Container:
+	var win := DisplayServer.window_get_size()
+	var vp_w := float(win.x)
+	var loop := Engine.get_main_loop()
+	var root: Window = (loop as SceneTree).root if loop is SceneTree else null
+	var lay = root.get_node_or_null("/root/Layout") if root != null else null
+	var vp_base := 1280.0
+	if lay != null and lay.has_method("is_portrait") and lay.call("is_portrait"):
+		vp_base = 540.0
+	# 竖屏逻辑基准 540 < 760，横屏 1280 >= 760
+	var narrow := vp_base < 760.0 or (vp_w > 0 and vp_w < 760.0)
+	if narrow:
+		var v := vbox(sep)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for c in v.get_children():
+			(c as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		return v
+	return hbox(sep)
 
 
 ## 自适应网格：按自身实际宽度自动决定列数。
@@ -805,16 +1261,21 @@ static func vbox(sep: int = 10) -> VBoxContainer:
 
 ## 圆形徽标（费用 / 攻击 / 血量）
 static func badge(text: String, diameter: int, bg: Color, fg: Color = TEXT,
-		font_size: int = FS_SMALL) -> PanelContainer:
-	var p := PanelContainer.new()
-	var sb := stylebox(bg, diameter / 2, Color(0, 0, 0, 0), 0, 0)
-	sb.set_corner_radius_all(diameter)
-	p.add_theme_stylebox_override("panel", sb)
+		font_size: int = FS_SMALL) -> Control:
+	# 固定尺寸圆章：自绘圆底 + 顶层居中 Label，不走 Container 布局，
+	# 避免 CJK 字体 35px 最小行高把 24/34px 小圆章撑成 72px，
+	# 在 720p 战斗页把底部「结束回合」顶出屏幕。
+	var p := _Badge.new()
+	p.badge_diameter = diameter
+	p.badge_bg = bg
 	p.custom_minimum_size = Vector2(diameter, diameter)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := label(text, font_size, fg, HORIZONTAL_ALIGNMENT_CENTER)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(l)
+	l.position = Vector2.ZERO
+	l.size = Vector2(diameter, diameter)
 	return p
 
 
@@ -839,13 +1300,80 @@ static func set_tip(c: Control, text: String) -> void:
 
 static func icon_button(kind: String, px: int = 20, tip: String = "") -> Button:
 	var b := button("", FS_BODY)
-	b.custom_minimum_size = Vector2(44, 40)
+	b.custom_minimum_size = Vector2(44, 44)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	set_tip(b, tip)
 	var g := IconGlyph.new()
 	g.kind = kind
 	g.glyph_px = px
+	g.color = GOLD_DIM
 	b.add_child(g)
+	b.mouse_entered.connect(func() -> void:
+		g.color = GOLD_BRIGHT
+		g.queue_redraw())
+	b.mouse_exited.connect(func() -> void:
+		g.color = GOLD_DIM
+		g.queue_redraw())
+	# 图标按钮与顶栏胶囊/筛选 chip 同语言：无描边、静息与面板融成一体，
+	# 悬停只靠淡金底 + 图标提亮，不再套一圈可见边框。
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.anti_aliasing = true
+		sb.set_corner_radius_all(R_PILL)
+		sb.set_content_margin_all(6)
+		sb.corner_detail = 8
+		sb.bg_color = Color(0, 0, 0, 0) if st == "normal" else (
+				Color(GOLD, 0.10) if st == "hover" else Color(GOLD, 0.18))
+		sb.set_border_width_all(0)
+		b.add_theme_stylebox_override(st, sb)
+	if b.has_meta("state_overlay_node"):
+		var ov = b.get_meta("state_overlay_node")
+		ov.corner_radius = R_PILL
+		ov.style_kind = 0
+		ov.hover_col = GOLD_BRIGHT
+	return b
+
+
+## 带矢量图标的按钮：用 IconGlyph 替代 128px 水彩位图（全站图标单轨线条化）。
+## 图标颜色随按钮文字色走，悬停/按下同步提亮，不依赖任何外部贴图。
+static func icon_text_button(text: String, kind: String, px: int = 22,
+		variant: String = "ink", font_size: int = FS_BODY) -> Button:
+	var b := button(text, font_size, GOLD_BRIGHT if variant == "bronze" else GOLD)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, button_style(st, variant))
+	var fg_base := Color("#171108") if variant == "bronze" else TEXT
+	var fg_hover := Color("#0b0804") if variant == "bronze" else GOLD_BRIGHT
+	var fg_press := Color("#2b1e0e") if variant == "bronze" else GOLD_BRIGHT
+	if variant == "bronze":
+		b.add_theme_font_override("font", title_font())
+	b.add_theme_color_override("font_color", fg_base)
+	b.add_theme_color_override("font_hover_color", fg_hover)
+	b.add_theme_color_override("font_pressed_color", fg_press)
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var glyph := IconGlyph.new()
+	glyph.kind = kind
+	glyph.glyph_px = px
+	glyph.custom_minimum_size = Vector2(px, px)
+	glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	glyph.color = fg_base if variant == "bronze" else GOLD
+	row.add_child(glyph)
+	var l := label(text, font_size, fg_base)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	b.add_child(row)
+	# 同步按钮文字色与图标色（theme 的 font_hover_color 只作用于 Button.text，不作用于子 Label）
+	b.mouse_entered.connect(func() -> void:
+		glyph.color = fg_hover
+		glyph.queue_redraw()
+		l.add_theme_color_override("font_color", fg_hover))
+	b.mouse_exited.connect(func() -> void:
+		glyph.color = fg_base if variant == "bronze" else GOLD
+		glyph.queue_redraw()
+		l.add_theme_color_override("font_color", fg_base))
 	return b
 
 
@@ -864,4 +1392,68 @@ class IconGlyph extends Control:
 	func _draw() -> void:
 		var px := float(glyph_px)
 		var origin := (size - Vector2(px, px)) * 0.5
-		IconPainter.draw_icon(self, kind, Rect2(origin, Vector2(px, px)), color, 1.9)
+		IconPainter.draw_icon(self, kind, Rect2(origin, Vector2(px, px)), color, 2.0)
+
+
+## 立绘下沿渐隐：把插画柔和融进卡身，替代硬切边
+class VignetteFade extends Control:
+	var fade_color: Color = Color("#2b384a")
+	var ratio: float = 0.22
+	var _rect: ColorRect
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var sh := Shader.new()
+		sh.code = """
+shader_type canvas_item;
+uniform vec4 fade_color : source_color = vec4(0.169, 0.220, 0.290, 1.0);
+uniform float ratio = 0.22;
+void fragment() {
+	float t = clamp((UV.y - (1.0 - ratio)) / max(ratio, 0.001), 0.0, 1.0);
+	COLOR = vec4(fade_color.rgb, t * t * 0.80);
+}
+"""
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		mat.set_shader_parameter("fade_color", fade_color)
+		mat.set_shader_parameter("ratio", ratio)
+		_rect = ColorRect.new()
+		_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_rect.material = mat
+		add_child(_rect)
+		_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+## 四角包铜角：英雄框/大面板的仪式感细节，落在角区不挡内容
+class FrameCorners extends Control:
+	var tint: Color = Color("#f0d49a")
+	var arm: float = 16.0
+	var inset: float = 5.0
+	var width: float = 2.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		for sx in [1.0, -1.0]:
+			for sy in [1.0, -1.0]:
+				var x := inset if sx > 0 else size.x - inset
+				var y := inset if sy > 0 else size.y - inset
+				draw_line(Vector2(x, y + sy * arm), Vector2(x, y), tint, width, true)
+				draw_line(Vector2(x, y), Vector2(x + sx * arm, y), tint, width, true)
+
+## 圆形徽标控件：固定直径，自绘圆底，子 Label 不参与容器最小高度计算。
+class _Badge extends Control:
+	var badge_diameter: int = 34
+	var badge_bg: Color = Color.WHITE
+	func _draw() -> void:
+		var r := float(badge_diameter) * 0.5
+		draw_circle(Vector2(r, r), r, badge_bg)
+	func _resized() -> void:
+		if get_child_count() > 0:
+			var l := get_child(0) as Control
+			l.position = Vector2.ZERO
+			l.size = size

@@ -250,13 +250,13 @@ func _render_countdown(left: float, budget_sec: float) -> void:
 	if is_instance_valid(_countdown_label):
 		_countdown_label.text = "%ds" % int(ceil(left))
 		_countdown_label.add_theme_color_override("font_color",
-				UI.CRIMSON if left <= 5.0 else
-				(Color("#e8a33d") if left <= 10.0 else UI.GOLD))
+				UI.BLOOD if left <= 5.0 else
+				(Color("#f0b64a") if left <= 10.0 else UI.GOLD))
 	if is_instance_valid(_fuse_bar):
 		_fuse_bar.value = clampf(left / maxf(budget_sec, 1.0), 0.0, 1.0)
 		if is_instance_valid(_fuse_fill):
 			_fuse_fill.bg_color = UI.CRIMSON if left <= 5.0 else \
-					(Color("#e8a33d") if left <= 10.0 else UI.GOLD)
+					(Color("#f0b64a") if left <= 10.0 else UI.GOLD)
 	if left > 5.0 and _countdown_pulsing:
 		_countdown_pulsing = false
 		if is_instance_valid(_pulse_tween):
@@ -523,7 +523,7 @@ func _midline() -> Control:
 	var row := UI.hbox(10)
 	bar.add_child(row)
 
-	_turn_counter = UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
+	_turn_counter = UI.label("", UI.FS_SMALL, UI.TEXT)
 	_turn_counter.custom_minimum_size = Vector2(64, 0)
 	row.add_child(_turn_counter)
 
@@ -550,7 +550,7 @@ func _midline() -> Control:
 	_fuse_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fuse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fuse_bg := StyleBoxFlat.new()
-	fuse_bg.bg_color = Color("#121c28")
+	fuse_bg.bg_color = Color("#38465a")
 	fuse_bg.set_corner_radius_all(4)
 	_fuse_bar.add_theme_stylebox_override("background", fuse_bg)
 	_fuse_fill = StyleBoxFlat.new()
@@ -559,7 +559,7 @@ func _midline() -> Control:
 	_fuse_bar.add_theme_stylebox_override("fill", _fuse_fill)
 	row.add_child(_fuse_bar)
 
-	_hint = UI.label("", UI.FS_SMALL, UI.TEXT_DIM)
+	_hint = UI.label("", UI.FS_SMALL, UI.TEXT)
 	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hint.custom_minimum_size = Vector2(0, 0)
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -601,29 +601,29 @@ func _bottom_bar() -> Control:
 	_power_btn.add_theme_color_override("font_color", UI.GOLD)
 	_power_btn.add_theme_color_override("font_hover_color", Color(1.15, 1.08, 0.9))
 	_power_btn.add_theme_color_override("font_pressed_color", Color(0.9, 0.85, 0.7))
-	_power_btn.add_theme_color_override("font_disabled_color", Color(UI.GOLD, 0.35))
+	_power_btn.add_theme_color_override("font_disabled_color", Color(UI.GOLD_BRIGHT, 0.62))
 	_power_btn.pressed.connect(_on_hero_power)
 	UI.wire_click(_power_btn)
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color("#17324a")
+	psb.bg_color = Color("#264f73")
 	psb.border_color = UI.GOLD
 	psb.set_border_width_all(2)
 	psb.set_corner_radius_all(26)
 	_power_btn.add_theme_stylebox_override("normal", psb)
 	var psb_h := psb.duplicate()
-	psb_h.bg_color = Color("#1e4160")
+	psb_h.bg_color = Color("#2e638c")
 	_power_btn.add_theme_stylebox_override("hover", psb_h)
 	var psb_p := psb.duplicate()
-	psb_p.bg_color = Color("#122538")
+	psb_p.bg_color = Color("#1d3f5c")
 	_power_btn.add_theme_stylebox_override("pressed", psb_p)
 	var psb_d := psb.duplicate()
-	psb_d.bg_color = Color("#0f1d2c")
-	psb_d.border_color = Color(UI.GOLD, 0.3)
+	psb_d.bg_color = Color("#2c3e50")
+	psb_d.border_color = Color(UI.GOLD, 0.45)
 	_power_btn.add_theme_stylebox_override("disabled", psb_d)
 	# 费用水晶角标
 	var pbadge := Panel.new()
 	pbadge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pbadge.add_theme_stylebox_override("panel", UI.stylebox(Color("#2f6f9e"), 10, Color("#9cc4e0"), 1, 0))
+	pbadge.add_theme_stylebox_override("panel", UI.stylebox(Color("#3d85ba"), 10, Color("#b4d9f5"), 1, 0))
 	pbadge.custom_minimum_size = Vector2(20, 20)
 	pbadge.size = Vector2(20, 20)
 	pbadge.position = Vector2(52 - 16, -5)
@@ -843,9 +843,9 @@ func _confirm_exit() -> void:
 func _make_zone() -> PanelContainer:
 	var zone := PanelContainer.new()
 	zone.set_script(preload("res://scripts/ui/battle_zone.gd"))
-	# 战场底：半透明深墨压住背景城楼，边线提亮到看得见，卡面才有「落在战场上」的清晰层级
-	zone.add_theme_stylebox_override("panel", UI.stylebox(Color(0.035, 0.05, 0.075, 0.5), 12,
-			Color(UI.GOLD, 0.22), 1, 4))
+	# 战场底：浅墨半透明槽 + 暖金细边，既看得见战场落点边界，又让背景水彩透出来
+	zone.add_theme_stylebox_override("panel", UI.stylebox(Color(0.14, 0.18, 0.24, 0.36), 12,
+			Color(UI.GOLD, 0.32), 1, 4))
 	zone.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	zone.custom_minimum_size = Vector2(0, 140)
 	var row := HBoxContainer.new()
@@ -1307,7 +1307,7 @@ func _turn_banner(mine: bool) -> void:
 	box.custom_minimum_size = Vector2(w, 62)
 	box.size = Vector2(w, 62)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.07, 0.10, 0.93)
+	sb.bg_color = Color(0.18, 0.23, 0.30, 0.96)
 	sb.border_color = accent
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(10)
@@ -1667,7 +1667,7 @@ func _fill_hero_panel(box: VBoxContainer, p: PlayerState, mine: bool) -> void:
 	# 昵称：对手＝本局随机匿名昵称（联机为「对手」）；我方＝账号昵称，没有就显示「你」
 	var nick_text := _opp_nick if not mine else (Api.player_name if Api.player_name != "" else Locale.t("common.you", {}, "你"))
 	if nick_text != "":
-		var nick_l := UI.label("· " + nick_text, UI.FS_TINY, UI.TEXT_DIM)
+		var nick_l := UI.label("· " + nick_text, UI.FS_TINY, UI.TEXT)
 		nick_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		nick_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		name_line.add_child(nick_l)
@@ -1741,11 +1741,11 @@ func _mana_pips(p: PlayerState) -> Control:
 	pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	for i in BattleRules.MAX_MANA:
 		var pip := Panel.new()
-		var col := Color("#1b2733")
+		var col := Color("#3a485c")
 		if i < p.mana:
-			col = Color("#4a9dd6")
+			col = Color("#63b8f5")
 		elif i < p.max_mana:
-			col = Color("#1c3a52")
+			col = Color("#335a78")
 		pip.add_theme_stylebox_override("panel", UI.stylebox(col, UI.R_SM))
 		pip.custom_minimum_size = Vector2(10, 8)
 		pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER

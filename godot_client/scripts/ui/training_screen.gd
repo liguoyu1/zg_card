@@ -41,7 +41,7 @@ func _build() -> void:
 
 
 func _basic_entry() -> Control:
-	var panel := UI.panel(Color("#14202e"), 12, Color("#2f4a66"))
+	var panel := UI.panel(Color("#293a4d"), 12, Color("#4a6d91"))
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var row := UI.hbox(14)
