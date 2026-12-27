@@ -983,20 +983,22 @@ func _test_screens() -> void:
 	# 主菜单要能跳进元系统各页
 	var menu: Node = load("res://scenes/main_menu.tscn").instantiate()
 	add_child(menu)
-	# 主将区（立绘 + 文字）整块可点进选将页换将。
-	# 这里验的是真实控件状态：鼠标事件能落到它身上、指针变成手型、
-	# gui_input 上真的挂了处理器 —— 光有代码不算，得挂上。
-	for which in ["_art_frame", "_hero_info_box"]:
-		var reg: Control = menu.get(which)
-		check(reg != null, "主页缺 %s，换将入口接不上" % which)
-		if reg == null:
-			continue
-		check(reg.mouse_filter == Control.MOUSE_FILTER_STOP,
-				"%s 必须接收鼠标事件，实际 filter=%d" % [which, reg.mouse_filter])
-		check(reg.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND,
-				"%s 应显示手型指针（否则玩家不知道能点）" % which)
-		check(reg.gui_input.get_connections().size() > 0,
-				"%s 没有挂点击处理器" % which)
+	# 主页英雄台：至少两个人像，每个人像整块可点进选将页。
+	# 验的是真实控件状态：接收鼠标、手型指针、gui_input 挂了处理器。
+	var figs: Array = menu.get("_figures")
+	check(figs is Array and figs.size() >= 2, "主页英雄台至少要有 2 个人像")
+	if figs is Array:
+		for f in figs:
+			var reg: Control = f.get("node")
+			check(reg != null, "英雄台人像节点丢了")
+			if reg == null:
+				continue
+			check(reg.mouse_filter == Control.MOUSE_FILTER_STOP,
+					"人像必须接收鼠标事件，实际 filter=%d" % reg.mouse_filter)
+			check(reg.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND,
+					"人像应显示手型指针（否则玩家不知道能点）")
+			check(reg.gui_input.get_connections().size() > 0,
+					"人像没有挂点击处理器")
 	var labels := ""
 	for b in _buttons(menu):
 		labels += b.text + "|"

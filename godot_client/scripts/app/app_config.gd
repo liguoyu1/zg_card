@@ -24,6 +24,7 @@ const SCENE_DECK_EDITOR := "res://scenes/deck_editor.tscn"
 const SCENE_TRAINING := "res://scenes/training.tscn"
 const SCENE_BASIC_CARD := "res://scenes/basic_card.tscn"
 const SCENE_HERO_STATS := "res://scenes/hero_stats.tscn"
+const SCENE_HERO_LIBRARY := "res://scenes/hero_library.tscn"
 const SCENE_LEGAL := "res://scenes/legal.tscn"
 const SCENE_TRANSACTIONS := "res://scenes/transactions.tscn"
 

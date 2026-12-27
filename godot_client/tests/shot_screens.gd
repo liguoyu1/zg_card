@@ -24,6 +24,7 @@ const SCREENS := {
 	"settings": "res://scenes/settings.tscn",
 	"basic_card": "res://scenes/basic_card.tscn",
 	"hero_stats": "res://scenes/hero_stats.tscn",
+	"hero_library": "res://scenes/hero_library.tscn",
 	"legal": "res://scenes/legal.tscn",
 	"battle": "res://scenes/battle.tscn",
 }

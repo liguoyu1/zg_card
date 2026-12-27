@@ -190,6 +190,71 @@ static func _paths(kind: String) -> Array:
 				["c", [Vector2(12, 12), 7.4, -PI * 0.5, PI * 0.5, 20]],
 				["c", [Vector2(12, 12), 7.4, PI * 0.5, PI * 1.5, 20]],
 			]
+		"sword":
+			# 主行动「对战」：斜置长剑 + 十字护手
+			return [
+				["l", [Vector2(5, 19), Vector2(18, 6)]],
+				["p", [Vector2(18, 6), Vector2(18, 10)]],
+				["l", [Vector2(14, 6), Vector2(18, 6)]],
+				["l", [Vector2(6, 13), Vector2(11, 18)]],
+				["d", [Vector2(4.5, 19.5), 1.5]],
+			]
+		"link":
+			# 联机 PK：两枚链环相扣
+			return [
+				["c", [Vector2(9, 12), 3.8, 0.0, TAU, 24]],
+				["c", [Vector2(15, 12), 3.8, 0.0, TAU, 24]],
+				["l", [Vector2(10.4, 12), Vector2(13.6, 12)]],
+			]
+		"close":
+			return [
+				["l", [Vector2(6, 6), Vector2(18, 18)]],
+				["l", [Vector2(18, 6), Vector2(6, 18)]],
+			]
+		"check":
+			return [
+				["p", [Vector2(4, 12.5), Vector2(9.5, 18), Vector2(20, 6)]],
+			]
+		"bell":
+			# 公告铃：钟身折线 + 底沿横线 + 钟舌
+			return [
+				["p", [Vector2(6, 16), Vector2(7, 13), Vector2(7, 10),
+						Vector2(8, 7.5), Vector2(10, 5.5), Vector2(12, 5),
+						Vector2(14, 5.5), Vector2(16, 7.5), Vector2(17, 10),
+						Vector2(17, 13), Vector2(18, 16), Vector2(6, 16)]],
+				["l", [Vector2(10, 19), Vector2(14, 19)]],
+			]
+		"plus":
+			return [
+				["l", [Vector2(12, 5), Vector2(12, 19)]],
+				["l", [Vector2(5, 12), Vector2(19, 12)]],
+			]
+		"back":
+			return [
+				["p", [Vector2(14, 5), Vector2(7, 12), Vector2(14, 19)]],
+			]
+		"lock":
+			return [
+				["r", [Vector2(6, 11), Vector2(12, 9)]],
+				["c", [Vector2(12, 10.5), 3.2, PI, TAU, 18]],
+				["d", [Vector2(12, 15), 1.0]],
+			]
+		"gift":
+			return [
+				["r", [Vector2(5, 10), Vector2(14, 10)]],
+				["l", [Vector2(4, 7), Vector2(20, 7)]],
+				["l", [Vector2(12, 7), Vector2(12, 20)]],
+				["c", [Vector2(9, 5), 2.0, PI, TAU, 14]],
+				["c", [Vector2(15, 5), 2.0, PI, TAU, 14]],
+			]
+		"exit":
+			# 门框 + 向外箭头：通用「退出应用」语义
+			return [
+				["l", [Vector2(10, 4), Vector2(5, 4), Vector2(5, 20), Vector2(10, 20)]],
+				["l", [Vector2(11, 12), Vector2(20, 12)]],
+				["l", [Vector2(16, 8), Vector2(20, 12)]],
+				["l", [Vector2(16, 16), Vector2(20, 12)]],
+			]
 		_:
 			# 未知名字不画方框（方框会被误读成乱码），留空由调用方给文字兜底
 			return []

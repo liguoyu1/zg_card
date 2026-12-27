@@ -111,6 +111,8 @@ func _path_for(screen: String) -> String:
 			return AppConfig.SCENE_BASIC_CARD
 		"hero_stats":
 			return AppConfig.SCENE_HERO_STATS
+		"hero_library":
+			return AppConfig.SCENE_HERO_LIBRARY
 		"legal", "terms", "privacy":
 			return AppConfig.SCENE_LEGAL
 		"transactions":

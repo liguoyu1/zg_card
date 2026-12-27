@@ -187,6 +187,19 @@ func hero_texture(hero_id: String) -> Texture2D:
 	return _texture(rel)
 
 
+## 抠好的透明底立绘（assets/art/heroes_cut/<stem>.webp，由
+## tools/cut_hero_portraits.py 批量生成）。缺文件时回落到带背景的原图，
+## 保证新加的立绘不会因为还没抠图就变成空白。
+func hero_cut_texture(hero_id: String) -> Texture2D:
+	var rel := str(_hero_image_map.get(hero_id, ""))
+	if rel == "":
+		return null
+	var cut := "heroes_cut/%s" % rel.get_file()
+	if ResourceLoader.exists(ART_ROOT + cut):
+		return _texture(cut)
+	return _texture(rel)
+
+
 func has_card_art(base_id: String) -> bool:
 	return _image_map.has(base_id)
 
@@ -207,7 +220,10 @@ var _warm_queue: Array = []
 func _warm_next() -> void:
 	if _warm_queue.is_empty():
 		# 数据表在 autoload _ready 里已同步加载完，这里只剩贴图
-		_warm_queue = _hero_image_map.values()
+		# 首页英雄台先要 3 张抠图，排在最前面，避免首屏人物空一拍才出现
+		for rel in _hero_image_map.values():
+			_warm_queue.append("heroes_cut/%s" % str(rel).get_file())
+		_warm_queue.append_array(_hero_image_map.values())
 		_warm_queue.append_array(_image_map.values())
 		if _warm_queue.is_empty():
 			_warming = false

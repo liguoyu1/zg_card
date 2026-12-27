@@ -45,6 +45,14 @@ func _build() -> void:
 	_render_limit = _page_size()
 	var topbar_row := topbar(Locale.t("card_library.title", {}, "Card Library"))
 	content.add_child(topbar_row)
+	# 英雄库入口：英雄级信息（职阶 / 血量 / 英雄技能 / 生平）不占首页，
+	# 统一收在这张图鉴里，和卡牌并列成一个子库。
+	var hero_lib := UI.pill_button(Locale.t("hero_library.title", {}, "Hero Library"),
+			UI.FS_SMALL)
+	hero_lib.custom_minimum_size = Vector2(0, UI.touch_min_h(40))
+	hero_lib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hero_lib.pressed.connect(func() -> void: Router.go("hero_library"))
+	topbar_row.add_child(hero_lib)
 
 	# 筛选区 + 网格 + 详情在竖屏下合计 > 960；整页纵向滚动，
 	# 避免详情面板和底部操作按钮被顶出视口。

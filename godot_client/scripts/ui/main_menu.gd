@@ -1,24 +1,24 @@
-## 主菜单：主将 + 主行动 + 系统入口。
+## 主菜单：英雄台 + 主行动 + 系统入口。
 ##
-## 布局按「一屏装完」排：
-##   顶栏 46 / 公告 32（可选）/ 主体（吃满剩余）/ 底注 16
-## 主体左栏是主将，右栏是行动区。立绘宽高由左栏可用高度反算，锁死 2:3，
-## 所以窗口变高只会整体变大，不会把人物裁成竖条；入口网格固定 5 行，
-## 剩下的高度交给弹性空白 —— 任何尺寸下页面都不会把底部顶出视口。
+## 信息架构（用户 2026-12-27 定）：首页只放「进场要用的东西」——
+##   左上：我（头像 / 名字 / 段位）与金币钻石，点进账户页
+##   右上：公告铃 / 签到 / 设置 / 更多（更多里有退出）
+##   中央：2–3 个透明底立绘，中间是当前主将，点任意人像进选将
+##   右下：开始对战 / 在线 PK 两个大按钮，下面一排小图标次级入口
+## 场次胜率归成就页、战令归商店、卡组归卡牌库，首页不再重复一遍。
 extends ScreenBase
 
-const SIDE_W := 396
+## 行动列宽：只装两个大按钮与一排小图标，不需要更宽
+const SIDE_W := 300
 const GRID_ROW := 44
 
-var _hero_panel: PanelContainer = null
-## 主将文字区（立绘旁边那块），整块可点进选将页换将
-var _hero_info_box: Control = null
-var _hero_shortcut_wired := false
-var _art_frame: PanelContainer = null
-var _art_tex: TextureRect = null
-var _stats_node: Control = null
-var _news_more: LinkButton = null
 var _hero: HeroData = null
+## 英雄台上的人像：[{node, holder, main, hero}]，供尺寸反算与测试核对
+var _figures: Array = []
+var _stage_row: HBoxContainer = null
+var _news_icon: Button = null
+var _checkin_icon: Button = null
+var _news_more: LinkButton = null
 var _news_label: Label = null
 var _announce_bar: PanelContainer = null
 var _news_items: Array = []
@@ -146,13 +146,12 @@ func _build() -> void:
 		var all := Database.all_heroes()
 		_hero = all[0] if not all.is_empty() else null
 
-	content.add_theme_constant_override("separation", 12)
+	content.add_theme_constant_override("separation", 10)
 	content.add_child(_header(narrow))
 	if narrow:
 		content.add_child(_narrow_body())
 	else:
 		content.add_child(_wide_body())
-	content.add_child(_announcement_bar())
 	_load_news()
 	# 换周后第一次进主页弹一次「本周试用卡牌」（源端 _checkWeeklyTrial）。
 	# 延后一帧：等本帧布局完成再叠弹窗，否则居中面板会按 0 尺寸居中
@@ -160,121 +159,128 @@ func _build() -> void:
 
 
 func _wide_body() -> Control:
-	# 宽屏两栏比设计高 720 还高 58px（立绘 616 + 顶栏 + 边距），
-	# 直接塞进 VBox 会被裁掉底部统计卡；这里给一层纵向滚动兜住矮屏与横屏手机。
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	var body := UI.hbox(16)
+	# 左：英雄台吃满剩余宽度；右：一条窄行动列。不做两栏等高板面。
+	var body := UI.hbox(18)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(_stage_panel())
-	body.add_child(_action_panel())
-	scroll.add_child(body)
-	return scroll
+	body.add_child(_hero_stage(false))
+	body.add_child(_action_panel(false))
+	return body
 
 
 func _narrow_body() -> Control:
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	# 竖屏也不套滚动容器：人像要吃掉剩余高度，滚动容器只会把它压到最小尺寸，
+	# 底下留出一大片空白（用户看到的「中间空一块」）。
 	var col := UI.vbox(12)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(col)
-	col.add_child(_stage_panel(true))
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# 人像块高度是算出来的定值，剩下的高度在「人物之上」与「人物之下」两次分配，
+	# 人物就落在画面中部偏上，既不顶天，也把底部留给主按钮。
+	var top_gap := Control.new()
+	top_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	top_gap.size_flags_stretch_ratio = 1.0
+	top_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top_gap)
+	col.add_child(_hero_stage(true))
+	var bottom_gap := Control.new()
+	bottom_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bottom_gap.size_flags_stretch_ratio = 0.8
+	bottom_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(bottom_gap)
 	col.add_child(_action_panel(true))
-	return scroll
+	return col
 
 
 # ── 顶栏 ───────────────────────────────────────────────────
+## 左上是我：头像 / 名字 / 段位 + 金币钻石（用户级信息都收在这一簇，点进账户页）。
+## 右上全是系统入口：公告铃 / 签到礼盒 / 设置齿轮 / 更多。
 
 func _header(narrow: bool) -> Control:
 	if narrow:
 		return _header_narrow()
-
-	var head := UI.hbox(14)
-	head.custom_minimum_size = Vector2(0, 46)
-
-	var brand := UI.vbox(0)
-	brand.add_theme_constant_override("separation", 1)
-	# 源端首页顶部是「战国卡牌」大字 + 英文副标题两行，之前只放了副标题当主标题
-	var t := UI.title(Locale.t("home.title", {}, "Warring States Card"), UI.FS_H2, UI.GOLD)
-	t.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
-	t.add_theme_constant_override("shadow_offset_x", 2)
-	t.add_theme_constant_override("shadow_offset_y", 2)
-	# 联机状态点跟在标题右侧（版本号只在 设置 → 关于 里出现）
-	var t_row := UI.hbox(8)
-	t_row.add_child(t)
-	var dot := _status_line()
-	if dot != null:
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		t_row.add_child(dot)
-	brand.add_child(t_row)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(brand)
-
+	var head := UI.hbox(10)
+	head.custom_minimum_size = Vector2(0, 56)
+	head.add_child(_player_chip())
 	head.add_child(_currency_bar())
-	# 顶栏只留：货币 + 账户 + 设置 + 更多（语言/沙盒测试收进设置页，不再堆在首页）
-	head.add_child(_account_btn())
+	head.add_child(_stretch())
+	head.add_child(_news_btn())
+	head.add_child(_checkin_btn())
 	head.add_child(_settings_btn())
 	head.add_child(_more_btn())
 	return head
 
 
 func _header_narrow() -> Control:
-	var head := UI.vbox(8)
-	var r1 := UI.hbox(10)
-	var brand := UI.vbox(0)
-	brand.add_theme_constant_override("separation", 1)
-	brand.add_child(UI.title(Locale.t("home.title", {}, "Warring States Card"), 22, UI.GOLD))
-	var narrow_dot := _status_line()
-	if narrow_dot != null:
-		brand.add_child(narrow_dot)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r1.add_child(brand)
+	var head := UI.vbox(6)
+	var r1 := UI.hbox(8)
+	r1.add_child(_player_chip())
+	r1.add_child(_stretch())
 	r1.add_child(_settings_btn())
+	r1.add_child(_more_btn())
 	head.add_child(r1)
-
 	var r2 := UI.hbox(8)
 	r2.add_child(_currency_bar())
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	r2.add_child(spacer)
-	var acc := _account_btn()
-	acc.custom_minimum_size = Vector2(110, 44)
-	r2.add_child(acc)
-	r2.add_child(_more_btn())
+	r2.add_child(_stretch())
+	r2.add_child(_news_btn())
+	r2.add_child(_checkin_btn())
 	head.add_child(r2)
 	return head
 
 
-func _account_btn() -> Button:
-	var account_text := Api.player_name if Api.has_account() and Api.player_name != "" \
-			else Locale.t("auth.login", {}, "Login")
-	# 顶栏这一排都是轻量控件：账户不要再做成一块大白胶囊
-	var b := UI.button(account_text, UI.FS_SMALL)
-	b.custom_minimum_size = Vector2(104, 38)
-	b.clip_text = true
-	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b.pressed.connect(func() -> void: Router.go("account", {"mode": "login"}))
-	return b
+## 玩家簇：圆头像 + 名字 + 段位小字，点一下进账户页看详情（不在这里堆统计）。
+func _player_chip() -> Control:
+	# 根部必须是按内容算宽的容器：外层用绝对定位的话，父 HBox 只会给它 0 宽，
+	# 名字和右边的货币会叠在一起。
+	var row := UI.hbox(10)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var signed_in := Api.has_account() and Api.player_name != ""
+	var shown := Api.player_name if signed_in else Locale.t("auth.login", {}, "Login")
+	row.add_child(_avatar_disc(shown.substr(0, 1).to_upper()))
+
+	var col := UI.vbox(0)
+	col.add_theme_constant_override("separation", 0)
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var name_l := UI.label(shown, UI.FS_BODY, UI.TEXT if signed_in else UI.GOLD_BRIGHT)
+	name_l.clip_text = true
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(name_l)
+	var sub := UI.label(_rank_text() if signed_in else Locale.t("home.guest_hint", {}, "Guest mode"),
+			UI.FS_TINY, UI.TEXT_DIM)
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(sub)
+	row.add_child(col)
+
+	_make_clickable(row, func() -> void: Router.go("account", {"mode": "login"}))
+	return row
+
+
+func _avatar_disc(text: String, px: int = 36) -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(px, px)
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var disc := PanelContainer.new()
+	disc.add_theme_stylebox_override("panel",
+			UI.stylebox(Color(UI.GOLD, 0.14), int(px * 0.5), Color(UI.GOLD, 0.5), 1, 0))
+	disc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UI.label(text, UI.FS_SMALL, UI.GOLD_BRIGHT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disc.add_child(l)
+	holder.add_child(disc)
+	return holder
 
 
 ## 设置只留齿轮：文字按钮和玩家名挤在一起，看起来像两个输入框
 func _settings_btn() -> Button:
-	# 齿轮也从字符换成线条图标：字符 ⚙ 走符号回退字体，渲染粗细与线条图标不一致
 	var b := UI.icon_button("settings", 20, Locale.t("general.settings", {}, "Settings"))
 	b.pressed.connect(func() -> void: Router.go("settings"))
 	return b
 
-
-## 顶栏只留联机状态点。版本号统一收在「设置 → 关于」，首页不再重复显示。
 func _status_line() -> Control:
 	# 离线不画：首页只需要「在线」这一个正向信号，故障细节归设置页
 	if not Api.online:
@@ -289,40 +295,19 @@ func _status_line() -> Control:
 
 
 ## 底部系统公告条（对齐源端 AnnouncementBar：独立一条，有则显示、无则整条隐藏）
-func _announcement_bar() -> Control:
-	var bar := UI.bare(0)
-	bar.name = "AnnouncementBar"
-	bar.custom_minimum_size = Vector2(0, 38)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.visible = false
-	_announce_bar = bar
+## 公告与签到都收成小图标：首页不再有一条占满宽度的通告带。
+func _news_btn() -> Button:
+	var b := UI.icon_button("bell", 20, Locale.t("home.announce", {}, "News"))
+	_news_icon = b
+	b.pressed.connect(_show_news)
+	return b
 
-	var row := UI.hbox(8)
-	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.add_child(row)
-	var mark := UI.label("公告", UI.FS_TINY, UI.GOLD_DIM)
-	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(mark)
 
-	_news_label = UI.label("", UI.FS_TINY, UI.TEXT)
-	_news_label.clip_text = true
-	_news_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_news_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_news_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(_news_label)
-
-	_news_more = LinkButton.new()
-	_news_more.text = "▸"
-	_news_more.focus_mode = Control.FOCUS_NONE
-	_news_more.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_news_more.add_theme_font_size_override("font_size", UI.FS_TINY)
-	_news_more.add_theme_color_override("font_color", UI.GOLD_DIM)
-	_news_more.add_theme_color_override("font_hover_color", UI.GOLD)
-	_news_more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_news_more.pressed.connect(_show_news)
-	row.add_child(_news_more)
-	return bar
-
+func _checkin_btn() -> Button:
+	var b := UI.icon_button("gift", 20, Locale.t("home.btn_checkin", {}, "Check in"))
+	_checkin_icon = b
+	b.pressed.connect(func() -> void: _do_checkin(b))
+	return b
 
 func _currency_bar() -> Control:
 	var row := UI.hbox(8)
@@ -356,330 +341,263 @@ func _paint_currency(g: int, m: int, d: int) -> void:
 
 # ── 主将 ───────────────────────────────────────────────────
 
-func _stage_panel(narrow: bool = false) -> Control:
-	# 主将区不要底板：立绘、名字、技能直接立在战场图上，整页才是一幅画面
-	_hero_panel = UI.bare(0)
-	_hero_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hero_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if narrow else Control.SIZE_EXPAND_FILL
+# ── 英雄台 ──────────────────────────────────────────────────
+## 主页只放「人」：2–3 个透明底立绘立在战场画面上，中间那位是当前主将。
+## 段位、场次、战令这些用户级信息不放在首页——它们分别归账户页、成就页、商店。
 
-	var col := UI.vbox(10)
-	_hero_panel.add_child(col)
+func _hero_stage(narrow: bool = false) -> Control:
+	var p := UI.bare(0)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.size_flags_vertical = Control.SIZE_SHRINK_END if narrow else Control.SIZE_EXPAND_FILL
+	p.clip_contents = false
+	# 地光：底沿一团很淡的暖光。人物原画偏暗，直接立在暗背景上会糊成剪影；
+	# 一层 16% 的暖色径向光既不改变背景画面，又能把人从背景里托出来。
+	var glow := ColorRect.new()
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.material = _stage_glow_material()
+	p.add_child(glow)
+	var col := UI.vbox(0)
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(col)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(row)
+	# 人像脚底与名字都贴在舞台底线上，再留 22px 天头，否则最后一行的副标题
+	# 会被视口下沿吃掉（实测 1280×720 下「兵家 · 卫」正好被切一半）。
+	col.add_child(UI.vspace(22))
+	_stage_row = row
+
+	_figures.clear()
+	for h in _stage_heroes():
+		if h == null:
+			continue
+		var is_main: bool = _hero != null and h.id == _hero.id
+		row.add_child(_hero_figure(h, is_main, narrow))
 
 	if narrow:
-		# 单列：先立绘（按宽度算高），再信息
-		col.add_child(_art_frame_new(true))
-		_hero_info_box = _hero_info(true)
-		col.add_child(_hero_info_box)
+		_apply_stage_size(true)
+		if not get_viewport().size_changed.is_connected(_fit_stage_narrow):
+			get_viewport().size_changed.connect(_fit_stage_narrow)
 	else:
-		var row := UI.hbox(20)
-		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		row.add_child(_art_frame_new(false))
-		_hero_info_box = _hero_info(false)
-		row.add_child(_hero_info_box)
-		col.add_child(row)
-	_wire_hero_shortcut()
-
-	col.add_child(UI.hsep(1, UI.HAIRLINE))
-	_stats_node = _stats_row()
-	col.add_child(_stats_node)
-
-	if not narrow:
-		get_viewport().size_changed.connect(_fit_art)
-		_fit_art.call_deferred()
-	return _hero_panel
+		_apply_stage_size(false)
+		if not get_viewport().size_changed.is_connected(_fit_stage):
+			get_viewport().size_changed.connect(_fit_stage)
+	return p
 
 
-## 主将区（立绘 + 文字）点击 → 选将页换将。
-##
-## 立绘是 PanelContainer、文字区是 VBox，两者内部还有一堆子容器；
-## 子容器默认 MOUSE_FILTER_STOP 会把点击吃掉，所以要把它们改成 PASS
-## 让事件冒到根节点，由根节点统一处理。内嵌的 BaseButton（如果有）保持原样，
-## 它们自己消费点击，不能抢。
-func _wire_hero_shortcut() -> void:
-	if _hero_shortcut_wired:
+## 台上站谁：当前主将在中间，两侧各取一名同库英雄（不再露整套图鉴）。
+func _stage_heroes() -> Array:
+	var all := Database.all_heroes()
+	if all.is_empty():
+		return []
+	if _hero == null:
+		return [null, all[0], null] if all.size() == 1 else [all[0], all[1], null]
+	var others: Array = []
+	for h in all:
+		if h != null and h.id != _hero.id:
+			others.append(h)
+	if others.size() >= 2:
+		return [others[0], _hero, others[1]]
+	if others.size() == 1:
+		return [others[0], _hero, null]
+	return [null, _hero, null]
+
+
+func _fit_stage() -> void:
+	_apply_stage_size(false)
+
+
+func _fit_stage_narrow() -> void:
+	_apply_stage_size(true)
+
+
+## 人像高度按视口反算，锁立绘原始比例（341×512）；侧翼比主将矮 26%。
+func _apply_stage_size(narrow: bool) -> void:
+	if _figures.is_empty():
 		return
-	_hero_shortcut_wired = true
-	var go := func() -> void: Router.go("hero_select")
-	for c in [_art_frame, _hero_info_box]:
-		if c is Control:
-			_make_clickable(c as Control, go)
+	var vp := get_viewport_rect().size
+	var top := 470.0 if narrow else 200.0
+	var ratio := 0.92 if narrow else 0.95
+	var cap := 700.0 if narrow else 540.0
+	var h := clampf((vp.y - top) * ratio, 220.0, cap)
+	# 侧翼比例：竖屏并排放不下三个人，让两侧往中间叠一点（舞台纵深），
+	# 中间那位才能画得够大。宽屏留 6px 缝，不叠。
+	var side_ratio := 0.72 if narrow else 0.74
+	var overlap := 0.20 if narrow else 0.0
+	# 可用宽必须按 ScreenBase 的实际边距算：带左侧导航栏时左内边距是
+	# 「安全距 + 导航栏宽 + 12」≈159，不是猜的 120；少算就会把行动列顶出右边界。
+	var side_w := 0.0 if narrow else float(SIDE_W) + 18.0
+	var pad_l := 24.0
+	var pad_r := 24.0
+	if _margin != null:
+		pad_l = float(_margin.get_theme_constant("margin_left"))
+		pad_r = float(_margin.get_theme_constant("margin_right"))
+	if narrow:
+		pad_l = 40.0
+		pad_r = 40.0
+	var avail_w: float = maxf(240.0, vp.x - pad_l - pad_r - side_w)
+	# 立绘已按 alpha 裁到人物本身，图的高 = 人物的像素高。框按「图真实比例」定尺寸，
+	# 三个人物按同一 h 缩放 → 视觉身高一致，脚底也都踩在框底，名字才能对齐。
+	# 宽图（坐姿、横向构图）不能被当成竖图铺满，否则总宽会失控。
+	var widths: Array = []
+	var side_sum := 0.0
+	for f in _figures:
+		var w := (h if bool(f["main"]) else h * side_ratio) * _fig_aspect(f)
+		widths.append(w)
+		if not bool(f["main"]):
+			side_sum += w
+	# 叠合量按「两侧实际宽度之和」扣，不拿一个侧翼的比例去代表两个人；
+	# 逐个比例算，才能保证总宽正好落在可用宽内（之前两侧人像被屏幕边缘切掉）。
+	var total: float = (widths as Array).reduce(func(a, b): return a + b, 0.0) - side_sum * overlap
+	if total > avail_w and total > 0.0:
+		h *= avail_w / total
+	var sep := 6
+	if narrow and _figures.size() > 1:
+		sep = int(roundf(-side_sum * overlap / float(_figures.size() - 1)))
+	for i in _figures.size():
+		var f: Dictionary = _figures[i]
+		var main: bool = f["main"]
+		var fh := h if main else h * side_ratio
+		var fw := fh * _fig_aspect(f)
+		(f["holder"] as Control).custom_minimum_size = Vector2(roundf(fw), roundf(fh))
+	if _stage_row != null:
+		_stage_row.add_theme_constant_override("separation", sep)
 
-func _make_clickable(c: Control, action: Callable) -> void:
-	c.mouse_filter = Control.MOUSE_FILTER_STOP
-	c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_pass_mouse_to_parent(c)
-	if not c.gui_input.is_connected(action):
-		c.gui_input.connect(func(ev: InputEvent) -> void:
-			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				action.call())
 
-func _pass_mouse_to_parent(n: Node) -> void:
-	for ch in n.get_children():
-		if ch is BaseButton:
-			continue
-		if ch is Control:
-			(ch as Control).mouse_filter = Control.MOUSE_FILTER_PASS
-		_pass_mouse_to_parent(ch)
+func _fig_aspect(f: Dictionary) -> float:
+	var tex: Texture2D = f.get("tex")
+	if tex == null or tex.get_height() <= 0:
+		return 341.0 / 512.0
+	return float(tex.get_width()) / float(tex.get_height())
 
-## 立绘四边羽化：左右上各收 8–12%，底边收 20%，让图没有人造边界。
-static var _art_feather: ShaderMaterial = null
 
-func _art_feather_material() -> ShaderMaterial:
-	if _art_feather != null:
-		return _art_feather
+func _main_fig() -> Dictionary:
+	for f in _figures:
+		if bool(f["main"]):
+			return f
+	return {} if _figures.is_empty() else _figures[0]
+
+
+func _side_fig() -> Dictionary:
+	for f in _figures:
+		if not bool(f["main"]):
+			return f
+	return _main_fig()
+
+
+## 一个人像：立绘（透明底、底沿渐隐）+ 脚下名字。整块可点进选将页。
+func _hero_figure(h: HeroData, is_main: bool, narrow: bool = false) -> Control:
+	var fig := VBoxContainer.new()
+	fig.add_theme_constant_override("separation", 6)
+	# 宽屏：人像脚踩在舞台底线上；竖屏：上下留白均分，人像站在画面中部
+	fig.size_flags_vertical = Control.SIZE_SHRINK_END
+	fig.mouse_filter = Control.MOUSE_FILTER_STOP
+	fig.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(300, 400)
+	holder.size_flags_vertical = Control.SIZE_SHRINK_END
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fig.add_child(holder)
+
+	var art := TextureRect.new()
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.texture = Database.hero_cut_texture(h.id)
+	art.material = _cut_material()
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not is_main:
+		# 侧翼压暗一档：主次靠亮度与高度区分，不靠画框
+		art.modulate = Color(0.9, 0.92, 0.96, 0.86)
+	holder.add_child(art)
+
+	# 文字块固定 46 高、内部垂直居中：主将字大、侧翼字小，但名字中线在同一条线，
+	# 否则三个人像底对齐后名字会高低错开，看着像没排。
+	var text_box := Control.new()
+	text_box.custom_minimum_size = Vector2(0, 46)
+	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fig.add_child(text_box)
+	var tv := UI.vbox(2)
+	tv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_box.add_child(tv)
+
+	var name_l := UI.label(Locale.hero_name(h),
+			UI.FS_H3 if is_main else UI.FS_SMALL,
+			UI.GOLD_BRIGHT if is_main else UI.TEXT_DIM)
+	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(name_l)
+	var sub_text := ("%s · %s" % [Locale.class_name_of(h.class_id), Locale.hero_kingdom(h)]
+			if is_main else Locale.hero_kingdom(h))
+	var sub := UI.label(sub_text, UI.FS_TINY, UI.TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(sub)
+
+	fig.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			Router.go("hero_select"))
+	_figures.append({"node": fig, "holder": holder, "main": is_main,
+			"hero": h.id, "tex": art.texture})
+	return fig
+
+
+## 抠图人像的呈现：整体提亮一档（原画偏暗，深底上会糊），底沿 10% 淡出，
+## 让人像像站在画面外的地面上，而不是被裁断。
+static var _glow_mat: ShaderMaterial = null
+
+func _stage_glow_material() -> ShaderMaterial:
+	if _glow_mat != null:
+		return _glow_mat
 	var sh := Shader.new()
 	sh.code = """
 shader_type canvas_item;
-uniform float side = 0.085;
-uniform float top = 0.10;
-uniform float bottom = 0.18;
+void fragment() {
+	float d = distance(UV, vec2(0.5, 0.96));
+	float a = smoothstep(0.62, 0.0, d) * 0.17;
+	COLOR = vec4(0.99, 0.86, 0.64, a);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	_glow_mat = mat
+	return mat
+
+
+static var _cut_mat: ShaderMaterial = null
+
+func _cut_material() -> ShaderMaterial:
+	if _cut_mat != null:
+		return _cut_mat
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform float bright = 1.18;
+uniform float lift = 0.05;
+uniform float fade_bottom = 0.10;
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
-	float l = smoothstep(0.0, side, UV.x);
-	float r = smoothstep(0.0, side, 1.0 - UV.x);
-	float t = smoothstep(0.0, top, UV.y);
-	float b = smoothstep(0.0, bottom, 1.0 - UV.y);
-	c.a *= l * r * t * b;
+	c.rgb = clamp(c.rgb * bright + lift, 0.0, 1.0);
+	float t = clamp((UV.y - (1.0 - fade_bottom)) / max(fade_bottom, 0.001), 0.0, 1.0);
+	c.a *= 1.0 - t;
 	COLOR = c;
 }
 """
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
-	_art_feather = mat
+	_cut_mat = mat
 	return mat
-
-
-func _art_frame_new(narrow: bool) -> Control:
-	_art_frame = PanelContainer.new()
-	_art_frame.clip_contents = true
-	_art_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_art_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if narrow else Control.SIZE_SHRINK_BEGIN
-	var tint := UI.class_color(_hero.class_id) if _hero != null else UI.GOLD_DIM
-	# 立绘不要方框：一块底板 + 2px 描边正是用户说的「黑框」。
-	# 现在人像直接嵌在战场图上，只保留四角金角与下沿渐隐。
-	_art_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-
-	_art_tex = TextureRect.new()
-	if _hero != null:
-		var tex := Database.hero_texture(_hero.id)
-		if tex != null:
-			_art_tex.texture = tex
-	_art_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	# 窄屏用 contain：帧被压扁时整张立绘等比缩小，不会只剩上半身；
-	# 宽屏的帧本身按 2:3 反算，cover 才不会留边。
-	_art_tex.stretch_mode = (TextureRect.STRETCH_KEEP_ASPECT_CENTERED if narrow
-			else TextureRect.STRETCH_KEEP_ASPECT_COVERED)
-	_art_tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art_tex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 四边渐隐：立绘自己带浅色雾底，切在战场图上会显出一块「灰板」。
-	# 用 shader 把四周 alpha 衰减掉，人像直接融进背景，不再需要任何画框。
-	_art_tex.material = _art_feather_material()
-	_art_frame.add_child(_art_tex)
-
-	# 只留四角包铜角：有金属细节，但不是框
-	var corners := UI.FrameCorners.new()
-	corners.tint = UI.GOLD_BRIGHT
-	_art_frame.add_child(corners)
-
-	if narrow:
-		# 窄屏：限宽不限高，锁 2:3 后水平居中
-		_art_frame.custom_minimum_size = Vector2(320, 480)
-		get_viewport().size_changed.connect(_fit_art_narrow)
-		_fit_art_narrow.call_deferred()
-	return _art_frame
-
-
-## 宽屏：立绘按「视口预算」反算，锁 2:3。
-##
-## 不能拿面板实测高度来算——立绘一旦撑高面板，下一帧算出来的高度又更大，
-## 会把整页顶出视口（用户看到的底部被裁就是这个正反馈）。
-func _fit_art() -> void:
-	if _art_frame == null:
-		return
-	var vp := get_viewport_rect().size
-	# 上下边距 44 + 顶栏实测 68 + 一处 12 间距 + 底部公告条预留 72
-	# （公告条有没有内容要等接口回来才知道，这里按「有」来算：
-	#   宁可矮 20px，也不要一有公告就把底部统计卡推进滚动区）
-	var budget := vp.y - 44.0 - 81.0 - 12.0 - 72.0
-	# 面板内边距 36 + 分隔与间距 26 + 底部 4 个战绩格 86
-	var h := clampf(budget - 148.0, 200.0, 560.0)
-	var w := h * 2.0 / 3.0
-	# 左栏可用宽必须按 ScreenBase 实际给的边距算：带左侧导航栏时左内边距是
-	# 「安全距 + 导航栏宽 + 12」≈159，不是 30；再扣栏间距 16、右栏 SIDE_W、
-	# 左面板内边距 36、英雄信息列最小宽 280、列间距 24 与滚动条 12。
-	var pad_l := 30.0
-	var pad_r := 30.0
-	if _margin != null:
-		pad_l = float(_margin.get_theme_constant("margin_left"))
-		pad_r = float(_margin.get_theme_constant("margin_right"))
-	# 再留 24px 余量（滚动条 + 字体度量四舍五入）：1280×960 下实测差值 2px
-	var left_w: float = vp.x - pad_l - pad_r - 16.0 - float(SIDE_W) - 36.0 - 24.0
-	var max_w: float = maxf(160.0, left_w - 280.0 - 24.0)
-	if w > max_w:
-		w = max_w
-		h = w * 1.5
-	if absf(_art_frame.custom_minimum_size.x - w) > 1.0 \
-			or absf(_art_frame.custom_minimum_size.y - h) > 1.0:
-		_art_frame.custom_minimum_size = Vector2(roundf(w), roundf(h))
-
-
-## 窄屏：宽度上限 340，高度由 2:3 反算；不封顶高度，否则图会被横向裁掉脸
-func _fit_art_narrow() -> void:
-	if _art_frame == null:
-		return
-	var vp := get_viewport_rect().size
-	var w := clampf(vp.x - 60.0 - 36.0, 200.0, 340.0)
-	var h := w * 1.5
-	# 竖屏矮窗口：立绘最多占半屏，否则信息区整块被顶到屏幕外
-	var max_h := maxf(240.0, vp.y * 0.5)
-	if h > max_h:
-		h = max_h
-		w = h / 1.5
-	if absf(_art_frame.custom_minimum_size.x - w) > 1.0 \
-			or absf(_art_frame.custom_minimum_size.y - h) > 1.0:
-		_art_frame.custom_minimum_size = Vector2(roundf(w), roundf(h))
-
-
-func _hero_info(narrow_info: bool = false) -> Control:
-	var info := UI.vbox(5)
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if _hero == null:
-		info.add_child(UI.label("no hero data", UI.FS_BODY, UI.TEXT_DIM))
-		return info
-
-	var name_row := UI.hbox(10)
-	var hero_name := UI.title(Locale.hero_name(_hero), UI.FS_DISPLAY, UI.TEXT)
-	name_row.add_child(hero_name)
-	name_row.add_child(_stretch())
-	# 立绘和这块文字整块可点进选将页，得有个看得见的入口，
-	# 否则玩家不会知道主将卡能点（这一版之前点了没反应）。
-	var switch_hint := UI.label(Locale.t("home.switch_hero", {}, "Change") + " ›",
-			UI.FS_TINY, UI.GOLD_DIM)
-	UI.set_tip(switch_hint, Locale.t("home.switch_hero", {}, "Change"))
-	switch_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	name_row.add_child(switch_hint)
-	var hp := UI.label("⛨ %d" % _hero.health, UI.FS_SMALL, UI.BLOOD)
-	UI.set_tip(hp, Locale.t("hero_stats.health", {}, "Health"))
-	hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	name_row.add_child(hp)
-	info.add_child(name_row)
-
-	info.add_child(UI.label("%s   ·   %s" % [Locale.class_name_of(_hero.class_id),
-			Locale.hero_kingdom(_hero)], UI.FS_SMALL, UI.TEXT_DIM))
-
-	# 英雄技能：不要底，标题/技能名/描述三行直接排
-	var skill := UI.bare(0)
-	var sv := UI.vbox(2)
-	skill.add_child(sv)
-	sv.add_child(UI.label(Locale.t("hero_select.hero_power", {}, "Hero Power"),
-			UI.FS_TINY, UI.GOLD))
-	sv.add_child(UI.title(Locale.hero_power_name(_hero), UI.FS_H3, UI.GOLD))
-	var desc := UI.multiline_label(Locale.hero_power_desc(_hero), UI.FS_SMALL, UI.TEXT)
-	# 宽屏的 info 宽由父级 HBox 定（宽度本身又依赖内容），不给下限会被压成一字一行
-	desc.custom_minimum_size = Vector2(280 if not narrow_info else 0, 0)
-	sv.add_child(desc)
-	info.add_child(skill)
-
-	info.add_child(_rank_card())
-
-	var flavor_text := TextSanitizer.clean(
-			Locale.t("hero.%s.flavor" % _hero.id, {}, _hero.flavor))
-	if flavor_text != "":
-		var quote := UI.multiline_label("“" + flavor_text + "”", UI.FS_SMALL, UI.TEXT_DIM)
-		quote.custom_minimum_size = Vector2(280 if not narrow_info else 0, 0)
-		info.add_child(quote)
-
-	var recent := _recent_card()
-	if recent != null:
-		info.add_child(recent)
-
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info.add_child(gap)
-	return info
-
-
-## 段位卡：段位名 + 距下一段位的进度条
-func _rank_card() -> Control:
-	var p := UI.bare(0)
-	var v := UI.vbox(4)
-	p.add_child(v)
-	var head := UI.hbox(10)
-	head.add_child(UI.label(Locale.t("home.rank", {}, "Rank"), UI.FS_TINY, UI.GOLD))
-	var name_l := UI.label(_rank_text(), UI.FS_SMALL, UI.TEXT)
-	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_l)
-	v.add_child(head)
-
-	var cur: Dictionary = Meta.current_rank()
-	var cur_min := int(cur.get("min", 0))
-	var delta: int = Meta.rank_next_delta()
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(0, 8)
-	# 主题给 ProgressBar 的默认最小高度是 24，必须连样式一起换掉才压得下去
-	var bar_bg := UI.stylebox(Color(0.78, 0.80, 0.84, 0.16), 3, Color(0, 0, 0, 0), 0, 0)
-	bar_bg.content_margin_top = 0
-	bar_bg.content_margin_bottom = 0
-	bar.add_theme_stylebox_override("background", bar_bg)
-	var bar_fill := UI.stylebox(UI.GOLD_DIM, 4, Color(0, 0, 0, 0), 0, 0)
-	bar_fill.content_margin_top = 0
-	bar_fill.content_margin_bottom = 0
-	bar.add_theme_stylebox_override("fill", bar_fill)
-	bar.show_percentage = false
-	bar.max_value = 1.0
-	bar.step = 0.01
-	if delta <= 0:
-		bar.value = 1.0
-	else:
-		var span: int = max(1, (Meta.rating + delta) - cur_min)
-		bar.value = clamp(float(Meta.rating - cur_min) / float(span), 0.0, 1.0)
-	v.add_child(bar)
-
-	var hint := Locale.t("home.rank_capped", {}, "Top rank reached") if delta <= 0 \
-			else Locale.t("home.rank_next", {"points": str(delta)}, "%d points to the next rank")
-	v.add_child(UI.label(hint, UI.FS_TINY, UI.TEXT_DIM))
-	return p
-
-
-## 最近对局：最多 2 条；没打过就不占地方
-func _recent_card() -> Control:
-	var items: Array = Meta.history
-	if items.is_empty():
-		return null
-	var p := UI.bare(0)
-	var v := UI.vbox(1)
-	p.add_child(v)
-	var head := UI.hbox(8)
-	head.add_child(UI.label(Locale.t("home.recent_matches", {}, "Recent matches"),
-			UI.FS_TINY, UI.GOLD))
-	head.add_child(_stretch())
-	v.add_child(head)
-
-	for i in mini(1, items.size()):
-		var rec: Dictionary = items[i]
-		var won := bool(rec.get("won", false))
-		var row := UI.hbox(8)
-		var dot := ColorRect.new()
-		dot.color = UI.OK_GREEN if won else UI.BLOOD
-		dot.custom_minimum_size = Vector2(3, 12)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(dot)
-		var hero := Database.hero(str(rec.get("hero", "")))
-		var hero_name := Locale.hero_name(hero) if hero != null else "—"
-		var name_l := UI.label(hero_name, UI.FS_TINY, UI.TEXT if won else UI.TEXT_DIM)
-		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_l)
-		var change := int(rec.get("change", 0))
-		var change_l := UI.label("%+d" % change, UI.FS_TINY,
-				UI.OK_GREEN if change >= 0 else UI.BLOOD)
-		change_l.custom_minimum_size = Vector2(44, 0)
-		change_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		row.add_child(change_l)
-		v.add_child(row)
-	return p
 
 
 func _stretch() -> Control:
@@ -689,41 +607,25 @@ func _stretch() -> Control:
 	return c
 
 
-## 战绩：4 个数值格（大字数字，视觉重量足），沿用统计页的同款 chip
-func _stats_row() -> Control:
-	var row := UI.hbox(0)
-	var matches := int(Meta.stats.get("totalMatches", 0))
-	var wins := int(Meta.stats.get("winCount", 0))
-	var rate := Meta.win_rate_percent()
-	var cells := [
-		[str(matches), Locale.t("game.matches", {}, "Matches")],
-		[str(wins), Locale.t("game.wins", {}, "Wins")],
-		["%.0f%%" % rate, Locale.t("game.win_rate", {}, "Win rate")],
-		[str(Meta.best_streak), Locale.t("game.streak", {}, "Streak")],
-	]
-	for i in cells.size():
-		if i > 0:
-			var sep := ColorRect.new()
-			sep.color = Color(0.80, 0.82, 0.86, 0.16)
-			sep.custom_minimum_size = Vector2(1, 24)
-			sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_child(sep)
-		# 一行一格的「数字 + 小标签」，没有格子框，靠竖细线分组
-		var cell := UI.hbox(8)
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.alignment = BoxContainer.ALIGNMENT_CENTER
-		var num := UI.label(cells[i][0], UI.FS_DISPLAY, UI.TEXT)
-		num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-		num.add_theme_constant_override("shadow_offset_x", 1)
-		num.add_theme_constant_override("shadow_offset_y", 1)
-		num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		cell.add_child(num)
-		var cap := UI.label(cells[i][1], UI.FS_TINY, UI.TEXT_DIM)
-		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		cell.add_child(cap)
-		row.add_child(cell)
-	return row
+## 把一整块（容器 + 里面所有文字）变成可点击区。
+## 子容器默认 STOP 会把点击吃掉，所以逐层改成 PASS，让事件冒到根节点。
+func _make_clickable(c: Control, action: Callable) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_pass_mouse_to_parent(c)
+	if not c.gui_input.is_connected(action):
+		c.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				action.call())
+
+
+func _pass_mouse_to_parent(n: Node) -> void:
+	for ch in n.get_children():
+		if ch is BaseButton:
+			continue
+		if ch is Control:
+			(ch as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+		_pass_mouse_to_parent(ch)
 
 
 func _rank_text() -> String:
@@ -742,112 +644,77 @@ func _rank_name() -> String:
 # ── 行动区 ─────────────────────────────────────────────────
 
 func _action_panel(narrow: bool = false) -> Control:
-	# 行动区同样无底：按钮和入口自己就是画面，不需要再套一层框
+	# 行动区无底：大按钮自己就是画面，不再套一层板
 	var p := UI.bare(0)
 	if not narrow:
 		p.custom_minimum_size = Vector2(SIDE_W, 0)
-		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	else:
+		# 竖屏：按钮不要铺满整幅宽，限到 520 居中，两边留呼吸
+		var vp := get_viewport_rect().size
+		p.custom_minimum_size = Vector2(minf(520.0, vp.x - 80.0), 0)
+		p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		p.size_flags_vertical = Control.SIZE_SHRINK_END
 
 	var v := UI.vbox(10)
 	p.add_child(v)
 
-	# 主行动：全站统一的主按钮/玉色强调按钮，保证按下、悬停反馈和样式一致
 	var battle := UI.primary_button(Locale.t("home.btn_battle", {}, "Battle"))
-	battle.custom_minimum_size = Vector2(0, 68)
+	battle.custom_minimum_size = Vector2(0, 66)
 	battle.pressed.connect(func() -> void: Router.go("hero_select"))
 	v.add_child(battle)
 
 	var online := UI.accent_button(
-			Locale.t("home.pk", {}, "PK").replace("⚔", "").strip_edges(),
-			"crimson", UI.FS_H3)
-	online.custom_minimum_size = Vector2(0, 56)
+			Locale.t("home.pk", {}, "PK").replace("⚔", "").strip_edges(), "crimson", UI.FS_H3)
+	online.custom_minimum_size = Vector2(0, 54)
 	online.pressed.connect(func() -> void: Router.go("hero_select", {"mode": "online"}))
 	v.add_child(online)
 
-	v.add_child(UI.vspace(6))
+	v.add_child(UI.vspace(4))
 
-	# 次级入口：2 列 × 5 行，等高，图标走 IconPainter 矢量线条
-	var grid := GridContainer.new()
-	grid.columns = 2 if not narrow else 1
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 0)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 首页只留「今天要做什么」的六个入口：对战 / PK / 冒险 / 训练 / 每日任务 / 排行榜。
-	# 卡组编辑归「卡牌库」、交易记录与战令归「商店」、统计归「成就」，不在首页重复出现。
+	# 次级入口：一排无底图标 + 小字，收在行动列里，不和主行动抢视线
+	var tiles := GridContainer.new()
+	tiles.columns = 4
+	tiles.add_theme_constant_override("h_separation", 2)
+	tiles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for entry in [
 		["adventure", "i_adventure", "home.btn_adventure", "Adventure"],
 		["training", "i_training", "home.btn_training", "Training"],
 		["quests", "i_quests", "home.btn_quests", "Quests"],
 		["rank", "i_rank", "home.btn_leaderboard", "Ranked"],
 	]:
-		var screen: String = entry[0]
-		var row := UI.menu_row(entry[1], Locale.t(entry[2], {}, entry[3]), UI.FS_SMALL)
-		row.custom_minimum_size = Vector2(0, GRID_ROW)
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.pressed.connect(func() -> void: Router.go(screen))
-		grid.add_child(row)
-	v.add_child(grid)
+		var scr := str(entry[0])
+		tiles.add_child(_icon_tile(str(entry[1]),
+				Locale.t(str(entry[2]), {}, str(entry[3])),
+				func() -> void: Router.go(scr)))
+	v.add_child(tiles)
 
-	# 战令进度：右栏空档的合理填充——数据现成（bp_level/bp_xp），不放营销内容
-	var bp_row := _bp_progress_row()
-	if bp_row != null:
-		v.add_child(bp_row)
-
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gap.custom_minimum_size = Vector2(0, 4)
-	v.add_child(gap)
-
-	v.add_child(_checkin_row())
 	var guest := _guest_row()
 	if guest != null:
 		v.add_child(guest)
 	return p
 
 
-## 每日任务：一行摘要（明细在任务页），点击进入
-## 战令进度迷你行：等级 + 薄进度条（xp/下一级），点击进战令页。
-## 右栏「更多」下方此前是一片空档，底部签到孤悬——用既有数据填实。
-func _bp_progress_row() -> Control:
-	var row := UI.hbox(8)
-	var lb := UI.label(Locale.t("home.bp_line", {"level": str(Meta.bp_level)},
-			"Battle Pass · Lv %s" % Meta.bp_level), UI.FS_SMALL, UI.TEXT_DIM)
-	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(lb)
-	var xp := Meta.bp_xp
-	var need := maxi(1, Meta.bp_xp_to_next())
-	var num := UI.label("%d/%d" % [xp, need], UI.FS_SMALL, UI.GOLD_DIM)
-	row.add_child(num)
-	var wrap := UI.vbox(4)
-	wrap.add_child(row)
-	var bar_bg := ColorRect.new()
-	bar_bg.color = Color(0.78, 0.80, 0.84, 0.16)
-	bar_bg.custom_minimum_size = Vector2(0, 3)
-	wrap.add_child(bar_bg)
-	var fill := ColorRect.new()
-	fill.color = Color(UI.GOLD, 0.85)
-	fill.custom_minimum_size = Vector2(0, 3)
-	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fill.size_flags_stretch_ratio = clampf(float(xp) / float(need), 0.0, 1.0)
-	bar_bg.add_child(fill)
-	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wrap.connect("gui_input", func(_e: InputEvent) -> void: Router.go("battle_pass"))
-	return wrap
-
-func _checkin_row() -> Control:
-	var row := UI.hbox(10)
-	row.custom_minimum_size = Vector2(0, 40)
-	var lb := UI.label(Locale.t("home.checkin_tip", {}, "Check in daily for gold"),
-			UI.FS_TINY, UI.TEXT_DIM)
-	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+## 无底图标入口：一根线条图标 + 一行小字；整块（含文字）都是点击热区。
+func _icon_tile(kind: String, text: String, action: Callable) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b := UI.icon_button(kind, 20, text)
+	b.custom_minimum_size = Vector2(0, 42)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(action)
+	box.add_child(b)
+	var lb := UI.label(text, UI.FS_TINY, UI.TEXT_DIM)
+	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lb.clip_text = true
-	row.add_child(lb)
-	var btn := UI.pill_button(Locale.t("home.btn_checkin", {}, "Check in"), UI.FS_TINY)
-	btn.custom_minimum_size = Vector2(92, UI.touch_min_h(38))
-	btn.pressed.connect(func() -> void: _do_checkin(btn))
-	row.add_child(btn)
-	return row
+	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	lb.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			action.call())
+	box.add_child(lb)
+	return box
 
 
 func _do_checkin(btn: Button) -> void:
@@ -869,7 +736,8 @@ func _do_checkin(btn: Button) -> void:
 		# 下一次余额对齐（sync_balance_from_server）会跟上。
 		if gold > 0:
 			Meta.log_txn("checkin", gold, "gold", "daily")
-		btn.text = Locale.t("home.checkin_done", {"streak": str(streak)}, "Checked in")
+		# 签到现在是个图标按钮：成功反馈走 tooltip，不要在图标上叠一行文字
+		UI.set_tip(btn, Locale.t("home.checkin_done", {"streak": str(streak)}, "Checked in"))
 		# 服务端重复签到 already:true：不冒充「签到成功 +0」
 		if bool(res.get("already", false)):
 			toast(Locale.t("common.checkin_already", {}, "Already checked in today"))
