@@ -125,7 +125,11 @@ func _new_pay_nonce() -> String:
 func _buy_ios(sku: String) -> Dictionary:
 	if not has_storekit():
 		return {"ok": false, "reason": "storekit_missing"}
-	if not Api.has_paid_account():
+	# 这里只要求「有账号 token」，不要 email 前置：App Store 内购入账靠 playerId
+	# （服务端 verify-iap 只认 odID + 收据），与邮箱是否绑定无关。之前用
+	# has_paid_account()（token + email 都要）会出现「设备账号未绑邮箱就点不动充值」，
+	# 和 Android 侧已修掉的那个前置判断是同一类 bug。
+	if not Api.has_account():
 		return {"ok": false, "reason": "need_account"}
 
 	var purchase := await Bridge.buy(sku)
