@@ -60,7 +60,8 @@ func _build() -> void:
 
 	_tabs = UI.hbox(8)
 	content.add_child(_tabs)
-	content.add_child(UI.hsep())
+	# 不再在 tab 条下面压一条通栏 1px 分隔线：真机上它就是一道横贯屏幕的亮线，
+	# 和用户反复指出的「多余的一条线」是同一种观感。tab 自身的选中底条已经够了。
 
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -69,6 +70,7 @@ func _build() -> void:
 	_body = UI.vbox(10)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_body)
+	UI.drag_scroll(_scroll)
 
 	_refresh()
 
@@ -179,13 +181,26 @@ func _matches_category(id: String) -> bool:
 
 
 func _build_list() -> void:
+	# 整张成就清单坐在同一块深墨底板上，行间用内缩细线分隔。
+	# 之前每行是半透明色块、行与行之间留空，亮的战场原画从缝里漏出来，
+	# 一屏七八条就像被几条亮横线割开（训练页同病，已一并改掉）。
+	var plate := UI.list_plate()
+	# 与上方筛选 chip 条同一条左边线：SHRINK_CENTER + 1080 会把板子居中，
+	# 结果 chip 从 207 起、清单从 260 起，差一条肉眼可见的错位。
+	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var box := UI.vbox(0)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plate.add_child(box)
+	_body.add_child(plate)
 	var shown := 0
 	for a in MetaDefs.ACHIEVEMENTS:
 		var id := str(a["id"])
 		if not _matches_category(id):
 			continue
+		if shown > 0:
+			box.add_child(UI.list_divider())
 		shown += 1
-		_body.add_child(_row(a, Meta.achievements.has(id)))
+		box.add_child(_row(a, Meta.achievements.has(id)))
 	if shown == 0:
 		_body.add_child(UI.label(Locale.t("achievement.filter_all", {}, "-"),
 				UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER))
@@ -193,13 +208,41 @@ func _build_list() -> void:
 
 func _row(a: Dictionary, unlocked: bool) -> Control:
 	var id := str(a["id"])
-	# 每一条不再是「一条深色横条」：文字直接排开，只用一条发丝线分条，
-	# 已解锁的用金色标题区分。
-	var card := UI.bare(10)
+	# 每一条是一块压铸铜边的暗玉牌：文字不再直接压在战场原画上（原画一亮就看不清），
+	# 但也不做成粗黑条——半透明玉牌 + 一道铜边 + 已解锁时的左侧金脊。
+	var card := PanelContainer.new()
+	# 不再描一整圈 1px 铜边：长条 + 通栏边框在手机上就是「上下两条横线」，
+	# 列表一屏七八条会把人眼睛割碎。改成只留底色 + 左侧一道脊线，
+	# 解锁的脊线亮金、未解锁的脊线压到 0.18，层级靠亮度而不是框。
+	# 行高收到 ~64：原来 9+9 的上下内边距 + 4px 行距 + 8px 进度条，一行要 100 逻辑高，
+	# 一屏只放得下五条，中间还全是空——像「说明文字」而不是清单。
+	var sb := UI.list_row_style(UI.GOLD, not unlocked, false, 18, 14, 5)
+	sb.border_width_left = 3 if unlocked else 2
+	card.add_theme_stylebox_override("panel", sb)
 	var row := UI.hbox(14)
 	card.add_child(row)
-
-	var left := UI.vbox(4)
+	# 左侧一枚徽章盘：纯文字长条在整屏里读起来像一段「说明文字」，
+	# 给每行一个可视锚点，扫视时才知道「一行 = 一个成就」。
+	var medal := Control.new()
+	medal.custom_minimum_size = Vector2(42, 42)
+	medal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	medal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mdisc := Panel.new()
+	mdisc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mdisc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mdisc.add_theme_stylebox_override("panel",
+			UI.stylebox(Color(0.10, 0.082, 0.056, 0.95), 21,
+					Color(UI.GOLD_DIM, 0.45 if unlocked else 0.22), 1, 0))
+	medal.add_child(mdisc)
+	var mg := UI.IconGlyph.new()
+	mg.kind = "star"
+	mg.glyph_px = 22
+	mg.color = UI.GOLD if unlocked else Color(UI.GOLD_DIM, 0.55)
+	mg.position = Vector2(10, 10)
+	mg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	medal.add_child(mg)
+	row.add_child(medal)
+	var left := UI.vbox(2)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_child(UI.label(Locale.t("achievement.%s.name" % id, {}, id), UI.FS_BODY,
 			UI.GOLD if unlocked else UI.TEXT))
@@ -211,7 +254,7 @@ func _row(a: Dictionary, unlocked: bool) -> Control:
 	bar.min_value = 0
 	bar.max_value = target
 	bar.value = current
-	bar.custom_minimum_size = Vector2(0, 8)
+	bar.custom_minimum_size = Vector2(0, 6)
 	bar.show_percentage = false
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_theme_stylebox_override("background",
@@ -221,7 +264,8 @@ func _row(a: Dictionary, unlocked: bool) -> Control:
 	left.add_child(bar)
 	row.add_child(left)
 
-	var right := UI.vbox(2)
+	var right := UI.vbox(0)
+	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	right.custom_minimum_size = Vector2(118, 0)
 	right.add_child(UI.label("+%d %s" % [int(a["gold"]), Locale.t("common.gold", {}, "Gold")],
 			UI.FS_SMALL, UI.GOLD))

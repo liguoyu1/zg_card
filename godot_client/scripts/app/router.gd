@@ -64,6 +64,21 @@ func _make_host() -> void:
 	_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_host)
+	# 刘海/挖孔/底部手势条：整块屏幕内容统一内缩一次，
+	# 各屏内部不用再各自算一遍安全区（也避免漏算某一屏被摄像头盖住）。
+	_apply_safe()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_apply_safe):
+		get_viewport().size_changed.connect(_apply_safe)
+
+
+## 宿主保持满屏：背景、立绘、战场画面必须铺到屏幕最边上，否则挖孔那一侧会留下
+## 一整条黑/灰带子（真机上一眼就是个 bug）。真正要避让摄像头的只有界面内容 ——
+## 由各屏的边距（ScreenBase / 战斗页）和导航栏各自按 Layout.insets() 内缩。
+func _apply_safe() -> void:
+	if _host != null:
+		_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if Layout.has_signal("insets_changed"):
+			Layout.refresh_insets()
 
 
 ## 当前屏节点（调试截图巡览之类需要「对当前屏调用方法」时用）
@@ -136,13 +151,23 @@ func go(screen: String, data: Dictionary = {}) -> void:
 		scene_changed.emit(screen)
 		return
 
+	# 转场不再只是「淡一下」：新屏从 98% 微距推近到位、旧屏同时轻轻退远淡出，
+	# 屏幕像翻过一页（触屏上淡变太快容易被当成掉帧，位移+缩放的层次才有"换页"的手感）。
+	fresh.pivot_offset = fresh.size * 0.5
+	fresh.scale = Vector2(0.982, 0.982)
+	if old != null and is_instance_valid(old):
+		old.pivot_offset = old.size * 0.5
 	var tw := create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(fresh, "modulate:a", 1.0, UI.MOTION_ENTER) \
 			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(fresh, "scale", Vector2.ONE, UI.MOTION_ENTER * 1.15) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_veil, "color:a", 0.14, UI.MOTION_PAGE * 0.35)
 	if old != null and is_instance_valid(old):
 		tw.tween_property(old, "modulate:a", 0.0, UI.MOTION_PAGE * 0.6) \
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(old, "scale", Vector2(1.012, 1.012), UI.MOTION_PAGE * 0.6) \
 				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.chain().tween_property(_veil, "color:a", 0.0, UI.MOTION_ENTER * 0.7)
 	await tw.finished

@@ -12,6 +12,7 @@ const TYPE_BATTLE := "battle"
 const TYPE_BOSS := "boss"
 const TYPE_REST := "rest"
 const TYPE_SHOP := "shop"
+const TYPE_EVENT := "event"
 
 const RESULT_ACTIVE := "active"
 const RESULT_WON := "won"
@@ -25,6 +26,9 @@ var max_hp: int = 30
 var gold: int = 0
 var current_layer: int = 0
 var current_node_id: String = ""
+## 每层只能走一个节点：layer -> node_id。走通的那条路会在拓扑图上保持金色，
+## 同层另一个节点变「已错过」。老存档没有这个字段，读档时按 current_node_id 反推。
+var chosen: Dictionary = {}
 var all_nodes: Array = []
 var layers: Array = []
 var temp_deck: Array = []
@@ -44,18 +48,49 @@ func current_node() -> Dictionary:
 	return {}
 
 
-## 只能留在当前层，或向前走一层；已经走过的层不能回头。
+## 拓扑规则：一层只走一条。能进的节点必须
+##   ① 在下一层（layer == current_layer + 1），或当前层还没做选择；
+##   ② 它的前置节点里包含你已经走过的那一个（parents 为空视为无条件）。
 func can_access_node(n: Dictionary) -> bool:
 	if not is_active():
 		return false
 	var layer := int(n["layer"])
-	if layer < current_layer:
+	if is_resolved(layer):
 		return false
-	return layer <= current_layer + 1
+	if layer != current_layer and layer != current_layer + 1:
+		return false
+	var parents: Array = n.get("parents", [])
+	if parents.is_empty():
+		return true
+	var prev := chosen_id(layer - 1)
+	if prev == "":
+		return true
+	return parents.has(prev)
+
+
+func is_resolved(layer: int) -> bool:
+	return chosen.has(layer)
+
+
+func chosen_id(layer: int) -> String:
+	return str(chosen.get(layer, ""))
+
+
+## 进入节点 = 做了选择：同层其它节点此后再也进不去
+func resolve_node(n: Dictionary) -> void:
+	var layer := int(n["layer"])
+	if not chosen.has(layer):
+		chosen[layer] = str(n["id"])
+
+
+## 战败重打：把这一层的选择撤回，否则失败后连自己刚打的那一关都点不了
+func unresolve(layer: int) -> void:
+	chosen.erase(layer)
 
 
 func enter_node(n: Dictionary) -> void:
 	current_node_id = str(n["id"])
+	resolve_node(n)
 	if int(n["layer"]) > current_layer:
 		current_layer = int(n["layer"])
 
@@ -93,6 +128,7 @@ func to_dict() -> Dictionary:
 		"gold": gold,
 		"current_layer": current_layer,
 		"current_node_id": current_node_id,
+		"chosen": chosen,
 		"all_nodes": all_nodes,
 		"layers": layers,
 		"temp_deck": temp_deck,
@@ -112,7 +148,21 @@ static func from_dict(d: Dictionary) -> RogueliteRun:
 	r.gold = int(d.get("gold", 0))
 	r.current_layer = int(d.get("current_layer", 0))
 	r.current_node_id = str(d.get("current_node_id", ""))
+	var had_chosen := d.has("chosen")
+	r.chosen = d.get("chosen", {})
 	r.all_nodes = d.get("all_nodes", [])
+	if not had_chosen:
+		# 老存档没有「每层选了一条」这个概念：当前所在层记成当前节点，
+		# 更早的层各记第一个节点，这样拓扑图上会连出一条完整的金色来路，
+		# 而不是上面几层全是「未解锁」。注意必须在 all_nodes 赋值之后跑。
+		for n in r.all_nodes:
+			var nl := int(n.get("layer", 0))
+			if nl > r.current_layer:
+				continue
+			if nl == r.current_layer and str(n.get("id", "")) != r.current_node_id:
+				continue
+			if not r.chosen.has(nl):
+				r.chosen[nl] = str(n.get("id", ""))
 	r.layers = d.get("layers", [])
 	r.temp_deck = d.get("temp_deck", [])
 	r.result = str(d.get("result", RESULT_ACTIVE))

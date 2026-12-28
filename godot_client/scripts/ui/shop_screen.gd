@@ -58,7 +58,7 @@ func _build() -> void:
 
 	var head := UI.hbox(12)
 	# 余额不再是一行"金币 1729 钻石 1200"：改成和主页顶栏一致的
-	# 图标 + 数字（金币 = 圆钱方孔，钻石 = 切面菱形），一眼能分清两种货币。
+	# 图标 + 数字（金币 = 圆钱方孔，钻石 = 尖底宝石），一眼能分清两种货币。
 	var gold_chip := UI.currency_value("coin", UI.GOLD)
 	var gem_chip := UI.currency_value("gem", UI.JADE)
 	_gold_val = gold_chip["label"]
@@ -76,13 +76,36 @@ func _build() -> void:
 	content.add_child(head)
 	_refresh_currency()
 
+	var host := Control.new()
+	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(host)
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
+	host.add_child(scroll)
 	_list_box = UI.vbox(18)
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_list_box)
+	# 商品卡是 Button，默认会把触摸吞掉让整页划不动；改成 PASS 后可点也可滑
+	UI.drag_scroll(scroll)
+	# 下沿渐隐：告诉玩家这里还能继续滑，同时不让半截卡片硬切在屏幕边上。
+	var fade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.06, 0.05, 0.04, 0.0))
+	grad.set_color(1, Color(0.06, 0.05, 0.04, 0.92))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	gt.width = 8
+	gt.height = 128
+	fade.texture = gt
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.stretch_mode = TextureRect.STRETCH_SCALE
+	fade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	fade.offset_top = -84.0
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(fade)
 
 	Meta.currency_changed.connect(func(_g: int, _m: int, _d: int) -> void: _refresh_currency())
 	# 原生内购异步回调失败时（收据缺失 / 校验没过）也走同一套提示，不必等买家返回商店页
@@ -353,22 +376,40 @@ func _build_gems() -> void:
 	# 钻石 = 现金充值（IAP/Xsolla）。这一段卖的是真钱商品，单独成段、
 	# 用带按钮的商品卡，不和下面的金币兑换混排——两者货币与账本完全不同。
 	_list_box.add_child(UI.section(Locale.t("shop.gems_title", {}, "Gems")))
-	var grid := UI.auto_grid(200, 5, 12)
-	_list_box.add_child(grid)
 	var chan := Iap.channel()
-	var tier_idx := -1
+
+	# 五档平铺只能排成 4+1：第二行孤零零一张卡，右边空掉半屏，
+	# 那一档既不在视线里也几乎没人点（3000 钻原本就是这个下场）。
+	# 改成「上二下三」：赠送比例最高的两档是主推，单独一行做更大的卡；
+	# 其余三档等分一行。列数仍走 auto_grid / responsive_row 自适应，窄屏自动落成竖排。
+	var ranked := ShopDefs.GEM_TIERS.duplicate()
+	ranked.sort_custom(func(a, b) -> bool:
+		var ra := float(ShopDefs.gem_bonus(int(a["gems"]), chan)) / float(a["gems"])
+		var rb := float(ShopDefs.gem_bonus(int(b["gems"]), chan)) / float(b["gems"])
+		return ra > rb)
+	var featured: Array = [ranked[0], ranked[1]]
+	# 主推内部仍按面额从低到高，和下面一行同序（价格从左到右递增）
+	featured.sort_custom(func(a, b) -> bool: return int(a["gems"]) < int(b["gems"]))
+	var rest: Array = []
 	for tier in ShopDefs.GEM_TIERS:
-		tier_idx += 1
+		if not featured.has(tier):
+			rest.append(tier)
+
+	var top := UI.responsive_row(14)
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_box.add_child(top)
+	for tier in featured:
+		top.add_child(_gem_featured_card(tier, chan))
+
+	var grid := UI.auto_grid(300, 3, 12)
+	_list_box.add_child(grid)
+	for tier in rest:
 		var gems := int(tier["gems"])
 		var bonus := ShopDefs.gem_bonus(gems, chan)
-		var accent := UI.GOLD_BRIGHT if tier_idx >= 3 else UI.GOLD
-		# 横版卡：左边图标+数量+赠送，右边价格按钮。竖版在同宽档位里
-		# 内容只占一百来宽、右边留一条空，横版把宽度用满。
-		# 副标题留空：钻石身份由左侧钻石图标直接表达，"钻石 +2400 赠送"
-		# 这种拼一行的写法在 240 宽档位里会压到价格按钮上
+		# 钻石区整段走玉青：数字、边框、图标同色，和顶栏余额里的钻石是同一枚。
 		var made := UI.product_card_wide("gem", "%d" % gems, "",
 				("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")]) if bonus > 0 else "",
-				ShopDefs.usd_text(float(tier["usd"])), accent)
+				ShopDefs.usd_text(float(tier["usd"])), UI.JADE)
 		var btn: Button = made["button"]
 		var sku := str(tier["sku"])
 		btn.pressed.connect(func() -> void: _on_buy_gems(sku))
@@ -381,6 +422,63 @@ func _build_gems() -> void:
 				Locale.t("shop.storekit_missing", {},
 						"App Store in-app purchase is not wired on this build yet"),
 				UI.FS_SMALL, UI.BLOOD))
+
+
+## 主推档：比标准档整整大一号的横版卡——44px 币章、FS_H1 数字、金色赠送、
+## 更亮的玉青双边与投影。它承担「这档最划算」的表达，所以不靠角标文字，
+## 靠尺寸与材质：主推只要跟次推一样大，玩家就只能比数字，比不出来。
+func _gem_featured_card(tier: Dictionary, chan: String) -> Control:
+	var gems := int(tier["gems"])
+	var bonus := ShopDefs.gem_bonus(gems, chan)
+	var accent := UI.JADE_BRIGHT
+	var sb := UI.stylebox(Color(0.098, 0.126, 0.120, 0.96), UI.R_LG,
+			Color(accent.r, accent.g, accent.b, 0.52), 2, 16)
+	sb.shadow_size = 10
+	sb.shadow_color = Color(0, 0, 0, 0.42)
+	sb.shadow_offset = Vector2(0, 4)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(0, 118)
+
+	var row := UI.hbox(16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(row)
+	row.add_child(UI.currency_medal("gem", 40))
+
+	var info := UI.vbox(0)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info.add_child(UI.title("%d" % gems, UI.FS_H1, accent))
+	row.add_child(info)
+
+	# 赠送做成金色胶囊摆在数字与价签之间：主推卡有 760 宽，若赠送仍挤在
+	# 数字下面，右半边会空出一大条。胶囊把横向空间用掉，也让"送多少"独立成一块。
+	if bonus > 0:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", UI.stylebox(
+				Color(0.80, 0.63, 0.30, 0.18), UI.R_PILL, Color(UI.GOLD, 0.55), 1, 12))
+		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chip.add_child(UI.label("+%d %s" % [bonus, Locale.t("shop.bonus", {}, "Bonus")],
+				UI.FS_SMALL, UI.GOLD_BRIGHT))
+		row.add_child(chip)
+
+	var btn := UI.button(ShopDefs.usd_text(float(tier["usd"])), UI.FS_H3)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		btn.add_theme_stylebox_override(st, UI.plaque_style("gold", st))
+	btn.add_theme_color_override("font_color", Color("#fdf0d4"))
+	btn.add_theme_color_override("font_hover_color", Color("#fff8e6"))
+	btn.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.02, 0.9))
+	btn.add_theme_constant_override("outline_size", 4)
+	btn.custom_minimum_size = Vector2(172, 56)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(btn)
+
+	var sku := str(tier["sku"])
+	btn.pressed.connect(func() -> void: _on_buy_gems(sku))
+	if not Iap.supports_gems():
+		btn.disabled = true
+	return panel
 
 
 func _on_buy_gems(sku: String) -> void:
@@ -604,9 +702,16 @@ func _build_heroes() -> void:
 			ShopDefs.CYCLE_HERO_COUNT, ShopDefs.cycle_seed() + 1)
 	for h in heroes:
 		var owned := Meta.hero_unlocked(h.id)
-		var card := UI.bare(6)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var box := UI.vbox(4)
+		var card := UI.bare(8)
+		# 卡宽贴住立绘比例：之前卡跟格子一样宽（400+），341×512 的竖图只能居中
+		# 缩在 112 宽里，两侧各留一条大黑边，像「一格里贴了张小照片」。
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card.custom_minimum_size = Vector2(238, 0)
+		# 与卡牌库同一套框：深底 + 1px 铜边 + 落地影，不再让立绘直接浮在背景上
+		var frame := UI.stylebox(Color(0.055, 0.045, 0.033, 0.88), UI.R_MD,
+				Color(0.72, 0.55, 0.32, 0.42), 1, 10)
+		card.add_theme_stylebox_override("panel", frame)
+		var box := UI.vbox(6)
 		card.add_child(box)
 
 		# 立绘是 341×512 的全身竖图。原来定高 150 又用 COVERED 强制填满，
@@ -618,7 +723,7 @@ func _build_heroes() -> void:
 			art.texture = tex
 		var art_w := 260.0
 		var art_h := art_w * 512.0 / 341.0
-		art.custom_minimum_size = Vector2(0, 168)
+		art.custom_minimum_size = Vector2(0, 314)
 		art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -637,8 +742,10 @@ func _build_heroes() -> void:
 			var gem := ShopDefs.hero_gem_price(h.id)
 			# 点开是「金币 / 钻石」二选一的弹窗，入口按钮不能只写纯数字，
 			# 更不能写死金币——那会让人以为只能花金币，实际两种都行。
-			var btn := UI.button(Locale.t("shop.view_price", {}, "Buy"), UI.FS_SMALL)
-			btn.custom_minimum_size = Vector2(0, 38)
+			# 和全站铜锭同族：早前这里是 L3 平涂按钮，一排「购买」在暗卡上
+			# 亮成一排橄榄色的方块，看着像别的游戏拼进来的控件
+			var btn := UI.pill_button(Locale.t("shop.view_price", {}, "Buy"), UI.FS_SMALL)
+			btn.custom_minimum_size = Vector2(0, UI.touch_min_h(40))
 			var hid: String = str(h.id)
 			btn.pressed.connect(func() -> void: _ask_currency(hid, price, gem,
 					func(cur: String) -> void: _do_buy_hero(hid, cur)))
@@ -863,13 +970,13 @@ func _ask_currency(asset_id: String, gold_price: int, gem_price: int,
 	body.add_child(UI.label(Locale.t("shop.choose_payment", {}, "Choose payment"),
 			UI.FS_SMALL, UI.TEXT_DIM))
 	var row := UI.hbox(10)
-	var gold_btn := UI.button("%s %d" % [Locale.t("common.gold", {}, "Gold"), gold_price])
+	var gold_btn := UI.pill_button("%s %d" % [Locale.t("common.gold", {}, "Gold"), gold_price])
 	gold_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(46))
 	gold_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gold_btn.pressed.connect(func() -> void:
 		_close_overlay()
 		on_pick.call("gold"))
-	var gem_btn := UI.button("%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gem_price])
+	var gem_btn := UI.pill_button("%s %d" % [Locale.t("common.gem", {}, "Diamonds"), gem_price])
 	gem_btn.custom_minimum_size = Vector2(0, UI.touch_min_h(46))
 	gem_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gem_btn.pressed.connect(func() -> void:
@@ -932,12 +1039,17 @@ func _make_overlay(title_text: String) -> Control:
 	dim.color = Color(0, 0, 0, 0.6)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+		# 鼠标按下与触摸按下都要认：真机上触摸不一定会转成 InputEventMouseButton
+		var tapped := (ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed) \
+				or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed)
+		if tapped:
 			_close_overlay())
 	root.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	# 曾经是 PASS：这层铺满全屏，把弹窗外的点击全吃掉，遮罩收不到 → 点空白关不掉。
+	# 居中容器只负责布局，必须 IGNORE。
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(center)
 	var panel := UI.dialog_panel(520.0)
 	center.add_child(panel)

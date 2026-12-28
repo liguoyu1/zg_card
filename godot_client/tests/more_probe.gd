@@ -3,7 +3,10 @@ extends Node
 ## 更多菜单探针：实例化首页 → 打开「更多」弹层 → 打印每行文字与图标状态。
 ## 用来判断「乱码」到底是未翻译的 key，还是缺字形，还是图标位图没加载。
 func _ready() -> void:
-	get_window().size = Vector2i(1280, 720)
+	get_window().size = Vector2i(1080, 2400)
+	var lang_env := OS.get_environment("PROBE_LANG")
+	if lang_env != "":
+		Locale.set_locale(lang_env)
 	var packed: PackedScene = load("res://scenes/main_menu.tscn")
 	var inst := packed.instantiate()
 	add_child(inst)

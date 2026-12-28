@@ -27,7 +27,8 @@ var _orders: Array = []
 ## 一笔假的收支（界面上出现过 gem_correction -10288），正是要消除的假数字。
 var _server_gold: int = -1
 var _server_gems: int = -1
-var _balance_label: Label
+var _gold_val: Label
+var _gems_val: Label
 
 
 ## 源端 transactions_screen.dart:118 有 AdBannerSlot。
@@ -36,24 +37,26 @@ func _init() -> void:
 
 
 func _build() -> void:
-	content.add_child(topbar(Locale.t("txn.title", {}, "Transactions"), "shop"))
-
-	var head := UI.hbox(10)
-	_balance_label = UI.label("", UI.FS_SMALL, UI.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
-	_balance_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_balance_label)
-	content.add_child(head)
+	# 余额和顶栏、商店共用 UI.currency_value：同一枚金币/钻石在三个页面长相一致，
+	# 不再是这一页"金币 7040 · 钻石 0"的纯文字。
+	# 位置放在顶栏里（标题是 EXPAND_FILL，会自动把余额推到最右），
+	# 不再单独占一行——那样余额会飘在标题下方，像没对齐的浮层。
+	var bar := topbar(Locale.t("txn.title", {}, "Transactions"), "shop")
+	var gold_chip := UI.currency_value("coin", UI.GOLD, 0.0)
+	var gem_chip := UI.currency_value("gem", UI.JADE, 0.0)
+	_gold_val = gold_chip["label"]
+	_gems_val = gem_chip["label"]
+	bar.add_child(gold_chip["row"])
+	bar.add_child(gem_chip["row"])
+	content.add_child(bar)
 	_refresh_balance_label()
 
-	var chips := UI.hbox(8)
+	var chips := UI.responsive_row(8)
 	for p in PERIODS:
 		var days: int = p[0]
-		var b := UI.button(Locale.t(str(p[1]), {}, str(p[2])), UI.FS_SMALL)
-		b.custom_minimum_size = Vector2(0, 38)
+		var b := UI.filter_chip(Locale.t(str(p[1]), {}, str(p[2])), _days == days)
+		b.custom_minimum_size = Vector2(0, UI.touch_min_h(36))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if _days == days:
-			UI.chip_selected(b, Color(UI.GOLD, 0.25))
-			b.add_theme_color_override("font_color", UI.GOLD)
 		b.pressed.connect(func() -> void:
 			_days = days
 			_rebuild())
@@ -232,13 +235,12 @@ func _load_server_balance() -> void:
 
 
 func _refresh_balance_label() -> void:
-	if _balance_label == null or not is_instance_valid(_balance_label):
+	if _gold_val == null or _gems_val == null:
 		return
-	var gold := _server_gold if _server_gold >= 0 else Meta.gold
-	var gems := _server_gems if _server_gems >= 0 else Meta.gems
-	_balance_label.text = "%s %d · %s %d" % [
-		Locale.t("common.gold", {}, "Gold"), gold,
-		Locale.t("shop.gem", {}, "Gems"), gems]
+	if not is_instance_valid(_gold_val) or not is_instance_valid(_gems_val):
+		return
+	_gold_val.text = str(_server_gold if _server_gold >= 0 else Meta.gold)
+	_gems_val.text = str(_server_gems if _server_gems >= 0 else Meta.gems)
 
 ## 服务端流水（充值等平台事件）+ 本地流水（对局奖励、任务、开包等本地事件）。
 ## reason：服务端流水里充值条目的 detail 就是 "Xsolla购买"，
@@ -379,7 +381,8 @@ static func item_display_name(item: String) -> String:
 
 func _row(t: Dictionary) -> Control:
 	var panel := UI.panel(UI.SIDE, 8, UI.LINE)
-	var h := UI.hbox(12)
+	var narrow := get_viewport_rect().size.x < 760.0
+	var h: BoxContainer = UI.vbox(4) if narrow else UI.hbox(12)
 	panel.add_child(h)
 
 	var kind := str(t.get("kind", "earn_gold"))
@@ -389,7 +392,7 @@ func _row(t: Dictionary) -> Control:
 	var item := "" if raw_item == null else str(raw_item).strip_edges()
 
 	var title := UI.label(Locale.t("txn.%s" % kind, {}, kind), UI.FS_SMALL, UI.TEXT)
-	title.custom_minimum_size = Vector2(200, 0)
+	title.custom_minimum_size = Vector2(0 if narrow else 200, 0)
 	h.add_child(title)
 
 	var detail := item_display_name(item)
@@ -403,12 +406,12 @@ func _row(t: Dictionary) -> Control:
 	var amount_label := UI.label("%s%d %s" % [sign, amount, Locale.t(
 			"common.gold" if currency == "gold" else "common.gem",
 			{}, "Gold" if currency == "gold" else "Diamonds")], UI.FS_SMALL, color)
-	amount_label.custom_minimum_size = Vector2(150, 0)
+	amount_label.custom_minimum_size = Vector2(0 if narrow else 150, 0)
 	amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(amount_label)
 
 	var at := UI.label(str(t.get("at", "")), UI.FS_TINY, UI.TEXT_DIM)
-	at.custom_minimum_size = Vector2(160, 0)
+	at.custom_minimum_size = Vector2(0 if narrow else 160, 0)
 	at.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(at)
 	return panel

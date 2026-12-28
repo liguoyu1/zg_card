@@ -71,18 +71,18 @@ func _on_circle_input(ev: InputEvent) -> void:
 func _color_for(type: String) -> Color:
 	match type:
 		RogueliteRun.TYPE_BOSS:
-			return Color("#ff4500")
+			return UI.GOLD_BRIGHT
 		RogueliteRun.TYPE_REST:
-			return Color("#27ae60")
+			return UI.JADE_BRIGHT
 		RogueliteRun.TYPE_SHOP:
-			return Color("#8e44ad")
+			return UI.GOLD
 		_:
-			return Color("#c0392b")
+			return UI.CRIMSON
 
 
 ## 圆盘本体：底色渐变用两层同心圆近似，中央图形按节点类型手绘
 class Circle extends Control:
-	var color: Color = Color("#c0392b")
+	var color: Color = UI.CRIMSON
 	var node_type: String = "battle"
 	var enabled: bool = true
 	var selected: bool = false

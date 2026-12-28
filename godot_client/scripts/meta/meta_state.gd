@@ -69,6 +69,10 @@ var favorites: Array = []
 ## 卡背：已拥有的 id 列表 + 当前装备的那个（对手手牌用装备中的卡背）
 var cardbacks: Array = ["cb_default"]
 var cardback: String = "cb_default"
+## 玩家头像：空串 = 用名字首字的默认章；否则是 hero id（H_B001…），
+## 头像图取 assets/art/avatars/<立绘文件名>.png（由 21 张英雄立绘裁圆生成）。
+## 头像跟着存档走，换设备登录同一账号时头像不会丢。
+var avatar_hero: String = ""
 ## 首启新手引导是否已看过（源端 SharedPreferences 的 tutorial_done）
 var tutorial_done: bool = false
 var cleared_missions: Array = []
@@ -325,6 +329,7 @@ func load_game() -> void:
 	cardback = str(d.get("cardback", "cb_default"))
 	if not cardbacks.has(cardback):
 		cardback = "cb_default"
+	avatar_hero = str(d.get("avatar_hero", ""))
 	cleared_missions = d.get("cleared_missions", [])
 	roguelite = d.get("roguelite", {})
 	training = d.get("training", {})
@@ -387,6 +392,7 @@ func save_game() -> void:
 		"abandon_count": abandon_count, "abandon_last_at": abandon_last_at,
 		"collection": collection, "favorites": favorites, "cleared_missions": cleared_missions,
 		"cardbacks": cardbacks, "cardback": cardback,
+		"avatar_hero": avatar_hero,
 		"roguelite": roguelite,
 		"training": training, "hero_records": hero_records,
 		"hero_daily": hero_daily, "txns": txns,
@@ -427,6 +433,26 @@ func equip_cardback(id: String) -> bool:
 	changed.emit()
 	save_game()
 	return true
+
+
+## 换头像。传空串 = 回到默认的名首字章。unknown id 直接拒掉，
+## 免得存档里留一个渲染不出来的头像 id，界面退化成一片空白。
+func set_avatar_hero(hero_id: String) -> bool:
+	if hero_id != "" and not _is_known_hero(hero_id):
+		return false
+	if avatar_hero == hero_id:
+		return true
+	avatar_hero = hero_id
+	changed.emit()
+	save_game()
+	return true
+
+
+func _is_known_hero(hero_id: String) -> bool:
+	# Database 在启动早期可能还没加载完，宁可放过也不要把玩家选的头像丢掉
+	if Database == null or Database._heroes.is_empty():
+		return true
+	return Database._heroes.has(hero_id)
 
 
 ## 金币 / 钻石购买：价格表在 CardBackDefs，免费默认款不可买

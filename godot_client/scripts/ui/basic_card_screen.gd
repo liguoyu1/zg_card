@@ -15,7 +15,7 @@ func _build() -> void:
 	_render_limit = _page_size()
 	content.add_child(topbar(Locale.t("basic_card.title", {}, "Basic Cards"), "training"))
 
-	var filters := UI.hbox(6)
+	var filters := UI.responsive_row(6)
 	_add_filter(filters, "all", Locale.t("card_library.all", {}, "All"))
 	for owner in Enums.OWNERS:
 		_add_filter(filters, owner, Locale.class_name_of(owner))
@@ -24,7 +24,8 @@ func _build() -> void:
 	filters.add_child(_count_label)
 	content.add_child(filters)
 
-	var body := UI.hbox(16)
+	var narrow := get_viewport_rect().size.x < 760.0
+	var body: BoxContainer = UI.vbox(12) if narrow else UI.hbox(16)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var scroll := ScrollContainer.new()
@@ -32,7 +33,7 @@ func _build() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid = GridContainer.new()
-	_grid.columns = 8
+	_grid.columns = 3 if narrow else 8
 	_grid.add_theme_constant_override("h_separation", 10)
 	_grid.add_theme_constant_override("v_separation", 10)
 	scroll.add_child(_grid)
@@ -42,7 +43,8 @@ func _build() -> void:
 	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _maybe_extend())
 
 	var side := UI.panel(UI.SIDE, 14, UI.LINE)
-	side.custom_minimum_size = Vector2(320, 0)
+	side.custom_minimum_size = Vector2(0 if narrow else 320, 0)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail = UI.vbox(10)
 	side.add_child(_detail)
 	body.add_child(side)
@@ -71,11 +73,9 @@ func _basic_cards() -> Array[CardData]:
 	return out
 
 
-func _add_filter(row: HBoxContainer, owner: String, text: String) -> void:
-	var b := UI.button(text, UI.FS_TINY)
-	b.custom_minimum_size = Vector2(78, 38)
-	if _owner_filter == owner:
-		UI.chip_selected(b, Color(UI.class_color(owner), 0.35))
+func _add_filter(row: Container, owner: String, text: String) -> void:
+	var b := UI.filter_chip(text, _owner_filter == owner, UI.class_color(owner))
+	b.custom_minimum_size = Vector2(78, UI.touch_min_h(36))
 	b.pressed.connect(func() -> void:
 		_owner_filter = owner
 		_rebuild_grid())

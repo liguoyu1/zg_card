@@ -29,6 +29,8 @@ var _popup: Control = null
 var _filters_open: bool = false
 var _filter_toggle: Button = null
 var _filter_details: VBoxContainer = null
+var _filter_plate: PanelContainer = null
+var _filter_chev: Control = null
 var _filter_summary: Label = null
 ## 同屏渲染上限：196 张卡全部实例化时 draw calls 634、单帧 26ms，
 ## 手机上直接掉帧。先渲染 48 张，其余按需追加（不改任何筛选/排序规则）。
@@ -106,11 +108,20 @@ func _build() -> void:
 	# 卡队列在 720p 下优先占满首屏，不先吃三行筛选表单。
 	# 整行都是可点按钮：点「筛选」标题、摘要还是右侧箭头都能展开/收起，
 	# 不再出现「点了筛选两个字没反应」的情况。
-	_filter_toggle = UI.ghost_button("", UI.FS_SMALL)
-	_filter_toggle.custom_minimum_size = Vector2(0, UI.touch_min_h(34))
-	_filter_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 折叠条不能做成一行裸文字：卡牌库首屏最上面飘着「筛选 全部」两句 12px 小字，
+	# 既不像控件也不像标题。改成一条横向铜牌（和顶部「返回/编辑卡组」同族），
+	# 左起「筛选」金字、中间条件摘要、右端一枚折叠箭头。
+	_filter_toggle = UI.pill_button("", UI.FS_SMALL)
+	# 不拉满整行：满宽铜牌横贯整屏、右边空 1200px，比原来的裸文字更难看。
+	# 收成一条按内容定宽的短胶囊，和「返回」同族。
+	_filter_toggle.custom_minimum_size = Vector2(230, UI.touch_min_h(40))
+	_filter_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var bar_row := HBoxContainer.new()
 	bar_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 铜锭的内容边距只影响 Button 自己的最小尺寸，不会带着子节点一起缩：
+	# 不手动让位，文字会贴着左切边、箭头压到右边缘。
+	bar_row.offset_left = 20.0
+	bar_row.offset_right = -18.0
 	bar_row.add_theme_constant_override("separation", 8)
 	bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bar_title := UI.label(Locale.t("card_library.filter", {}, "Filter"), UI.FS_SMALL, UI.GOLD)
@@ -120,13 +131,46 @@ func _build() -> void:
 	_filter_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_filter_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar_row.add_child(_filter_summary)
-	# 不再画 ▼/▲ 箭头（用户明确要求去掉）：展开状态由摘要文字变金色提示，
-	# 点一次展开、再点一次收起。
+	# 折展状态用右端一枚「chevron」表达方向：收起时指右、展开时指下。
+	# （早前用 ▼/▲ 三角被否过，那两颗是文字符号，大小跟字号绑定，缩到 12px 就糊了。）
+	_filter_chev = UI._Chevron.new()
+	var chev := _filter_chev as UI._Chevron
+	chev.custom_minimum_size = Vector2(10, 14)
+	chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chev.color = Color(UI.GOLD, 0.72)
+	chev.set_meta("chevron", true)
+	bar_row.add_child(chev)
 	_filter_toggle.add_child(bar_row)
 	fbox.add_child(_filter_toggle)
 
-	_filter_details = UI.vbox(2)
-	fbox.add_child(_filter_details)
+	# 展开后的三组 chip 要落在一块深墨板上：直接飘在原画上，chip 的暗底和天空、
+	# 旗帜、营帐混在一起，标签「学派 / 拥有状态 / 类型」更是读不出来。
+	# 和训练清单、成就清单同一块板（list_plate + 内边距），展开时压住底下的画面。
+	_filter_plate = UI.list_plate(0.94)
+	# HFlowContainer 的最小宽只等于「最宽的一枚 chip」，板子跟着它就塌成一根竖条。
+	# 给定宽（760 逻辑）让三组条件在板上横排，右侧留白交给占位弹簧。
+	_filter_plate.custom_minimum_size = Vector2(760, 0)
+	_filter_plate.size_flags_horizontal = Control.SIZE_FILL
+	# 板子要「按内容宽度」（学派那一排 9 枚 chip 已经是最宽的一行），
+	# 但不能直接 SHRINK_BEGIN —— 那样会被压到最小宽，HFlowContainer 只能一列纵排。
+	# 用「内容板 + 右侧弹簧」的方式：板按自身最小宽（也就是最宽那行）定宽，
+	# 剩下的横向空间交给一个透明占位，既不撑满整屏、也不塌成竖条。
+	var plate_row := UI.hbox(0)
+	plate_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var plate_spacer := Control.new()
+	plate_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plate_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dm := MarginContainer.new()
+	dm.add_theme_constant_override("margin_left", 14)
+	dm.add_theme_constant_override("margin_right", 14)
+	dm.add_theme_constant_override("margin_top", 10)
+	dm.add_theme_constant_override("margin_bottom", 12)
+	_filter_plate.add_child(dm)
+	_filter_details = UI.vbox(6)
+	dm.add_child(_filter_details)
+	plate_row.add_child(_filter_plate)
+	plate_row.add_child(plate_spacer)
+	fbox.add_child(plate_row)
 
 	var class_row := _filter_row(_filter_details, Locale.t("card_library.group_class", {}, "Class"))
 	_add_filter_button(class_row, "all", Locale.t("card_library.all", {}, "All"))
@@ -155,8 +199,11 @@ func _build() -> void:
 	_sync_filter_toggle()
 
 	# 编辑卡组是功能入口不是筛选器：提到 topbar 右侧（与页面标题同层）
-	var deck_btn := UI.ghost_button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
-	deck_btn.custom_minimum_size = Vector2(112, UI.touch_min_h(42))
+	# 顶栏三个入口（返回 / 英雄库 / 编辑卡组）必须同一套材质：
+	# 早前「编辑卡组」用 ghost（透明 + 细框），旁边「英雄库」是胶囊，
+	# 一排里三种框法，看着像没做完。
+	var deck_btn := UI.pill_button(Locale.t("deck_editor.title", {}, "Deck Editor"), UI.FS_SMALL)
+	deck_btn.custom_minimum_size = Vector2(112, UI.touch_min_h(40))
 	deck_btn.pressed.connect(func() -> void: Router.go("deck_editor"))
 	if compact_top:
 		deck_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -205,6 +252,8 @@ func _build() -> void:
 	_grid.add_theme_constant_override("h_separation", 8 if stacked else 12)
 	_grid.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(_grid)
+	# 卡面自己处理 _gui_input，默认 STOP 会吞掉拖拽 → 列表划不动、轻碰就开详情
+	UI.drag_scroll(_scroll)
 	body.add_child(scroll)
 	# 滚到底自动追加：不再靠「加载更多」按钮，也不会一次把全部卡实例化
 	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _maybe_extend())
@@ -274,6 +323,8 @@ func _sync_filter_toggle() -> void:
 	if _filter_toggle == null or _filter_details == null:
 		return
 	_filter_details.visible = _filters_open
+	if _filter_plate != null:
+		_filter_plate.visible = _filters_open
 	var parts: Array[String] = []
 	if _owner_filter != "all":
 		parts.append(Locale.class_name_of(_owner_filter))
@@ -290,6 +341,10 @@ func _sync_filter_toggle() -> void:
 	var accent := UI.GOLD_BRIGHT if _filters_open else UI.TEXT_DIM
 	if _filter_summary != null:
 		_filter_summary.add_theme_color_override("font_color", accent)
+	# 箭头跟着折展旋转：收起指右（还有内容可以展开），展开指下（已铺开）
+	if _filter_chev != null:
+		_filter_chev.pivot_offset = _filter_chev.size * 0.5
+		_filter_chev.rotation = PI * 0.5 if _filters_open else 0.0
 
 
 ## 筛选面板内一行：左侧固定 64px 标签 + 右侧自适应 chip 网格

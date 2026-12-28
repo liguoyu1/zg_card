@@ -12,6 +12,14 @@ var _list_box: VBoxContainer
 func _build() -> void:
 	content.add_child(topbar(Locale.t("training.title", {}, "Training"), "menu"))
 
+	# 内容列收到 1080 逻辑宽并居中：之前清单和「卡牌图鉴」通栏铺满 1600，
+	# 文字全挤在左边、右边一大片空，看着像没排完。
+	var col := UI.vbox(12)
+	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.custom_minimum_size = Vector2(1080, 0)
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(col)
+
 	# 顶栏已经写了页面标题，这里只放进度，不再重复一遍「训练模式」
 	var head := UI.hbox(12)
 	var done := 0
@@ -24,32 +32,46 @@ func _build() -> void:
 			UI.FS_BODY, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(progress)
-	content.add_child(head)
+	col.add_child(head)
 
 	# 基础卡教学入口
-	content.add_child(_basic_entry())
+	col.add_child(_basic_entry())
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_list_box = UI.vbox(8)
+	# 整张清单坐在同一块深墨底板上：行与行之间靠内嵌细线分隔，不再每行各占一块半透明色块
+	# （以前二十来像素的间隙会把亮的天光漏出来，五行叠起来像被横线切断的表格）。
+	var list_panel := UI.list_plate()
+	list_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list_panel)
+	UI.drag_scroll(scroll)
+	_list_box = UI.vbox(0)
 	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_list_box)
-	content.add_child(scroll)
+	list_panel.add_child(_list_box)
+	col.add_child(scroll)
 
 	_fill_list()
 
 
 func _basic_entry() -> Control:
-	var panel := UI.panel(Color("#293a4d"), 12, Color("#4a6d91"))
+	var panel := UI.panel(Color(UI.PANEL_LIGHT, 0.96), UI.R_MD)
+	var e_sb := UI.stylebox(Color(UI.PANEL_LIGHT, 0.96), UI.R_MD, Color(0, 0, 0, 0), 0, 16)
+	e_sb.border_width_left = 3
+	e_sb.border_color = Color(UI.GOLD, 0.6)
+	e_sb.shadow_color = Color(0, 0, 0, 0.38)
+	e_sb.shadow_size = 14
+	e_sb.shadow_offset = Vector2(0, 5)
+	e_sb.corner_detail = 8
+	panel.add_theme_stylebox_override("panel", e_sb)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var row := UI.hbox(14)
 	panel.add_child(row)
-	row.add_child(UI.badge("册", 44, Color("#2f6b73"), UI.TEXT, UI.FS_H3))
+	row.add_child(UI.badge("册", 44, Color("#2f6b5e"), Color(UI.GOLD, 0.35), UI.FS_H3))
 	var text := UI.vbox(2)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var t := UI.title(Locale.t("training.basic_card_title", {}, "Basic Cards"), UI.FS_H3, UI.TEXT)
+	var t := UI.title(Locale.t("training.basic_card_title", {}, "Card Compendium"), UI.FS_H3, UI.GOLD_BRIGHT)
 	text.add_child(t)
 	text.add_child(UI.label(Locale.t("training.basic_card_desc", {}, ""), UI.FS_SMALL, UI.TEXT_DIM))
 	row.add_child(text)
@@ -60,49 +82,79 @@ func _basic_entry() -> Control:
 	return panel
 
 
+## 清单行底板：常态透明，悬停时提亮一档；左脊 3px 跟着状态走。
+func _row_style(status: String, hover: bool) -> StyleBoxFlat:
+	var locked := status == TrainingData.STATUS_LOCKED
+	var bg := Color(0, 0, 0, 0)
+	if locked:
+		bg = Color(UI.SUNKEN, 0.42)
+	if hover:
+		bg = Color(UI.PANEL_LIGHT, 0.5)
+	return UI.list_row_style(TrainingData.status_color(status), locked, hover)
+
+
 func _fill_list() -> void:
 	for child in _list_box.get_children():
 		child.queue_free()
+	var idx := 0
 	for m in TrainingData.MISSIONS:
 		var id := str(m["id"])
 		var status := Meta.training_status(id)
-		var row := UI.panel(UI.PANEL, 10, UI.LINE)
+		var clickable := status != TrainingData.STATUS_LOCKED
+		# 行间内嵌细线（左右各留 16px 内缩，不做通栏切割）
+		if idx > 0:
+			_list_box.add_child(UI.list_divider())
+		idx += 1
+
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", _row_style(status, false))
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
-		var h := UI.hbox(12)
+		row.custom_minimum_size.y = 62
+		var h := UI.hbox(14)
 		row.add_child(h)
 
-		# 勋章位：通关后按等级染色，未通关显示锁
+		# 勋章位：通关按等级染色，未通关一律锁
 		var medal_level := str(m["medal"])
 		var medal_color := TrainingData.medal_color(medal_level)
 		var badge_text := "★" if status == TrainingData.STATUS_COMPLETED else "锁"
-		var badge_bg := medal_color if status == TrainingData.STATUS_COMPLETED else Color("#20293a")
-		h.add_child(UI.badge(badge_text, 40, badge_bg, Color("#12161f"), UI.FS_BODY))
+		var badge_bg := medal_color if status == TrainingData.STATUS_COMPLETED else Color(UI.SUNKEN, 0.9)
+		h.add_child(UI.badge(badge_text, 38, badge_bg, Color(UI.GOLD, 0.3) if status == TrainingData.STATUS_COMPLETED else Color(UI.HAIRLINE, 0.6), UI.FS_SMALL))
 
-		var text := UI.vbox(2)
+		var text := UI.vbox(1)
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var name_label := UI.label(TrainingData.mission_name(id), UI.FS_BODY, UI.TEXT)
+		text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var name_label := UI.label(TrainingData.mission_name(id), UI.FS_BODY,
+				UI.TEXT if clickable else UI.TEXT_DIM)
 		text.add_child(name_label)
-		var desc := UI.label(TrainingData.mission_desc(id), UI.FS_SMALL, UI.TEXT_DIM)
+		var desc := UI.label(TrainingData.mission_desc(id), UI.FS_TINY, Color(UI.TEXT_DIM, 0.86))
 		desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		text.add_child(desc)
 		h.add_child(text)
 
 		var status_label := UI.label(TrainingData.status_text(status), UI.FS_SMALL,
 				TrainingData.status_color(status))
-		status_label.custom_minimum_size = Vector2(80, 0)
+		status_label.custom_minimum_size = Vector2(60, 0)
 		status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(status_label)
 
-		if status != TrainingData.STATUS_LOCKED:
+		if clickable:
+			var chev := UI._Chevron.new()
+			chev.color = Color(UI.GOLD, 0.6)
+			chev.custom_minimum_size = Vector2(10, 18)
+			chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(chev)
 			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			row.mouse_entered.connect(func() -> void:
+				row.add_theme_stylebox_override("panel", _row_style(status, true)))
+			row.mouse_exited.connect(func() -> void:
+				row.add_theme_stylebox_override("panel", _row_style(status, false)))
 			row.gui_input.connect(func(event: InputEvent) -> void:
 				if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 					_open_detail(id))
 		else:
-			# 整行调到 0.55 会把文字和战场底图糊在一起（看不清写着什么）。
-			# 改为只压暗底色与状态色，标题仍保持可读。
-			row.add_theme_stylebox_override("panel", UI.stylebox(UI.SUNKEN, UI.R_MD, UI.HAIRLINE, 1, 10))
-			name_label.add_theme_color_override("font_color", UI.TEXT_DIM)
+			# 锁住的关只压暗底色与状态色，标题保持可读（整行 0.55 会和战场底图糊在一起）
+			row.mouse_default_cursor_shape = Control.CURSOR_ARROW
 		_list_box.add_child(row)
 
 

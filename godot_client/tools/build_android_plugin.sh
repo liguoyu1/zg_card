@@ -42,9 +42,39 @@ echo "▸ 取 play-services-ads classes.jar（用 gradle 缓存里已有的 25.3
 # 两个都要进 classpath 才找得到 InterstitialAd / RewardedAd / AdRequest
 ADS_AARS="$(find "$HOME/.gradle/caches" -name "play-services-ads*-25.3.0.aar" 2>/dev/null)"
 if [ -z "$ADS_AARS" ]; then
-  echo "✗ 缓存里没有 play-services-ads 的 aar，先让 Flutter 工程构建一次 Android" >&2
+  echo "▸ gradle 缓存无 play-services-ads 25.3.0，改从 Google Maven 下载（编译期 classpath）"
+  mkdir -p "$WORK/maven"
+  for a in play-services-ads play-services-ads-api; do
+    curl -fsSL -m 60 -o "$WORK/maven/$a.aar" \
+      "https://dl.google.com/dl/android/maven2/com/google/android/gms/$a/25.3.0/$a-25.3.0.aar" || true
+    [ -s "$WORK/maven/$a.aar" ] && ADS_AARS="$ADS_AARS $WORK/maven/$a.aar"
+  done
+fi
+if [ -z "$ADS_AARS" ]; then
+  echo "✗ 没有可用的 play-services-ads aar（缓存与 Google Maven 都取不到）" >&2
   exit 1
 fi
+# AdvertisingIdClient 不在 play-services-ads 里，而是独立的 play-services-ads-identifier；
+# 它的方法签名又牵出 play-services-basement 里的 GooglePlayServicesNotAvailableException。
+# 这两包以前靠 gradle 缓存「偶然命中」，缓存一变就报「程序包/类找不到」。
+# 统一按「缓存优先、Google Maven 兜底」补进 classpath。
+for spec in "play-services-ads-identifier:18.0.0" "play-services-basement:18.9.0"; do
+  name="${spec%%:*}"
+  ver="${spec##*:}"
+  aar="$(find "$HOME/.gradle/caches" -name "$name-*.aar" 2>/dev/null | head -1)"
+  if [ -z "$aar" ]; then
+    echo "▸ gradle 缓存无 $name，改从 Google Maven 下载 $ver"
+    mkdir -p "$WORK/maven"
+    curl -fsSL -m 60 -o "$WORK/maven/$name.aar" \
+      "https://dl.google.com/dl/android/maven2/com/google/android/gms/$name/$ver/$name-$ver.aar" || true
+    [ -s "$WORK/maven/$name.aar" ] && aar="$WORK/maven/$name.aar"
+  fi
+  if [ -z "$aar" ]; then
+    echo "✗ 没有可用的 $name aar（广告标识符相关类无法编译）" >&2
+    exit 1
+  fi
+  ADS_AARS="$ADS_AARS $aar"
+done
 ADS_CP=""
 i=0
 for aar in $ADS_AARS; do
@@ -81,4 +111,9 @@ binary_type="local"
 binary="bin/AdMobBridge.jar"
 GDAP
 
-echo "▸ 完成：$(ls -la "$OUT/AdMobBridge.jar" | awk '{print $5}') B  android_plugins/AdMobBridge/bin/AdMobBridge.jar"
+# android/build 的自定义 Gradle 构建用 implementation files("libs/AdMobBridge.jar") 打包：
+# 重新导出 APK/AAB 前必须把它也换成同一份新 jar，否则打出来的还是旧类。
+mkdir -p "$ROOT/android/build/libs"
+cp "$OUT/AdMobBridge.jar" "$ROOT/android/build/libs/AdMobBridge.jar"
+
+echo "▸ 完成：$(ls -la "$OUT/AdMobBridge.jar" | awk '{print $5}') B  android_plugins/AdMobBridge/bin/AdMobBridge.jar（已同步 android/build/libs/）"

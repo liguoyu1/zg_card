@@ -28,6 +28,10 @@ const AUTO_ADVANCE_SECS := 6.0
 var _auto_timer: Timer = null
 var _news_icon: Button = null
 var _checkin_icon: Button = null
+## 本次运行的签到态：服务端 /api/checkin 只在「领取」时返回 streak，没有只读查询，
+## 所以面板靠这里记住刚领到的连击天数，关掉再点开还是同一格亮着。
+var _ck_streak: int = 0
+var _ck_today_done: bool = false
 var _news_more: LinkButton = null
 var _news_label: Label = null
 var _announce_bar: PanelContainer = null
@@ -36,6 +40,8 @@ var _news_index: int = 0
 var _news_timer: Timer = null
 var _gold_label: Label = null
 var _gems_label: Label = null
+## 顶栏那枚头像：换头像后只改它的贴图，不重建整条顶栏
+var _top_avatar: RankAvatar = null
 
 
 ## 真机自检开关：iOS 启动后自动截 5 屏到 Documents/shots/。
@@ -215,8 +221,9 @@ func _header(narrow: bool) -> Control:
 	if narrow:
 		return _header_narrow()
 	var head := UI.hbox(10)
-	head.custom_minimum_size = Vector2(0, 56)
+	head.custom_minimum_size = Vector2(0, 68)
 	head.add_child(_player_chip())
+	head.add_child(_v_rule())
 	head.add_child(_currency_bar())
 	head.add_child(_stretch())
 	head.add_child(_news_btn())
@@ -247,53 +254,332 @@ func _header_narrow() -> Control:
 func _player_chip() -> Control:
 	# 根部必须是按内容算宽的容器：外层用绝对定位的话，父 HBox 只会给它 0 宽，
 	# 名字和右边的货币会叠在一起。
-	var row := UI.hbox(10)
+	var row := UI.hbox(12)
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var signed_in := Api.has_account() and Api.player_name != ""
 	var shown := Api.player_name if signed_in else Locale.t("auth.login", {}, "Login")
-	row.add_child(_avatar_disc(shown.substr(0, 1).to_upper(), 46))
+	row.add_child(_avatar_disc(shown.substr(0, 1).to_upper(), 54))
 
-	var col := UI.vbox(0)
-	col.add_theme_constant_override("separation", 0)
+	# 顶栏只留「头像（段位边框） + 名字」。段位不再写成一行 Bronze · 980 小字：
+	# 水平等级交给头像外圈的颜色与材质，具体段位名、胜点、场次、胜率收进
+	# 点头像弹出的资料卡（_open_profile），顶栏就干净了。
+	var col := UI.vbox(5)
+	col.add_theme_constant_override("separation", 5)
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var name_l := UI.label(shown, UI.FS_BODY, UI.TEXT if signed_in else UI.GOLD_BRIGHT)
-	name_l.clip_text = true
+	var name_l := UI.label(shown, UI.FS_H3, UI.TEXT if signed_in else UI.GOLD_BRIGHT)
+	name_l.add_theme_font_override("font", UI.title_font())
+	name_l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	name_l.add_theme_constant_override("shadow_offset_y", 1)
+	# 用省略号而不是 clip_text：clip_text 会把 Label 的最小宽度算成 0，
+	# 名字在 HBox 里就被压成一条 0 宽的竖缝（真机上只剩头像和分隔线）。
+	name_l.clip_text = false
+	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_l.custom_minimum_size = Vector2(90, 0)
 	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(name_l)
-	var sub := UI.label(_rank_text() if signed_in else Locale.t("home.guest_hint", {}, "Guest mode"),
-			UI.FS_TINY, UI.TEXT_DIM)
-	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(sub)
+
+	if not signed_in:
+		var sub := UI.label(Locale.t("home.guest_hint", {}, "Guest mode"),
+				UI.FS_TINY, UI.TEXT_DIM)
+		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(sub)
 	row.add_child(col)
 
-	_make_clickable(row, func() -> void: Router.go("account", {"mode": "login"}))
+	_make_clickable(row, func() -> void:
+		if signed_in:
+			_open_profile()
+		else:
+			Router.go("account", {"mode": "login"}))
 	return row
 
 
+## 头像即段位章：外圈颜色/材质直接说明水平，不再另外挂一枚段位小字。
+## 玩家在头像库里挑了英雄头像，这里画的就是那张圆形头像图，金属环照旧表达段位。
 func _avatar_disc(text: String, px: int = 36) -> Control:
+	var av := RankAvatar.new()
+	av.custom_minimum_size = Vector2(px, px)
+	av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	av.setup(text, str(Meta.current_rank()["id"]), int(px * 0.38), _avatar_tex())
+	_top_avatar = av
+	return av
+
+
+## 当前头像贴图：没挑过就返回 null，回落到名字首字章
+func _avatar_tex() -> Texture2D:
+	if Meta.avatar_hero == "":
+		return null
+	return Database.hero_avatar_texture(Meta.avatar_hero)
+
+
+## 换完头像后同步顶栏那一枚（弹层里的格子自己就地刷新，不重建）
+func _refresh_avatar_visuals() -> void:
+	if _top_avatar == null or not is_instance_valid(_top_avatar):
+		return
+	_top_avatar.avatar_tex = _avatar_tex()
+	_top_avatar.queue_redraw()
+
+
+## 玩家资料卡：点左上头像弹出。段位在顶栏只用边框颜色表达，所有读数
+## （段位名、胜点、距下一段、等级、场次、胜场、胜率、最长连胜）都在这里说清楚。
+func _open_profile() -> void:
+	var layer := _overlay(118, 540.0)
+	var box: VBoxContainer = layer.get_meta("box")
+	var shown := Api.player_name if Api.player_name != "" else Locale.t("auth.not_signed_in", {}, "Guest")
+	var rank_id := str(Meta.current_rank()["id"])
+	var tier := RankAvatar.tier_of(rank_id)
+	var tone := RankAvatar.tier_color(tier)
+
+	box.add_child(UI.label(Locale.t("profile.title", {}, "Player"), UI.FS_TINY, Color(0.74, 0.68, 0.58)))
+
+	var head := UI.hbox(18)
+	# 头像列：大头像 + 下面一行「更换头像」。玩家想换头像的第一反应就是点自己
+	# 这张脸，不该被逼去设置页里翻二级菜单。
+	var av_col := UI.vbox(6)
+	av_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var av := RankAvatar.new()
+	av.custom_minimum_size = Vector2(92, 92)
+	av.setup(shown.substr(0, 1).to_upper(), rank_id, 34, _avatar_tex())
+	av_col.add_child(av)
+	var edit_l := UI.label(Locale.t("profile.change_avatar", {}, "Change avatar"),
+			UI.FS_TINY, Color(UI.GOLD, 0.92))
+	edit_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	av_col.add_child(edit_l)
+	_make_clickable(av_col, func() -> void: _open_avatar_picker(layer))
+	head.add_child(av_col)
+
+	var info := UI.vbox(7)
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_child(UI.title(shown, UI.FS_H2, UI.TEXT))
+	info.add_child(UI.label(RankAvatar.rank_label(rank_id), UI.FS_SMALL, tone))
+
+	var pts := UI.hbox(8)
+	pts.add_child(UI.label(str(Meta.rating), UI.FS_BODY, UI.GOLD_BRIGHT))
+	var next := Meta.rank_next_delta()
+	var hint := Locale.t("home.rank_capped", {}, "Top rank reached") if next < 0 			else Locale.t("home.rank_next", {"points": str(next)}, "%d points to the next rank" % next)
+	pts.add_child(UI.label(hint, UI.FS_TINY, UI.TEXT_DIM))
+	info.add_child(pts)
+	head.add_child(info)
+	box.add_child(head)
+
+	# 段内进度：每 200 分一段，到顶就满格
+	var span := 200.0
+	var base := float(Meta.current_rank()["min"])
+	var frac := 1.0 if next < 0 else clampf((float(Meta.rating) - base) / span, 0.0, 1.0)
+	var bar := _RankProgress.new()
+	bar.custom_minimum_size = Vector2(0, 14)
+	bar.frac = frac
+	bar.tone = tone
+	box.add_child(bar)
+	box.add_child(UI.hsep(1, Color(UI.GOLD, 0.18)))
+
+	var stats := [
+		[str(Meta.level), Locale.t("game.level", {}, "Level")],
+		[str(int(Meta.stats.get("totalMatches", 0))), Locale.t("game.matches", {}, "Matches")],
+		[str(int(Meta.stats.get("winCount", 0))), Locale.t("game.wins", {}, "Wins")],
+		["%d%%" % Meta.win_rate(), Locale.t("game.win_rate", {}, "Win rate")],
+		[str(Meta.best_streak), Locale.t("leaderboard.streak", {}, "Best streak")],
+	]
+	# 数据格：大号数字 + 暖灰小标签，上下两行。不用 UI.stat_chip 是因为它的
+	# 标签色偏冷青，压在棕色弹窗底上像一行链接。
+	var row := UI.hbox(8)
+	for it in stats:
+		var cell := UI.vbox(2)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var num := UI.label(str(it[0]), UI.FS_H2, UI.TEXT)
+		num.add_theme_font_override("font", UI.title_font())
+		num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+		num.add_theme_constant_override("shadow_offset_y", 1)
+		cell.add_child(num)
+		cell.add_child(UI.label(str(it[1]), UI.FS_TINY, Color(0.66, 0.61, 0.54)))
+		row.add_child(cell)
+	box.add_child(row)
+
+	var btns := UI.hbox(10)
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	var close := UI.button(Locale.t("general.close", {}, "Close"))
+	close.custom_minimum_size = Vector2(0, UI.touch_min_h(44))
+	close.pressed.connect(func() -> void: layer.queue_free())
+	btns.add_child(close)
+	# 金色铜牌（bronze = 金材质）。之前传 "gold" 不在 accent_button 的材质表里，
+	# 会掉到紫色兜底，弹窗里冒出一个和全站都不搭的紫边按钮。
+	var acc := UI.accent_button(Locale.t("profile.account", {}, "Account"), "bronze", UI.FS_SMALL)
+	acc.custom_minimum_size = Vector2(0, UI.touch_min_h(44))
+	acc.pressed.connect(func() -> void:
+		layer.queue_free()
+		Router.go("account"))
+	btns.add_child(acc)
+	box.add_child(btns)
+
+
+## 头像库：21 位英雄的圆形头像一排排铺开，点一张立刻换，没有「选中→确定」两步。
+## 选头像这种零成本、随时能改的操作，多一步确认只是多一次点击。
+func _open_avatar_picker(layer: Control = null) -> void:
+	if layer != null:
+		layer.queue_free()
+	var vw := get_viewport_rect().size.x
+	var narrow := vw < 900.0
+	var picker := _overlay(119, minf(880.0 if not narrow else 560.0, vw - 72.0))
+	var box: VBoxContainer = picker.get_meta("box")
+	var cells: Dictionary = {}
+	# 打开后 220ms 内不认格子上的点击：真机上从资料卡点「更换头像」是同一次触摸，
+	# 弹层的按下事件会跟着穿透进来，实测会直接替玩家选了第一格（孙膑）。
+	var opened_ms := Time.get_ticks_msec()
+
+	var top := UI.hbox(10)
+	var title_l := UI.title(Locale.t("avatar.title", {}, "Choose portrait"), UI.FS_H3, UI.GOLD)
+	title_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title_l)
+	# 恢复默认做成一条纯文字链接：它只是「换回名字首字」，用不着一个按钮的分量，
+	# 带框的按钮立在标题旁边只会跟 21 个头像抢注意力。
+	var reset := LinkButton.new()
+	reset.text = Locale.t("avatar.default", {}, "Default")
+	reset.add_theme_font_size_override("font_size", UI.FS_TINY)
+	reset.add_theme_color_override("font_color", Color(0.72, 0.66, 0.56))
+	reset.add_theme_color_override("font_hover_color", UI.GOLD_BRIGHT)
+	reset.add_theme_color_override("font_pressed_color", UI.GOLD)
+	reset.focus_mode = Control.FOCUS_NONE
+	reset.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	reset.custom_minimum_size = Vector2(0, UI.touch_min_h(36))
+	reset.pressed.connect(func() -> void:
+		if Time.get_ticks_msec() - opened_ms < 220:
+			return
+		Meta.set_avatar_hero("")
+		_refresh_avatar_visuals()
+		_paint_avatar_cells(cells, ""))
+	top.add_child(reset)
+	box.add_child(top)
+
+	var hint := Locale.t("avatar.hint", {}, "")
+	if hint != "":
+		box.add_child(UI.label(hint, UI.FS_TINY, Color(0.66, 0.61, 0.54)))
+
+	var cols := 7 if not narrow else 4
+	var grid := UI.auto_grid(104, cols, 8)
+	for hd in Database.all_heroes():
+		grid.add_child(_avatar_pick_cell(hd.id, cells, opened_ms))
+	# 21 格在宽屏是 3 行、窄屏 4 列要 6 行，短屏会把底部的关闭键顶出屏幕。
+	# 网格固定在一个算出来的高度里并允许拖动，弹层高度就永远可控。
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rows := int(ceil(float(Database.all_heroes().size()) / float(cols)))
+	var rows_h := minf(float(rows) * 136.0, get_viewport_rect().size.y - 280.0)
+	scroll.custom_minimum_size = Vector2(0, maxf(136.0, rows_h))
+	scroll.add_child(grid)
+	UI.drag_scroll(scroll)
+	box.add_child(scroll)
+
+	var foot := UI.hbox(10)
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	var close := UI.button(Locale.t("general.close", {}, "Close"))
+	close.custom_minimum_size = Vector2(0, UI.touch_min_h(44))
+	# 关掉头像库回到资料卡：玩家刚换了头像，下一眼就该看到自己那枚大头像
+	# 换成了新图，而不是被丢回主页再自己点一次头像。
+	close.pressed.connect(func() -> void:
+		picker.queue_free()
+		_open_profile())
+	foot.add_child(close)
+	box.add_child(foot)
+
+
+## 头像库的一格：圆形头像 + 英雄名。选中态是「头像底下透出一圈金色 + 名字提亮」，
+## 不加方框 —— 21 个方框排成一片，看着像表格，不像头像库。
+func _avatar_pick_cell(hero_id: String, cells: Dictionary, opened_ms: int) -> Control:
+	var picked := hero_id == Meta.avatar_hero
+	var col := UI.vbox(6)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+
+	var ring := PanelContainer.new()
+	ring.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ring.add_theme_stylebox_override("panel", _avatar_cell_style(picked))
+	# 这里刻意不用 RankAvatar：21 个并排时 21 圈段位色金属环会把头像本身压住，
+	# 而且这一屏是「挑图」不是「比段位」。段位仍由顶栏和资料卡那枚头像表达，
+	# 那两处才是玩家看自己水平的地方。
+	var pic := TextureRect.new()
+	pic.texture = Database.hero_avatar_texture(hero_id)
+	pic.custom_minimum_size = Vector2(88, 88)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.add_child(pic)
+	col.add_child(ring)
+
+	var name_l := UI.label(Database.hero_display_name(hero_id), UI.FS_TINY,
+			UI.GOLD_BRIGHT if picked else Color(0.70, 0.66, 0.60))
+	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(name_l)
+
+	cells[hero_id] = {"ring": ring, "label": name_l}
+	_make_clickable(col, func() -> void:
+		if Time.get_ticks_msec() - opened_ms < 220:
+			return
+		if not Meta.set_avatar_hero(hero_id):
+			return
+		# 就地改选中态：重建整片网格会让刚点的头像闪一下，手感很差
+		_paint_avatar_cells(cells, hero_id)
+		_refresh_avatar_visuals())
+	return col
+
+
+## 把一整片格子的选中态刷成 current 那一张（空串 = 全是未选中）
+func _paint_avatar_cells(cells: Dictionary, current: String) -> void:
+	for hid in cells:
+		var rec: Dictionary = cells[hid]
+		var on := str(hid) == current
+		(rec["ring"] as PanelContainer).add_theme_stylebox_override("panel",
+				_avatar_cell_style(on))
+		(rec["label"] as Label).add_theme_color_override("font_color",
+				UI.GOLD_BRIGHT if on else Color(0.70, 0.66, 0.60))
+
+
+func _avatar_cell_style(selected: bool) -> StyleBoxFlat:
+	var bg := Color(UI.GOLD, 0.14) if selected else Color(0, 0, 0, 0.28)
+	var bd := Color(UI.GOLD, 0.92) if selected else Color(1, 1, 1, 0.06)
+	# 88 头像 + 上下各 6 padding = 100，圆角 50 正好是一圈完整的圆
+	return UI.stylebox(bg, 50, bd, 2, 6)
+
+
+## 资料卡里的段内进度：一根 3px 细线 + 头端一枚亮点，不画框
+class _RankProgress extends Control:
+	var frac := 0.0
+	var tone := Color.WHITE
+
+	func _draw() -> void:
+		var h := 3.0
+		var y := size.y * 0.5
+		draw_rect(Rect2(0, y - h * 0.5, size.x, h), Color(1, 1, 1, 0.10))
+		if frac > 0.001:
+			draw_rect(Rect2(0, y - h * 0.5, size.x * frac, h), tone)
+			draw_circle(Vector2(size.x * frac, y), 4.2, tone)
+			draw_circle(Vector2(size.x * frac, y), 7.0, Color(tone.r, tone.g, tone.b, 0.22))
+
+
+## 顶栏里的极细分隔：玩家簇和货币是两组信息，靠一条 1px 竖线分开，
+## 不用拉间距（间距会连带着把顶栏挤到没地方）。
+func _v_rule() -> Control:
 	var holder := Control.new()
-	holder.custom_minimum_size = Vector2(px, px)
+	holder.custom_minimum_size = Vector2(9, 30)
 	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var disc := PanelContainer.new()
-	disc.add_theme_stylebox_override("panel",
-			UI.stylebox(Color(UI.GOLD, 0.14), int(px * 0.5), Color(UI.GOLD, 0.5), 1, 0))
-	disc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := UI.label(text, UI.FS_SMALL, UI.GOLD_BRIGHT)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	disc.add_child(l)
-	holder.add_child(disc)
+	var line := ColorRect.new()
+	line.color = Color(UI.GOLD, 0.20)
+	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	line.offset_left = 4.0
+	line.offset_right = -4.0
+	line.offset_top = 4.0
+	line.offset_bottom = -4.0
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(line)
 	return holder
 
 
 ## 设置只留齿轮：文字按钮和玩家名挤在一起，看起来像两个输入框
 func _settings_btn() -> Button:
-	var b := UI.icon_button("settings", 26, Locale.t("general.settings", {}, "Settings"), 54)
+	var b := UI.icon_button("settings", 32, Locale.t("general.settings", {}, "Settings"), 60)
 	b.pressed.connect(func() -> void: Router.go("settings"))
 	return b
 
@@ -313,16 +599,18 @@ func _status_line() -> Control:
 ## 底部系统公告条（对齐源端 AnnouncementBar：独立一条，有则显示、无则整条隐藏）
 ## 公告与签到都收成小图标：首页不再有一条占满宽度的通告带。
 func _news_btn() -> Button:
-	var b := UI.icon_button("bell", 26, Locale.t("home.announce", {}, "News"), 54)
+	var b := UI.icon_button("bell", 32, Locale.t("home.announce", {}, "News"), 60)
 	_news_icon = b
 	b.pressed.connect(_show_news)
 	return b
 
 
 func _checkin_btn() -> Button:
-	var b := UI.icon_button("gift", 26, Locale.t("home.btn_checkin", {}, "Check in"), 54)
+	# 点礼盒不再"啪一下直接领完只弹一句 toast"，先开一条签到长条：
+	# 七天的格子、连击天数、领取键都摆在一条横条上，玩家一眼看清今天签到哪一步。
+	var b := UI.icon_button("gift", 32, Locale.t("home.btn_checkin", {}, "Check in"), 60)
 	_checkin_icon = b
-	b.pressed.connect(func() -> void: _do_checkin(b))
+	b.pressed.connect(func() -> void: _open_checkin())
 	return b
 
 func _currency_bar() -> Control:
@@ -331,7 +619,10 @@ func _currency_bar() -> Control:
 	var row := UI.hbox(18)
 	_gold_label = UI.label("")
 	_gems_label = UI.label("")
-	for entry in [[_gold_label, "coin", UI.GOLD], [_gems_label, "gem", UI.JADE]]:
+	# 货币色只认币种：金币暖金、钻石玉青。顶栏与商店货架共用 UI.currency_color，
+	# 否则同一枚钻石会出现"顶栏玉青、商店金色"的两种长相。
+	for entry in [[_gold_label, "coin", UI.currency_color("coin")],
+			[_gems_label, "gem", UI.currency_color("gem")]]:
 		var l: Label = entry[0]
 		l.add_theme_font_size_override("font_size", UI.FS_H3)
 		l.add_theme_color_override("font_color", entry[2])
@@ -348,7 +639,7 @@ func _currency_bar() -> Control:
 	return row
 
 
-## 一枚货币：26px 线稿图标（金币 = 圆钱方孔，钻石 = 切面菱形）+ 数字。
+## 一枚货币：26px 青铜剪影（金币 = 圆钱方孔，钻石 = 尖底宝石）+ 数字。
 func _currency_item(kind: String, color: Color, label: Label) -> Control:
 	var row := UI.hbox(7)
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -407,9 +698,10 @@ func _hero_stage(narrow: bool = false) -> Control:
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(row)
-	# 人像脚底与名字都贴在舞台底线上，再留 22px 天头，否则最后一行的副标题
-	# 会被视口下沿吃掉（实测 1280×720 下「兵家 · 卫」正好被切一半）。
-	col.add_child(UI.vspace(22))
+	# 人像脚底与名字都贴在舞台底线上。名牌加到「24px 名字 + 金线 + 12px 副标题」
+	# 之后块高从 46 涨到 52，底部余量也必须跟着加到 34，否则副标题会被视口下沿切掉
+	# （上一版就是 22 的余量配 54 的名牌，吴起下面的「兵家 · 卫」正好压在屏幕边上）。
+	col.add_child(UI.vspace(34))
 	_stage_row = row
 
 	# 轮播不摆箭头：舞台上整块接管左右滑动，箭头会跟立绘抢视线，手机上也点不准。
@@ -632,7 +924,7 @@ func _apply_stage_size(narrow: bool) -> void:
 	# 舞台高度 = 人像 + 名字块 + 天头。Control 不会从子节点聚合最小尺寸，
 	# 不显式给高度的话竖屏舞台是 0 高，人物会直接压到大按钮上。
 	if _stage_host != null:
-		_stage_host.custom_minimum_size = Vector2(_stage_host.custom_minimum_size.x, roundf(h + 78.0))
+		_stage_host.custom_minimum_size = Vector2(_stage_host.custom_minimum_size.x, roundf(h + 98.0))
 	if _stage_row != null:
 		_stage_row.add_theme_constant_override("separation", sep)
 
@@ -688,24 +980,39 @@ func _hero_figure(h: HeroData, is_main: bool, narrow: bool = false) -> Control:
 	# 文字块固定 46 高、内部垂直居中：主将字大、侧翼字小，但名字中线在同一条线，
 	# 否则三个人像底对齐后名字会高低错开，看着像没排。
 	var text_box := Control.new()
-	text_box.custom_minimum_size = Vector2(0, 46)
+	text_box.custom_minimum_size = Vector2(0, 56)
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fig.add_child(text_box)
-	var tv := UI.vbox(2)
+	var tv := UI.vbox(1)
 	tv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tv.alignment = BoxContainer.ALIGNMENT_CENTER
 	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text_box.add_child(tv)
 
+	# 主将名字是这一屏的「名牌」：字号拉到 24 并加字距，侧翼降到 14 且压暗，
+	# 三级差（24 / 14 / 12）而不是原来 20 / 14 / 12——差一档时远看是同一行字。
 	var name_l := UI.label(Locale.hero_name(h),
-			UI.FS_H3 if is_main else UI.FS_SMALL,
-			UI.GOLD_BRIGHT if is_main else UI.TEXT_DIM)
+			UI.FS_DISPLAY if is_main else UI.FS_SMALL,
+			UI.GOLD_BRIGHT if is_main else Color(UI.TEXT_DIM, 0.86))
+	name_l.add_theme_font_override("font", UI.title_font_spaced() if is_main else UI.title_font())
+	name_l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	name_l.add_theme_constant_override("shadow_offset_y", 2)
 	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_l.custom_minimum_size = Vector2(0, 34)
 	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(name_l)
+	# 主将名字下面一道短金线：把名字和「学派·国别」切开，也让名牌像一块悬牌，
+	# 而不是两行小字贴在人物脚下。侧翼用同高度的透明占位，保证三个名牌的基线一致。
+	var rule := UI.hsep(2, Color(UI.GOLD, 0.5) if is_main else Color(0, 0, 0, 0))
+	rule.custom_minimum_size = Vector2(34, 2)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(rule)
 	var sub_text := "%s · %s" % [Locale.class_name_of(h.class_id), Locale.hero_kingdom(h)]
-	var sub := UI.label(sub_text, UI.FS_TINY, UI.TEXT_DIM)
+	var sub := UI.label(sub_text, UI.FS_TINY,
+			Color(UI.GOLD_DIM, 0.9) if is_main else Color(UI.TEXT_DIM, 0.72))
+	sub.custom_minimum_size = Vector2(0, 16)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -800,6 +1107,18 @@ func _rank_text() -> String:
 	return "%s · %d" % [_rank_name(), Meta.rating]
 
 
+## 段位章颜色：铜 / 银 / 金 / 钻，让段位在小字里也有颜色可称。
+func _rank_accent() -> Color:
+	var id := str(Meta.current_rank()["id"])
+	if id.begins_with("diamond"):
+		return Color("#9fd0ea")
+	if id.begins_with("gold"):
+		return Color("#eccb74")
+	if id.begins_with("silver"):
+		return Color("#dfe6ee")
+	return Color("#dcab7d")
+
+
 func _rank_name() -> String:
 	var id := str(Meta.current_rank()["id"])
 	var tier := ["bronze", "silver", "gold", "diamond"]
@@ -812,50 +1131,60 @@ func _rank_name() -> String:
 # ── 行动区 ─────────────────────────────────────────────────
 
 func _action_panel(narrow: bool = false) -> Control:
-	# 行动区无底：大按钮自己就是画面，不再套一层板
+	# 行动列：一条「操作台」，从下往上按重要度排——最下面是每日随手入口，
+	# 中段是联机，主行动「开始对战」压在视线落点上，最上面才是冒险模式。
+	# 整列贴底对齐（原来整块浮在画面中间，下半屏空一片，看着像没排完版）。
 	var p := UI.bare(0)
 	if not narrow:
 		p.custom_minimum_size = Vector2(SIDE_W, 0)
-		p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	else:
-		# 竖屏：按钮不要铺满整幅宽，限到 520 居中，两边留呼吸
 		var vp := get_viewport_rect().size
 		p.custom_minimum_size = Vector2(minf(520.0, vp.x - 80.0), 0)
 		p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		p.size_flags_vertical = Control.SIZE_SHRINK_END
 
 	var v := UI.vbox(10)
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_END
 	p.add_child(v)
 
-	var battle := UI.primary_button(Locale.t("home.btn_battle", {}, "Battle"))
-	battle.custom_minimum_size = Vector2(0, 78)
+	# 冒险模式：满宽横条，比主行动轻、比小盘重
+	var adv := _wide_entry("i_adventure",
+			Locale.t("home.btn_adventure", {}, "Adventure"), "",
+			Color("#e3bd76"), func() -> void: Router.go("adventure"))
+	adv.custom_minimum_size = Vector2(0, 52)
+	v.add_child(adv)
+
+	# 主行动：整列最重的一块，字最大、材质最亮
+	var battle := UI.cta_card(Locale.t("home.btn_battle", {}, "Battle"), "", "gold", "sword",
+			UI.FS_H2 + 6)
+	battle.custom_minimum_size = Vector2(SIDE_W if not narrow else 0, 100)
 	battle.pressed.connect(func() -> void: Router.go("hero_select"))
 	v.add_child(battle)
 
-	var online := UI.accent_button(
-			Locale.t("home.pk", {}, "PK").replace("⚔", "").strip_edges(), "crimson", UI.FS_H3)
-	online.custom_minimum_size = Vector2(0, 64)
+	# 联机：同材质但降到第二档，字小两号、块矮一档
+	var online := UI.cta_card(
+			Locale.t("home.pk", {}, "PK").replace("⚔", "").strip_edges(), "",
+			"crimson", "sword_cross", UI.FS_H3 + 4)
+	online.custom_minimum_size = Vector2(SIDE_W if not narrow else 0, 72)
 	online.pressed.connect(func() -> void: Router.go("hero_select", {"mode": "online"}))
 	v.add_child(online)
 
-	v.add_child(UI.vspace(4))
-
-	# 次级入口：一排无底图标 + 小字，收在行动列里，不和主行动抢视线
-	var tiles := GridContainer.new()
-	tiles.columns = 4
-	tiles.add_theme_constant_override("h_separation", 2)
-	tiles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for entry in [
-		["adventure", "i_adventure", "home.btn_adventure", "Adventure"],
-		["training", "i_training", "home.btn_training", "Training"],
-		["quests", "i_quests", "home.btn_quests", "Quests"],
-		["rank", "i_rank", "home.btn_leaderboard", "Ranked"],
+	# 三级入口：三枚小盘，最靠下，随手可点
+	var row := UI.hbox(8)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.custom_minimum_size = Vector2(0, 76)
+	for e in [
+		["training", "i_training", "home.btn_training", "Training", Color("#d8b878")],
+		["quests", "i_quests", "home.btn_quests", "Quests", Color("#c99a5e")],
+		["rank", "i_rank", "home.btn_leaderboard", "Ranks", Color("#b9a878")],
 	]:
-		var scr := str(entry[0])
-		tiles.add_child(_icon_tile(str(entry[1]),
-				Locale.t(str(entry[2]), {}, str(entry[3])),
+		var scr := str(e[0])
+		row.add_child(_mini_entry(str(e[1]),
+				Locale.t(str(e[2]), {}, str(e[3])), Color(e[4]),
 				func() -> void: Router.go(scr)))
-	v.add_child(tiles)
+	v.add_child(row)
 
 	var guest := _guest_row()
 	if guest != null:
@@ -863,32 +1192,244 @@ func _action_panel(narrow: bool = false) -> Control:
 	return p
 
 
-## 无底图标入口：一根线条图标 + 一行小字；整块（含文字）都是点击热区。
-func _icon_tile(kind: String, text: String, action: Callable) -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 0)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var b := UI.icon_button(kind, 28, text, 58)
-	b.custom_minimum_size = Vector2(0, 58)
+## 次级主入口（冒险模式）：一条满宽横条，左图标、中标题、右箭头。
+## 它不是主行动，但比旁边三枚小盘重一档——玩家第一眼要能落在这里。
+func _wide_entry(kind: String, text: String, sub: String, accent: Color,
+		action: Callable) -> Button:
+	var b := Button.new()
+	b.text = ""
+	b.custom_minimum_size = Vector2(0, 60)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	UI.set_tip(b, text)
+	# 冒险模式不再用「暗色横块 + 左侧金脊」：那块的材质跟旁边两块铜牌毫无关系，
+	# 贴在原画上就是一条硬边压暗矩形，用户直接点出过这个问题。
+	# 现在它和两个主行动共用同一套九宫铜牌，只把铜面压暗一档 —— 同一材质体系里
+	# 靠「亮度 + 体量」分主次，而不是靠换一种完全不同的底。
+	var normal := UI.plaque_style("gold", "normal")
+	normal.modulate_color = Color(0.72, 0.70, 0.66)
+	b.add_theme_stylebox_override("normal", normal)
+	var hover := UI.plaque_style("gold", "hover")
+	hover.modulate_color = Color(0.92, 0.90, 0.86)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", UI.plaque_style("gold", "pressed"))
+	UI.wire_click(b)
+	b.pressed.connect(action)
+
+	var row := UI.hbox(10)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 12.0
+	row.offset_right = -12.0
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+
+	var g := UI.IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = 38
+	g.color = accent
+	g.custom_minimum_size = Vector2(44, 0)
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(g)
+
+	var col := UI.vbox(0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l1 := UI.label(text, UI.FS_H3 - 2, Color("#f2e4c6"))
+	l1.add_theme_font_override("font", UI.title_font_spaced())
+	l1.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	l1.add_theme_constant_override("shadow_offset_y", 1)
+	l1.clip_text = true
+	l1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(l1)
+	if sub != "":
+		var l2 := UI.label(sub, UI.FS_TINY, Color(accent, 0.92))
+		l2.clip_text = true
+		l2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(l2)
+	row.add_child(col)
+
+	var ar := UI._Chevron.new()
+	ar.color = Color(accent, 0.7)
+	ar.custom_minimum_size = Vector2(11, 20)
+	ar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ar)
+	UI.attach_press_scale(b)
+	UI.attach_ripple(b, Color(accent, 0.26))
+	return b
+
+
+## 三级入口（训练/任务/排行）：实心铜盘 + 标题，各自色相区分，整块都是热区。
+## 盘里给图标上自己的颜色，一眼能分出「哪个是练手、哪个是领赏、哪个看名次」。
+func _mini_entry(kind: String, text: String, accent: Color,
+		action: Callable) -> Control:
+	var box := UI.vbox(2)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# medal=false：暗铜圆章贴图压在行动列的暗底上整枚都糊掉了（金边只剩一条灰影），
+	# 这里用平涂暗铜 + 金边 + 投影的小铜钮，才能从暗底上「浮」出来。
+	# 图标从 32 放大到 40、铜盘 54→64：主页这三枚是随手点的入口，
+	# 之前小到在 6.1 寸屏上要靠下面那行小字才认得出（用户点过名「小字冗余」）。
+	var b := UI.icon_button(kind, 40, text, 64, accent, false)
+	# 圆章必须保持正圆：早前让它 EXPAND_FILL 横向拉满，铜盘被压成横扁的椭圆，
+	# 三枚并排看着像三块压扁的铜片。改为居中定尺寸，宽度让给留白。
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.custom_minimum_size = Vector2(64, 64)
 	b.pressed.connect(action)
 	box.add_child(b)
-	var lb := UI.label(text, UI.FS_SMALL, UI.TEXT_DIM)
-	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lb.clip_text = true
-	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	lb.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			action.call())
-	box.add_child(lb)
+
+	# 不再在图标下面挂一行小字：用户对主页的要求是「一眼看懂」，图标本身
+	# 已经能读出来（笔＝训练、礼盒＝每日任务、奖杯＝排行榜），多一行小字
+	# 反而把三枚圆章压成一列「图标 + 说明」的表格。无障碍靠 tip 兜住。
 	return box
 
 
-func _do_checkin(btn: Button) -> void:
-	if btn.disabled:
+## 签到长条：一周七格横排 + 连击天数 + 领取。
+## 服务端只在领取时返回 streak，所以打开时格子是中性的，领取后按 streak 回填金色勾。
+func _open_checkin() -> void:
+	var panel_w := minf(780.0, get_viewport_rect().size.x - 96.0)
+	var layer := _overlay(117, panel_w)
+	var box: VBoxContainer = layer.get_meta("box")
+	box.add_theme_constant_override("separation", 16)
+
+	var head := UI.hbox(12)
+	var title := UI.title(Locale.t("checkin.title", {}, "Daily Check-in"), UI.FS_H3, UI.TEXT)
+	head.add_child(title)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(gap)
+	# 右上角读数：还没签时是「连续签到，奖励递增」的提示，签完换成真实连击天数，
+	# 让玩家在长条上直接看到自己到第几天，而不是只靠 toast 一闪而过。
+	var streak_label := UI.label("", UI.FS_TINY, Color(UI.GOLD_BRIGHT, 0.92))
+	head.add_child(streak_label)
+	box.add_child(head)
+
+	var strip := UI.hbox(8)
+	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(strip)
+	_paint_checkin_streak(streak_label)
+	_fill_checkin_strip(strip, _ck_streak, _ck_today_done)
+
+	var foot := UI.hbox(12)
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	var close := UI.button(Locale.t("general.close", {}, "Close"))
+	close.custom_minimum_size = Vector2(0, UI.touch_min_h(44))
+	close.pressed.connect(func() -> void: layer.queue_free())
+	foot.add_child(close)
+	# 领取键不用铜牌材质：铜底 + 浅金字对比太低，真机上「领取」二字糊在花纹里。
+	# 改成和「关闭」同一套深底按钮，只把文字调成亮金做主动作，面板里更干净。
+	var claim := UI.button(Locale.t("checkin.claim", {}, "Claim"), UI.FS_SMALL, UI.GOLD_BRIGHT)
+	claim.custom_minimum_size = Vector2(150, UI.touch_min_h(44))
+	if _ck_today_done:
+		claim.text = Locale.t("checkin.claimed", {}, "Claimed today")
+		claim.disabled = true
+	claim.pressed.connect(func() -> void:
+		var res: Dictionary = await _do_checkin(claim)
+		var st := int(res.get("streak", 0))
+		if st <= 0:
+			return
+		_ck_streak = st
+		_ck_today_done = true
+		_paint_checkin_streak(streak_label)
+		_fill_checkin_strip(strip, st, true)
+		claim.text = Locale.t("checkin.claimed", {}, "Claimed today")
+		claim.disabled = true)
+	foot.add_child(claim)
+	box.add_child(foot)
+
+
+func _paint_checkin_streak(label: Label) -> void:
+	if label == null:
 		return
-	btn.disabled = true
+	if _ck_streak <= 0:
+		label.text = Locale.t("checkin.hint", {}, "Sign in every day")
+		label.add_theme_color_override("font_color", Color(0.66, 0.61, 0.54))
+	else:
+		label.text = Locale.t("checkin.streak", {"days": str(_ck_streak)},
+				"%d days in a row" % _ck_streak)
+		label.add_theme_color_override("font_color", UI.GOLD_BRIGHT)
+
+
+func _fill_checkin_strip(strip: HBoxContainer, streak: int, today_done: bool) -> void:
+	for c in strip.get_children():
+		c.queue_free()
+	for i in 7:
+		var done := i < streak
+		# 今天 = 连击的下一天；已领过就不再高亮任何格
+		var is_today := (i == streak) and not today_done
+		strip.add_child(_checkin_cell(i + 1, done, is_today))
+
+
+func _checkin_cell(day: int, done: bool, is_today: bool) -> Control:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(10)
+	if done:
+		sb.bg_color = Color(UI.GOLD, 0.13)
+	elif is_today:
+		sb.bg_color = Color(UI.GOLD, 0.07)
+	else:
+		sb.bg_color = Color(1, 1, 1, 0.035)
+	var bw := 2 if is_today else 1
+	sb.border_width_left = bw
+	sb.border_width_right = bw
+	sb.border_width_top = bw
+	sb.border_width_bottom = bw
+	if is_today:
+		sb.border_color = Color(UI.GOLD_BRIGHT, 0.85)
+	elif done:
+		sb.border_color = Color(UI.GOLD, 0.50)
+	else:
+		sb.border_color = Color(1, 1, 1, 0.09)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	p.add_theme_stylebox_override("panel", sb)
+	p.custom_minimum_size = Vector2(72, 118)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var v := UI.vbox(8)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	p.add_child(v)
+
+	var cap := UI.label(Locale.t("checkin.day", {"day": str(day)}, "Day %d" % day),
+			UI.FS_TINY, Color(UI.GOLD_BRIGHT, 0.92) if is_today else Color(0.64, 0.59, 0.52))
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(cap)
+
+	# 第 7 天是宝箱，其余是金币；已领的格子在图标位换成一个勾
+	var holder := CenterContainer.new()
+	holder.custom_minimum_size = Vector2(0, 40)
+	v.add_child(holder)
+	# 图标一律走 SilkIcon 那套实心青铜剪影（和顶栏礼盒、货币条同一个语汇），
+	# 领过的那格直接换成勾，不用再加一层底。
+	var g := UI.IconGlyph.new()
+	g.kind = "check" if done else ("gift" if day == 7 else "coin")
+	g.glyph_px = 30
+	g.auto_fill = false
+	g.color = UI.GOLD_BRIGHT if done or is_today else Color(UI.GOLD, 0.72)
+	g.custom_minimum_size = Vector2(34, 34)
+	holder.add_child(g)
+
+	var sub := UI.label(Locale.t("checkin.chest", {}, "Chest") if day == 7 else "",
+			UI.FS_TINY, Color(UI.GOLD, 0.85))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.custom_minimum_size = Vector2(0, 14)
+	v.add_child(sub)
+	return p
+
+
+func _do_checkin(btn: Button) -> Dictionary:
+	if btn != null and btn.disabled:
+		return {}
+	# 关键：不能在这里同步 disable。按钮在 pressed 回调里被立刻置灰后，
+	# 这次触摸的后续事件会落到弹层遮罩上，遮罩把它当成「点了外面」→
+	# 领取成功的同时长条自己关掉。deferred 到下一帧再禁用，事件链完整。
+	if btn != null:
+		btn.set_deferred("disabled", true)
 	var res: Dictionary = await Api.checkin()
 	if bool(res.get("success", false)):
 		var gold := int(res.get("gold", 0))
@@ -909,7 +1450,7 @@ func _do_checkin(btn: Button) -> void:
 		# 服务端重复签到 already:true：不冒充「签到成功 +0」
 		if bool(res.get("already", false)):
 			toast(Locale.t("common.checkin_already", {}, "Already checked in today"))
-			return
+			return res
 		# 源端区分「普通签到」与「连击含额外奖励」两种提示
 		var bonus := int(res.get("bonus", 0))
 		if bonus > 0:
@@ -918,9 +1459,12 @@ func _do_checkin(btn: Button) -> void:
 					"Day %s streak! +%d" % [str(streak), gold]))
 		else:
 			toast(Locale.t("home.checkin_ok", {"gold": str(gold)}, "Checked in"))
-	else:
-		btn.disabled = false
-		toast(Locale.t("home.checkin_failed", {}, "Check-in failed"))
+		return res
+	if btn != null:
+		# 同样用 deferred：否则帧末那次「延迟禁用」会把这里的复原又盖掉
+		btn.set_deferred("disabled", false)
+	toast(Locale.t("home.checkin_failed", {}, "Check-in failed"))
+	return res
 
 
 ## 游客提示：源端只在未登录时出现，点「去注册」进注册页
@@ -952,13 +1496,15 @@ func _guest_row() -> Control:
 func _more_btn() -> Button:
 	# 与设置、账户按钮同一种控件（实心按钮），图标用 IconPainter 现画三点，
 	# 不再用文字「更多」——三个按钮排在一起时文字版明显像另一种控件。
-	var b := UI.icon_button("more", 26, Locale.t("home.more", {}, "More"), 54)
+	var b := UI.icon_button("more", 32, Locale.t("home.more", {}, "More"), 60)
 	b.pressed.connect(_show_more_menu)
 	return b
 
 
-## 更多菜单：邀请好友 / 客服 / 皮肤 / 法律 / 登录或登出 / 删除账号。
+## 更多菜单：邀请好友 / 客服 / 法律 / 获取App ｜ 登录或登出 / 删除账号 ｜ 退出游戏。
 ## 源端是顶栏 PopupMenu，这里用居中面板，窄屏也不会挤出屏幕。
+## 「退出」永远在、永远是最底下单独一组：之前它紧跟在「删除账号」后面，
+## 未登录时上面只剩一条「登录」，看起来就像这菜单里没有退出。
 func _show_more_menu() -> void:
 	var layer := _overlay(110)
 	var box: VBoxContainer = layer.get_meta("box")
@@ -971,22 +1517,29 @@ func _show_more_menu() -> void:
 		["i_transactions", "home.legal", "Legal", func() -> void: Router.go("legal")],
 		["i_online", "home.download_title", "Get the app", _show_download],
 	]
+	var account_items: Array = []
 	if Api.has_account():
-		items.append(["i_rank", "home.logout", "Sign out", _do_logout])
-		items.append(["i_achievements", "home.delete_account", "Delete account", _confirm_delete])
+		account_items.append(["i_rank", "home.logout", "Sign out", _do_logout])
+		account_items.append(["i_achievements", "home.delete_account", "Delete account", _confirm_delete])
 	else:
-		items.append(["i_rank", "home.login", "Sign in",
+		account_items.append(["i_rank", "home.login", "Sign in",
 				func() -> void: Router.go("account", {"mode": "login"})])
-	# 退出游戏：桌面与移动都可用，不藏在设置里
-	items.append(["exit", "game.exit", "Exit", _do_quit])
-	for it in items:
-		var row := UI.menu_row(str(it[0]), Locale.t(str(it[1]), {}, str(it[2])), UI.FS_SMALL)
-		row.custom_minimum_size = Vector2(0, 44)
-		var cb: Callable = it[3]
-		row.pressed.connect(func() -> void:
-			layer.queue_free()
-			cb.call())
-		box.add_child(row)
+	# 退出游戏：桌面与移动都可用，不藏在设置里，也不跟账号相关的条目混在一起
+	var quit_items: Array = [["exit", "game.exit", "Exit", _do_quit]]
+
+	var groups: Array = [items, account_items, quit_items]
+	for gi in groups.size():
+		if gi > 0:
+			box.add_child(UI.hsep(1, UI.HAIRLINE))
+		var group: Array = groups[gi]
+		for it in group:
+			var row := UI.menu_row(str(it[0]), Locale.t(str(it[1]), {}, str(it[2])), UI.FS_SMALL)
+			row.custom_minimum_size = Vector2(0, 44)
+			var cb: Callable = it[3]
+			row.pressed.connect(func() -> void:
+				layer.queue_free()
+				cb.call())
+			box.add_child(row)
 
 
 func _do_quit() -> void:
@@ -1091,14 +1644,20 @@ func _overlay(layer_index: int, min_width: float = 340.0,
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.5)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
-			layer.queue_free())
+	# 遮罩是「点弹层外面就关」的唯一接收者：必须 STOP，且鼠标与触摸都认。
+	# 真机实测的两个坑：①只认 InputEventMouseButton，触摸不一定转成鼠标事件；
+	# ②下面那个铺满全屏的 CenterContainer 默认 PASS，会把弹层外的点击吃掉，
+	# 事件根本传不到遮罩 —— 表现就是「点哪里都关不掉」。
+	UI.dismiss_on_tap(dim, layer)
 	layer.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 居中容器只负责布局，设 IGNORE 才能让外面的点击落到遮罩上
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(center)
 	var panel := PanelContainer.new()
+	# 面板内部空白也不该把弹层关掉
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	# 裁定 U-04：常规确认/设置弹窗走代码绘制 panel_style，避免 46px 花纹吃内容；
 	# 只有开包/结算等仪式性弹窗才用描金木框。
 	panel.add_theme_stylebox_override("panel",
@@ -1201,11 +1760,14 @@ func _show_news() -> void:
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.86)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UI.dismiss_on_tap(dim, layer)
 	layer.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(center)
 	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_theme_stylebox_override("panel", UI.framed_style(UI.PANEL, 26))
 	panel.custom_minimum_size = Vector2(680, 0)
 	var box := UI.vbox(12)

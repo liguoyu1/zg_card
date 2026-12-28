@@ -599,11 +599,11 @@ func _test_ui_text() -> void:
 			"achievements", "pass", "rank", "records", "battle", "online", "lang", "settings"]:
 		var paths: Array = IconPainter._paths(kind)
 		check(paths.size() >= 2, "icon_paths_" + kind)
-	# 菜单行：图标与文字不重叠（图标 11..29，文字从 38 起）
+	# 菜单行：图标与文字不重叠（图标 13..39，文字从 50 起）
 	var row := MenuRow.new("shop", "商店", 13)
 	row.size = Vector2(160, 42)
 	row.call("_place_glyph")
-	check(row.get_child(0).position.x >= 10.0 and row.get_child(0).position.x + 18.0 <= 30.0,
+	check(row.get_child(0).position.x >= 12.0 and row.get_child(0).position.x + 26.0 <= 50.0,
 			"menu_row_icon_x")
 	row.free()
 
@@ -913,15 +913,18 @@ func _test_shop_overlay() -> void:
 	var body: VBoxContainer = layer.get_meta("body")
 	var row := body.get_child(body.get_child_count() - 1) as HBoxContainer
 	check(row != null and row.get_child_count() == 2, "账号弹窗应有取消 / 登录两个按钮")
+	# 先抓住按钮行：下面点「取消」会把整个 overlay 连同 layer 一起释放，
+	# 之后再去 layer.get_meta 就会撞上 previously freed instance（随机失败）。
+	var row3: HBoxContainer = null
+	if row != null and row.get_child_count() == 2:
+		row3 = row
 	if row != null and row.get_child_count() == 2:
 		(row.get_child(0) as Button).pressed.emit()
 		await get_tree().process_frame
 		check(shop.get("_overlay") == null, "点取消后弹窗没关掉（按钮点击无效）")
 	# headless 的 DisplayServer 是 dummy：Viewport.push_input 的 GUI 拾取恒返回
 	# 空（真机已实测点击有效），这里只校验按钮的命中矩形与遮罩不重叠的几何前提。
-	var body3: VBoxContainer = layer.get_meta("body")
-	var row3 := body3.get_child(body3.get_child_count() - 1) as HBoxContainer
-	for btn in row3.get_children():
+	for btn in row3.get_children() if row3 != null else []:
 		var b3 := btn as Button
 		check(b3 != null and b3.mouse_filter != Control.MOUSE_FILTER_IGNORE,
 				"弹窗按钮应可拾取，不能被设成 IGNORE")
@@ -1872,10 +1875,13 @@ func _test_pending_payment() -> void:
 			"背景压暗 shader 未落盘")
 	check(uk.contains("static func filter_chip"), "缺少统一筛选 chip 工厂")
 	check(uk.contains("sb.set_border_width_all(0)"), "普通按钮未去描边")
-	# 顶栏图标按钮（设置/更多）也必须无描边
+	# 顶栏图标按钮（设置/更多）已从「透明底细线圈」改成实心铜盘：
+	# 深铜底 + 一圈铜边 + 投影，和水墨背景/铜牌按钮同一材质体系
 	var icon_btn := uk.substr(uk.find("static func icon_button"))
-	check(icon_btn.substr(0, 1500).contains("sb.set_border_width_all(0)"),
-			"设置/更多图标按钮仍有边框")
+	check(icon_btn.substr(0, 1900).contains("sb.border_color = Color(tone"),
+			"图标按钮未随入口色相上铜边（应 tone 描边）")
+	check(icon_btn.substr(0, 1900).contains('Color("#d3ac6a")'),
+			"图标按钮默认仍是灰白色（应为暖铜 #d3ac6a）")
 	# 更多菜单必须有退出游戏入口
 	var mm := FileAccess.get_file_as_string("res://scripts/ui/main_menu.gd")
 	check(mm.contains("get_tree().quit()") and mm.contains('"exit"'),

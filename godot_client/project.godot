@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Warring States Card"
 config/description="战国卡牌 — Godot 多端客户端"
-config/version="1.1.9"
+config/version="1.2.0"
 run/main_scene="res://scenes/boot.tscn"
 config/icon="res://icon.png"
 config/features=PackedStringArray("4.7", "GL Compatibility")

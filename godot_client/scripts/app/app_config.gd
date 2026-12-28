@@ -2,7 +2,7 @@
 extends Node
 
 ## 版本只留一处：project.godot 的 application/config/version（发版时改那里）
-const GAME_VERSION := "1.1.9"
+const GAME_VERSION := "1.2.0"
 const CLIENT_NAME := "Warring States Card"
 const DESIGN_SIZE := Vector2i(1280, 720)
 

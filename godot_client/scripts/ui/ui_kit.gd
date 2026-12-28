@@ -9,28 +9,31 @@ extends RefCounted
 # 2026-12-27 可读性提亮：原色板整体偏「纯黑蓝」（PANEL #161d29 亮度不足 3%），
 # 小字与次要信息在手机上糊成一团。现在保留低饱和暖金+水墨灰蓝的基调，
 # 把面板/卡面/内嵌底抬到中深灰蓝，让层级、边框与文字都立得住（对比度均经 WCAG 复算）。
-const INK := Color("#1f2630")
-const INK_2 := Color("#26303d")
-const PANEL := Color("#2f3b4c")
-const PANEL_LIGHT := Color("#324054")
-const PANEL_DEEP := Color("#232c3a")
+# 全局中性色原本是冷蓝灰（#2f3b4c 一族），压在偏暖的战国水墨原画上，
+# 所有面板/按钮/筛选 chip 都像另一套皮肤贴上去的。这里整体挪到暖墨褐阶梯，
+# 明度关系保持不变，只换色相，让 UI 和青铜/宣纸的画面同温。
+const INK := Color("#1a1712")
+const INK_2 := Color("#221d16")
+const PANEL := Color("#2e2619")
+const PANEL_LIGHT := Color("#342b1c")
+const PANEL_DEEP := Color("#211b12")
 ## 侧栏 / 次级面板。原本各屏自己写 #121a26、#151c28、#111823 三个几乎一样的值，
 ## 同一层级的块在不同页面深浅不一，看着像没对齐。
-const SIDE := Color("#283444")
+const SIDE := Color("#261f15")
 ## 内嵌底：输入框、战斗 HUD 底条（比 PANEL 略深一档做层级，不再纯黑）
-const SUNKEN := Color("#25303f")
+const SUNKEN := Color("#211a11")
 ## 分隔线与极细分隔
-const HAIRLINE := Color("#48576b")
+const HAIRLINE := Color("#5a4c33")
 ## 顶栏 / 页头条：与页面底拉开一档亮度，把标题和内容分开
-const BAR := Color("#253140")
+const BAR := Color("#221b12")
 ## 卡面底：立绘卡、选将卡片的底（比 SIDE 略暗半档，让绘本身跳出来）
-const CARD_BG := Color("#2b384a")
+const CARD_BG := Color("#2b2317")
 ## 选中/已装备态：比 SIDE 亮一档，只配金边使用
-const SELECTED := Color("#43536c")
+const SELECTED := Color("#4a3d24")
 const BORDER_SOFT := Color("#6b5d40")
-const LINE := Color("#56677f")
+const LINE := Color("#665536")
 const TEXT := Color("#f7f3eb")
-const TEXT_DIM := Color("#c7d0de")
+const TEXT_DIM := Color("#d8cdb8")
 const GOLD := Color("#e5bf6b")
 ## 辅助金/状态色按新色板重算 WCAG AA：在 PANEL/PANEL_LIGHT/SUNKEN 上正文/辅助色均 ≥4.5:1（多数 ≥5.5:1）。
 const GOLD_DIM := Color("#cbb37d")
@@ -44,7 +47,7 @@ const OK_GREEN := Color("#8dca88")
 ## 危险/销毁/拒绝操作的语义色（同时用作费用不足徽章底，深字对比 ≥6:1）
 const DANGER := Color("#e57360")
 ##  raised 面板：比 PANEL 亮半档，用于浮层内的分组标题条
-const PANEL_RAISED := Color("#3b495f")
+const PANEL_RAISED := Color("#3d3320")
 ## 按钮/面板外发光：暖金微辉，替代纯黑硬阴影
 const GLOW := Color("#e5bf6b")
 
@@ -408,9 +411,13 @@ static func button_style(state: String, variant: String = "ink") -> StyleBox:
 			sb.shadow_size = 2
 			sb.shadow_offset = Vector2(0, 0)
 		"disabled":
-			# 禁用态仍要读得清字（例如对方回合的「结束回合」要能看到提示），
-			# 用比正常按钮略暗、但不像黑洞的表面 + 6.8:1 的浅灰字区分，不再用 #5b6470 深灰字。
-			sb.bg_color = Color("#263140")
+			# 禁用态从「冷蓝灰板」改成同色系压暗：原来 #263140 在整个暖铜界面里
+			# 就是一块半透明灰蓝长方体（商店「今日已打卡」一点就冒出来一坨）。
+			# 现在只把本色压暗一档、去饱和，仍是这块材质，只是「不可用」。
+			var d := base.darkened(0.34)
+			sb.bg_color = Color(d.r * 0.92, d.g * 0.90, d.b * 0.88, 0.96)
+			sb.set_border_width_all(0)
+			sb.shadow_size = 0
 			sb.shadow_size = 0
 	if state == "normal" and inner_edge > 0.0:
 		# 只有大材质按钮才有一道极淡内缘，普通/筛选按钮完全无框
@@ -444,6 +451,47 @@ static func panel_style(tint: Color = PANEL, padding: int = 18) -> StyleBox:
 	sb.shadow_size = 22
 	sb.shadow_offset = Vector2(0, 8)
 	sb.corner_detail = 8
+	return sb
+
+
+## 列表底板：整张清单坐在同一块深墨板上。
+## 之前每行各占一块半透明色块、行间留二十来像素空隙，亮的战场天光从缝里漏出来，
+## 一屏七八行就像被几条亮横线割碎（训练页、成就页都中过这一枪）。
+static func list_plate(alpha: float = 0.90) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := stylebox(Color(INK, alpha), R_MD, Color(0, 0, 0, 0), 0, 0)
+	sb.shadow_color = Color(0, 0, 0, 0.42)
+	sb.shadow_size = 16
+	sb.shadow_offset = Vector2(0, 6)
+	sb.corner_detail = 8
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+
+## 列表行分隔：左右内缩 16px 的细线，不做通栏切割
+static func list_divider(inset: int = 16) -> Control:
+	var wrap := MarginContainer.new()
+	wrap.add_theme_constant_override("margin_left", inset)
+	wrap.add_theme_constant_override("margin_right", inset)
+	wrap.add_child(hsep(1, Color(LINE, 0.26)))
+	return wrap
+
+
+## 列表行底板：常态透明（坐在清单底板上），悬停提亮一档；左侧 3px 脊线用状态色。
+static func list_row_style(spine: Color, locked: bool = false, hover: bool = false,
+		margin_l: int = 16, margin_r: int = 12, margin_v: int = 9) -> StyleBoxFlat:
+	var bg := Color(0, 0, 0, 0)
+	if locked:
+		bg = Color(SUNKEN, 0.42)
+	if hover:
+		bg = Color(PANEL_LIGHT, 0.5)
+	var sb := stylebox(bg, 0, Color(0, 0, 0, 0), 0, 0)
+	sb.content_margin_left = margin_l
+	sb.content_margin_right = margin_r
+	sb.content_margin_top = margin_v
+	sb.content_margin_bottom = margin_v
+	sb.border_width_left = 3
+	sb.border_color = Color(spine, 0.5 if locked else 0.9)
 	return sb
 
 
@@ -523,7 +571,7 @@ static func theme() -> Theme:
 	th.set_color("font_color", "Button", TEXT)
 	th.set_color("font_hover_color", "Button", GOLD_BRIGHT)
 	th.set_color("font_pressed_color", "Button", GOLD_BRIGHT)
-	th.set_color("font_disabled_color", "Button", Color("#aab6c8"))
+	th.set_color("font_disabled_color", "Button", Color("#c3b49a"))
 	th.set_font_size("font_size", "Button", FS_BODY)
 
 	th.set_stylebox("panel", "PanelContainer", panel_style(UI.PANEL, 18))
@@ -710,7 +758,11 @@ static func attach_press_scale(node: Control, amount: float = 0.94) -> void:
 		# 关闭动效设置时直接跳到终值，不做补间
 		if not bool(SaveData.get_setting("motion", true)):
 			node.scale = Vector2(target, target)
+			node.modulate = Color(1, 1, 1)
 			return
+		# 明暗脉冲：按下压暗（金属被拇指压住）、松手回亮，缩放之外多一层确认感
+		node.create_tween().tween_property(node, "modulate",
+				Color(0.86, 0.84, 0.80) if down else Color(1, 1, 1), 0.09)
 		var tw := tween_in(node)
 		tw.tween_property(node, "scale", Vector2(target, target), motion(TAP))
 		if not down:
@@ -732,6 +784,17 @@ static func attach_press_scale(node: Control, amount: float = 0.94) -> void:
 		# button_pressed 在 headless 测试里可能未同步；只要当前确实处于按下缩放态就复位
 		if absf(node.scale.x - amount) < 0.02:
 			anim.call(false))
+	# 兜底复位：真机上点完立刻把按钮置成 disabled（商店「每日打卡」就是这样），
+	# button_up 会被吞掉、手指还停在按钮上 mouse_exited 也不发，
+	# 结果按钮永远停在「按下」的 0.94 缩放 —— 用户看到的就是「按下去不弹起来，
+	# 签完到变成一个又小又扁的长条」。任何一次 pressed 之后都强制回弹。
+	node.pressed.connect(func() -> void:
+		if not is_instance_valid(node):
+			return
+		await node.get_tree().create_timer(0.12).timeout
+		if is_instance_valid(node) and (absf(node.scale.x - amount) < 0.06
+				or absf(node.scale.y - amount) < 0.06):
+			anim.call(false))
 
 
 ## 轻量「涟漪」确认光：点击后从按钮中心扩开一圈淡金光并淡出。
@@ -744,7 +807,11 @@ class TapRipple extends Control:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		# 必须跟着父按钮重绘：布局早期本层可能先拿到一个很宽/很窄的尺寸，
+		# 之后按钮定尺寸时若不重绘，屏幕上就留下一帧按旧尺寸画出来的边框
+		# （真机上表现为顶栏/底栏横贯到屏幕边缘的两条细线）。
 		resized.connect(queue_redraw)
+		visibility_changed.connect(queue_redraw)
 
 	func play() -> void:
 		if not bool(SaveData.get_setting("motion", true)):
@@ -783,6 +850,11 @@ class ButtonStateOverlay extends Control:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		# 必须跟着父按钮重绘：布局早期本层可能先拿到一个很宽/很窄的尺寸，
+		# 之后按钮定尺寸时若不重绘，屏幕上就留下一帧按旧尺寸画出来的边框
+		# （真机上表现为顶栏/底栏横贯到屏幕边缘的两条细线）。
+		resized.connect(queue_redraw)
+		visibility_changed.connect(queue_redraw)
 
 	func _rounded(col: Color, inset: float, w: float) -> void:
 		# Godot 4.7 Control 没有 draw_round_rect；用 StyleBoxFlat 精确跟随圆角，
@@ -801,18 +873,65 @@ class ButtonStateOverlay extends Control:
 		var parent := get_parent() as Button
 		if parent == null:
 			return
-		if is_hover and not parent.button_pressed:
-			# 悬停只用柔光填充 + 圆角细高光，不再画第二层直角边框
-			_rounded(Color(hover_col.r, hover_col.g, hover_col.b, 0.09), 1.0, 0.0)
-			if style_kind == 1:
-				_rounded(Color(hover_col.r, hover_col.g, hover_col.b, 0.55), 1.5, 1.5)
-				_draw_corners(hover_col, 12.0, 2.0)
-			elif style_kind == 2:
-				_rounded(Color(hover_col.r, hover_col.g, hover_col.b, 0.20), 0.0, 1.2)
-		elif parent.button_pressed:
+		var down := parent.button_pressed
+		# 铺满屏幕的透明命中面（英雄台点击区、滑动区、整条横幅）也会被 polish_tree
+		# 挂上这层覆盖层；给它们画框会在画面正中拉出几条贯穿全屏的长线。
+		if size.x > 620.0 or size.y > 260.0:
+			var face := parent.text.strip_edges() != ""
+			var sb0 := parent.get_theme_stylebox("normal")
+			if not face and not (sb0 is StyleBoxFlat and (sb0 as StyleBoxFlat).bg_color.a > 0.02):
+				return
+		# 炉石式压铸铜框：外暗圈 + 铜线 + 内亮发丝线 + 四角铆钉。
+		# 常态就画（之前只在 hover 才画，静止时按钮像一块无色块的板子）。
+		# 九宫铜牌（plaque_*）自带外暗圈+铜线+铆钉，这层再画一遍就是双层框：
+		# 牌面里一圈、外面又套一圈直角金线，正是「按钮上下两条线很突兀」的来源。
+		if parent.get_theme_stylebox("normal") is StyleBoxTexture:
+			return
+		var gold := hover_col
+		var a := 0.34
+		var w_mid := 1.6
+		var rivet := 2.1
+		if style_kind >= 1:
+			a = 0.52
+			w_mid = 1.9
+			rivet = 2.4
+		if style_kind >= 2:
+			a = 0.92
+			w_mid = 2.6
+			rivet = 2.9
+		if is_hover:
+			a = minf(1.0, a + 0.30)
+		if down:
+			a *= 0.7
+		# 外暗圈：把按钮从背景里"抠"出来
+		_rounded(Color(0.015, 0.010, 0.006, 0.90), 0.5, 2.2)
+		# 铜线（粗） + 内侧一道细亮线：双线才是炉石那种压铸边
+		_rounded(Color(gold.r, gold.g, gold.b, a), 2.0, w_mid)
+		if style_kind >= 2:
+			_rounded(Color(1, 0.94, 0.78, 0.34), 2.2 + w_mid, 1.0)
+		var r := float(corner_radius)
+		if style_kind >= 1:
+			_draw_rivets(gold, rivet)
+		if is_hover and not down:
+			_rounded(Color(gold.r, gold.g, gold.b, 0.10), 3.0, 0.0)
+			# 顶部一道柔光，模拟金属受光
+			draw_rect(Rect2(Vector2(r * 0.4, 2.0), Vector2(size.x - r * 0.8, maxf(2.0, size.y * 0.32))),
+					Color(1, 0.97, 0.86, 0.05))
+		elif down:
 			_rounded(pressed_col, 1.0, 0.0)
-			if style_kind == 1:
-				_draw_corners(Color(1, 0.96, 0.86), 12.0, 2.0)
+
+	## 四角铆钉：铜钉 + 暗底，替代之前的直角短线
+	func _draw_rivets(gold: Color, rr: float) -> void:
+		if size.y < 26.0 or size.x < 40.0:
+			return
+		var p := 7.0
+		var off := p + rr * 0.35
+		for pos in [Vector2(off, off), Vector2(size.x - off, off),
+				Vector2(off, size.y - off), Vector2(size.x - off, size.y - off)]:
+			draw_circle(pos, rr, Color(0.06, 0.04, 0.02, 0.75))
+			draw_circle(pos, rr * 0.62, Color(gold.r, gold.g, gold.b, 0.72))
+			draw_circle(pos - Vector2(rr * 0.18, rr * 0.18), rr * 0.24,
+					Color(1, 0.96, 0.86, 0.85))
 
 	func _draw_corners(col: Color, arm: float, w: float) -> void:
 		var inset := 5.0
@@ -896,13 +1015,193 @@ static func _apply_chip_state(b: Button, selected: bool, accent: Color = GOLD) -
 		b.add_theme_stylebox_override(st, sb)
 
 
+static var _plaque_tex_cache: Dictionary = {}
+
+
+## 铸铜兵符牌：九宫格贴图（assets/ui/plaque_gold|crimson.png）而不是纯色圆角块。
+## 之前主行动是一块平涂的浅金/朱红圆角矩形，放在水墨战场原画上像贴上去的 UI 控件；
+## 现在换成切角八边形铜牌：厚铜边、四角铆钉、内场渐变、上沿受光，才和卡牌/立绘一个世界。
+static func _plaque_tex(variant: String) -> Texture2D:
+	var path := "res://assets/ui/plaque_%s.png" % variant
+	if not _plaque_tex_cache.has(path):
+		_plaque_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	return _plaque_tex_cache[path]
+
+
+static func plaque_style(variant: String, state: String = "normal") -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _plaque_tex(variant)
+	# 切片边要盖住切角与铆钉：左右 56 / 上下 40（底图 260×120）
+	sb.texture_margin_left = 56.0
+	sb.texture_margin_right = 56.0
+	sb.texture_margin_top = 40.0
+	sb.texture_margin_bottom = 40.0
+	sb.content_margin_left = 26.0
+	sb.content_margin_right = 26.0
+	sb.content_margin_top = 10.0
+	sb.content_margin_bottom = 10.0
+	match state:
+		"hover":
+			sb.modulate_color = Color(1.16, 1.13, 1.05)
+		"pressed":
+			# 按下：整块铜牌压暗再收一点尺寸（见 attach_press_scale），像真的被按进去
+			sb.modulate_color = Color(0.78, 0.75, 0.70)
+		"disabled":
+			sb.modulate_color = Color(0.52, 0.52, 0.52)
+		_:
+			sb.modulate_color = Color(1, 1, 1)
+	return sb
+
+
+## 主行动按钮：铜牌 + 刻字。variant = "gold"（开始对战）/ "crimson"（联机 PK）。
+static func plaque_button(text: String, variant: String = "gold", size: int = FS_H3) -> Button:
+	var b := button(text, size, GOLD)
+	# 一块实体铜牌必须有落地影，否则压在天空/原画上像贴图
+	var sh := Panel.new()
+	sh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sh.offset_left = 2.0
+	sh.offset_right = -2.0
+	sh.offset_top = 6.0
+	sh.offset_bottom = 2.0
+	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sh.show_behind_parent = true
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = Color(0, 0, 0, 0)
+	ssb.set_corner_radius_all(16)
+	ssb.shadow_color = Color(0, 0, 0, 0.55)
+	ssb.shadow_size = 10
+	ssb.shadow_offset = Vector2(0, 3)
+	sh.add_theme_stylebox_override("panel", ssb)
+	b.add_child(sh)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, plaque_style(variant, st))
+	b.custom_minimum_size = Vector2(200, 74)
+	b.add_theme_font_override("font", title_font())
+	# 深铜场上深褐字会糊掉；统一用暖奶白「铭文」字，深色描边把字从铜里顶出来。
+	var ink := Color("#fdf0d4") if variant == "gold" else Color("#fff1dd")
+	for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(st, ink)
+	# 铜牌底色偏亮，刻字必须描一圈深色边，否则在手机小屏上糊成一片（实测淡金字压在金底上读不出来）
+	b.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.02, 0.92))
+	b.add_theme_constant_override("outline_size", 5 if variant == "gold" else 4)
+	# 青玉/青铜底的刻字如果沿用深褐，会在青底上糊成一片——非金底一律暖白字
+	b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	b.add_theme_constant_override("shadow_offset_x", 0)
+	b.add_theme_constant_override("shadow_offset_y", 2)
+	return b
+
+
+## 主行动铜牌：文字是视觉中心，左印章与右箭头绝对定位、不参与排版。
+## 之前把图标/箭头放进 HBox，文字被挤得偏右，按钮一眼看过去「字不在中间」。
+static func cta_card(text: String, sub: String = "", variant: String = "gold",
+		icon_kind: String = "sword", size: int = FS_H2 + 4) -> Button:
+	var b := plaque_button("", variant, size)
+	b.custom_minimum_size = Vector2(300, 96)
+	var ink := Color("#fdf0d4") if variant == "gold" else Color("#fff1dd")
+
+	# 背后的暖光：呼吸式微亮，让主行动在静帧里也是「活的」
+	var glow := Panel.new()
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glow.offset_left = -12.0
+	glow.offset_top = -12.0
+	glow.offset_right = 12.0
+	glow.offset_bottom = 12.0
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.show_behind_parent = true
+	var gsb := StyleBoxFlat.new()
+	gsb.bg_color = Color(0, 0, 0, 0)
+	gsb.set_corner_radius_all(24)
+	gsb.shadow_color = Color(GOLD if variant == "gold" else CRIMSON, 0.24)
+	gsb.shadow_size = 18
+	glow.add_theme_stylebox_override("panel", gsb)
+	glow.modulate = Color(1, 1, 1, 0.45)
+	b.add_child(glow)
+
+	# 文字块：铺满整块铜牌并按中轴排，左图标右箭头各占自己的一条窄带
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 52.0
+	col.offset_right = -46.0
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(col)
+
+	var main := UI.label(text, size, ink, HORIZONTAL_ALIGNMENT_CENTER)
+	main.add_theme_font_override("font", title_font_spaced())
+	main.add_theme_color_override("font_outline_color", Color(0.07, 0.04, 0.02, 0.92))
+	main.add_theme_constant_override("outline_size", 5)
+	main.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	main.add_theme_constant_override("shadow_offset_y", 2)
+	main.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	main.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.clip_text = true
+	col.add_child(main)
+	if sub != "":
+		var s2 := UI.label(sub, FS_SMALL - 1, Color(ink.r, ink.g, ink.b, 0.78),
+				HORIZONTAL_ALIGNMENT_CENTER)
+		s2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s2.clip_text = true
+		col.add_child(s2)
+
+	if icon_kind != "":
+		var g := IconGlyph.new()
+		g.auto_fill = false
+		g.kind = icon_kind
+		g.glyph_px = int(size * 1.35)
+		g.color = Color(ink.r, ink.g, ink.b, 0.6)
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		g.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+		g.offset_left = 16.0
+		g.offset_right = 16.0 + size * 1.35
+		g.offset_top = -size * 0.7
+		g.offset_bottom = size * 0.7
+		b.add_child(g)
+
+	var ch := _Chevron.new()
+	ch.color = Color(ink.r, ink.g, ink.b, 0.45)
+	ch.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	ch.offset_left = -34.0
+	ch.offset_right = -22.0
+	ch.offset_top = -11.0
+	ch.offset_bottom = 11.0
+	b.add_child(ch)
+
+	b.tree_entered.connect(func() -> void:
+		var tw := b.create_tween().set_loops()
+		tw.tween_property(glow, "modulate:a", 0.85, 1.9).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(glow, "modulate:a", 0.40, 1.9).set_trans(Tween.TRANS_SINE))
+	return b
+
+
+## 指向性箭头（两段折线），比塞一个「›」字符可靠：字体不一定有这个字形
+class _Chevron extends Control:
+	var color: Color = Color.WHITE
+	var weight: float = 2.4
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var h := size.y
+		var x := size.x * 0.46
+		draw_polyline(PackedVector2Array([
+			Vector2(0.0, 0.0), Vector2(x, h * 0.5), Vector2(0.0, h)]), color, weight, true)
+
+
 static func primary_button(text: String) -> Button:
+	# 全站唯一的 L1 主行动：统一走九宫铜牌（见 plaque_button），
+	# 不再是一块平涂浅金圆角块——它跟水墨背景/卡牌不在一个材质体系里。
 	var b := button(text, FS_H3, GOLD)
 	for st in ["normal", "hover", "pressed", "disabled"]:
-		b.add_theme_stylebox_override(st, button_style(st, "bronze"))
+		b.add_theme_stylebox_override(st, plaque_style("gold", st))
 	b.add_theme_font_override("font", title_font())
-	b.add_theme_color_override("font_color", Color("#0b0804"))
-	b.add_theme_color_override("font_hover_color", Color("#0b0804"))
+	b.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.02, 0.92))
+	b.add_theme_constant_override("outline_size", 5)
+	b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	b.add_theme_constant_override("shadow_offset_y", 2)
+	b.add_theme_color_override("font_color", Color("#fdf0d4"))
+	b.add_theme_color_override("font_hover_color", Color("#fff8e6"))
 	b.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
 	b.custom_minimum_size = Vector2(0, touch_min_h(56))
 	if b.has_meta("state_overlay_node"):
@@ -919,6 +1218,25 @@ static func accent_button(text: String, variant: String = "jade", size: int = FS
 			JADE_BRIGHT if variant == "jade" else (
 			Color("#ffbea8") if variant in ["danger", "crimson"] else Color("#d9c2ff")))
 	var b := button(text, size, accent)
+	# L2 行动（联机对战 / 朱红兵符 / 青玉）也走同一套九宫铜牌，
+	# 只是换材质：金 = 主线，朱红 = 对抗，青玉 = 联机。
+	var plaque_variant := ""
+	match variant:
+		"crimson", "danger":
+			plaque_variant = "crimson"
+		"jade":
+			plaque_variant = "jade"
+		"bronze":
+			plaque_variant = "gold"
+	if plaque_variant != "":
+		for st in ["normal", "hover", "pressed", "disabled"]:
+			b.add_theme_stylebox_override(st, plaque_style(plaque_variant, st))
+		b.add_theme_font_override("font", title_font())
+		b.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.02, 0.90))
+		b.add_theme_constant_override("outline_size", 4)
+		b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+		b.add_theme_constant_override("shadow_offset_y", 2)
+		return b
 	for st in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(st, button_style(st, variant))
 	if variant == "bronze":
@@ -951,12 +1269,15 @@ static func filter_chip(text: String, selected: bool, accent: Color = GOLD) -> B
 		sb.set_corner_radius_all(R_MD)
 		sb.set_content_margin_all(6)
 		sb.corner_detail = 6
+		# 底色必须是不透明的：早前选中态是 20% 透明度叠金，
+		# 压在成就页那片亮天光上就变成一块发灰发绿的浅色方块，
+		# 和卡牌库里（背后有深墨板）的同款 chip 完全不是一个观感。
 		if selected:
-			sb.bg_color = Color(accent.r, accent.g, accent.b, 0.20)
+			sb.bg_color = Color("#4c3a1d")
 			sb.border_width_bottom = 2
-			sb.border_color = accent
+			sb.border_color = Color(accent, 0.95)
 		else:
-			sb.bg_color = SIDE if st == "normal" else PANEL_LIGHT
+			sb.bg_color = Color("#2a2318") if st == "normal" else Color("#3a3020")
 		b.add_theme_stylebox_override(st, sb)
 	b.add_theme_color_override("font_color", TEXT if selected else TEXT_DIM)
 	b.add_theme_color_override("font_hover_color", TEXT)
@@ -983,13 +1304,59 @@ static func rune_button(text: String, size: int = FS_BODY) -> Button:
 
 ## 胶囊标签按钮：切换/筛选/小入口，轻轮廓 + 柔光
 static func pill_button(text: String, size: int = FS_SMALL) -> Button:
-	var b := button(text, size, GOLD_BRIGHT)
+	# 小尺寸入口（顶栏「英雄库 / 编辑卡组 / 战令 / 每日打卡 / 筛选条」）用不了九宫铜牌：
+	# 铜牌贴图上下切片 40+40，塞进 40 逻辑高（60 设备像素）的按钮里切片会互相压，
+	# 真机上直接画成两只尖角的「横幅」，比原来的空框还丑。所以小件走实心铜锭：
+	# 满填的暗铜 + 一道极细亮边 + 落地影，悬停提亮、按下压暗、禁用压暗去饱和。
+	# 关键是**不要**再叠 ButtonStateOverlay 的细线框（style_kind=0）：那圈线画在
+	# 同色底上就是用户说的「空心空白的边框、一点色彩都没有」。
+	var b := button(text, size, GOLD)
+	var base := Color("#4a3720")
+	var mk := func(st: String) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.anti_aliasing = true
+		sb.set_corner_radius_all(R_PILL)
+		sb.corner_detail = 8
+		sb.set_content_margin_all(0)
+		sb.content_margin_left = 18
+		sb.content_margin_right = 18
+		sb.content_margin_top = 6
+		sb.content_margin_bottom = 6
+		sb.shadow_color = Color(0, 0, 0, 0.45)
+		sb.shadow_size = 6
+		sb.shadow_offset = Vector2(0, 2)
+		match st:
+			"hover":
+				sb.bg_color = base.lightened(0.18)
+				sb.border_color = Color(GOLD_BRIGHT, 0.55)
+				sb.shadow_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.26)
+				sb.shadow_size = 10
+				sb.shadow_offset = Vector2(0, 3)
+			"pressed":
+				sb.bg_color = base.darkened(0.22)
+				sb.border_color = Color(GOLD, 0.28)
+				sb.shadow_size = 2
+				sb.shadow_offset = Vector2(0, 0)
+			"disabled":
+				var d := base.darkened(0.30)
+				sb.bg_color = Color(d.r * 0.94, d.g * 0.92, d.b * 0.90, 0.96)
+				sb.border_color = Color(GOLD, 0.14)
+				sb.shadow_size = 0
+			_:
+				sb.bg_color = base
+				sb.border_color = Color(GOLD, 0.30)
+		sb.set_border_width_all(1)
+		return sb
 	for st in ["normal", "hover", "pressed", "disabled"]:
-		b.add_theme_stylebox_override(st, button_style(st, "pill"))
-	b.custom_minimum_size = Vector2(0, touch_min_h(36))
+		b.add_theme_stylebox_override(st, mk.call(st))
+	b.add_theme_color_override("font_color", GOLD_BRIGHT)
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.86))
+	b.add_theme_color_override("font_pressed_color", Color(0.92, 0.87, 0.76))
+	b.add_theme_color_override("font_disabled_color", Color("#c3b49a"))
+	b.custom_minimum_size = Vector2(0, touch_min_h(40))
 	if b.has_meta("state_overlay_node"):
 		var ov = b.get_meta("state_overlay_node")
-		ov.style_kind = 2
+		ov.style_kind = 0
 		ov.hover_col = GOLD_BRIGHT
 	return b
 
@@ -1153,8 +1520,8 @@ static func menu_row(icon: String, text: String, size: int = FS_SMALL) -> Button
 
 	var glyph := IconGlyph.new()
 	glyph.kind = kind
-	glyph.glyph_px = 18
-	glyph.custom_minimum_size = Vector2(18, 18)
+	glyph.glyph_px = 22
+	glyph.custom_minimum_size = Vector2(22, 22)
 	glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	glyph.color = GOLD_DIM
 	row.add_child(glyph)
@@ -1322,40 +1689,84 @@ static func set_tip(c: Control, text: String) -> void:
 		c.tooltip_text = text
 
 
-static func icon_button(kind: String, px: int = 20, tip: String = "", box_px: int = 44) -> Button:
+static func icon_button(kind: String, px: int = 26, tip: String = "",
+		box_px: int = 46, accent: Color = Color(0, 0, 0, 0),
+		medal: bool = false) -> Button:
 	var b := button("", FS_BODY)
 	b.custom_minimum_size = Vector2(box_px, box_px)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	set_tip(b, tip)
+	# 图标必须有颜色：以前统一 GOLD_DIM，8 个入口全是「灰白剪影 + 透明圈」，
+	# 远看就是一片没上色的抠图。默认给暖铜，可按入口传各自的色相区分主次。
+	var tone := accent if accent.a > 0.0 else Color("#d3ac6a")
 	var g := IconGlyph.new()
 	g.kind = kind
 	g.glyph_px = px
-	g.color = GOLD_DIM
+	g.color = tone
 	b.add_child(g)
 	b.mouse_entered.connect(func() -> void:
 		g.color = GOLD_BRIGHT
 		g.queue_redraw())
 	b.mouse_exited.connect(func() -> void:
-		g.color = GOLD_DIM
+		g.color = tone
 		g.queue_redraw())
 	# 图标按钮与顶栏胶囊/筛选 chip 同语言：无描边、静息与面板融成一体，
 	# 悬停只靠淡金底 + 图标提亮，不再套一圈可见边框。
+	# 顶栏/底栏这排图标以前是「透明底 + 一条细线圈」，放到水墨原画上既轻又小，像系统控件。
+	# 改成实心铜盘：暗铜底 + 一圈 1.5px 铜边 + 内高光，和铜牌按钮同一套材质。
 	for st in ["normal", "hover", "pressed", "disabled"]:
 		var sb := StyleBoxFlat.new()
 		sb.anti_aliasing = true
 		sb.set_corner_radius_all(R_PILL)
 		sb.set_content_margin_all(6)
-		sb.corner_detail = 8
-		sb.bg_color = Color(0, 0, 0, 0) if st == "normal" else (
-				Color(GOLD, 0.10) if st == "hover" else Color(GOLD, 0.18))
-		sb.set_border_width_all(0)
+		sb.corner_detail = 12
+		# 底色不再由图标色相乘得到：那样在亮天光原画上会半透明发灰，
+		# 顶栏四枚圆钮读起来像「洗白的系统按钮」，和侧栏暗铜圆牌不是一族。
+		# 统一成不透明暗铜面 + 金边，全站图标钮都是同一枚铜章。
+		var base := Color(0.145, 0.112, 0.070, 0.97)
+		sb.bg_color = base if st == "normal" else (
+				Color(0.275, 0.215, 0.130, 0.99) if st == "hover"
+				else Color(0.085, 0.065, 0.040, 0.99))
+		sb.set_border_width_all(2 if st != "normal" else 1)
+		sb.border_color = Color(tone, 0.62 if st == "normal" else 0.95)
+		sb.shadow_size = 6 if st == "normal" else 9
+		sb.shadow_color = Color(0, 0, 0, 0.45)
 		b.add_theme_stylebox_override(st, sb)
 	if b.has_meta("state_overlay_node"):
 		var ov = b.get_meta("state_overlay_node")
 		ov.corner_radius = R_PILL
 		ov.style_kind = 0
 		ov.hover_col = GOLD_BRIGHT
+	# 圆章：铜盘贴图版（右上系统入口、行动列的三枚小盘）。平涂深底 + 细线圈
+	# 在小尺寸上读起来像「空心的系统按钮」，换成有铜边、内场渐变和铸面颗粒的圆章，
+	# 与两块铜牌同一套材质语言。
+	# 圆章贴图是 128px、九宫边距 38，塞进 60 以下的小方块时九宫被压缩到负数，
+	# 画出来是一团畸形的折角（战斗页「暂停」就是被这条坑到的）。
+	# 小于 64 的图标钮一律走上面的平涂暗铜：金边 + 暗面在亮原画上读得更清楚。
+	if medal and box_px >= 64:
+		_apply_medal_style(b)
 	return b
+
+
+## 把按钮换成铜圆章贴图；贴图缺失时放行，让调用方继续用平涂版本。
+static func _apply_medal_style(b: Button) -> bool:
+	var tex: Texture2D = load("res://assets/ui/medal_bronze.png")
+	if tex == null:
+		return false
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxTexture.new()
+		sb.texture = tex
+		sb.texture_margin_left = 38
+		sb.texture_margin_top = 38
+		sb.texture_margin_right = 38
+		sb.texture_margin_bottom = 38
+		sb.set_content_margin_all(4)
+		sb.modulate_color = Color(1, 1, 1, 1) if st == "normal" else (
+				Color(1.14, 1.10, 1.02, 1) if st == "hover"
+				else Color(0.86, 0.84, 0.82, 1) if st == "pressed"
+				else Color(0.7, 0.7, 0.7, 0.8))
+		b.add_theme_stylebox_override(st, sb)
+	return true
 
 
 ## 带矢量图标的按钮：用 IconGlyph 替代 128px 水彩位图（全站图标单轨线条化）。
@@ -1404,22 +1815,146 @@ static func icon_text_button(text: String, kind: String, px: int = 22,
 ## 按钮内的图标节点：始终居中于父按钮，尺寸固定，不接收鼠标事件。
 class IconGlyph extends Control:
 	var kind: String = "more"
-	var glyph_px: int = 20
+	var glyph_px: int = 26
 	var color: Color = Color("#ece5d5")
+	## 默认铺满父级；放在按钮里需要「贴左/贴右」时置 false，由调用方自己给锚点和 offsets
+	var auto_fill: bool = true
 
 	func _ready() -> void:
 		# 必须连 offsets 一起设：只设 anchors 时子节点尺寸仍是 0，图标画不出来
-		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if auto_fill:
+			set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
 
 	func _draw() -> void:
 		var px := float(glyph_px)
 		var origin := (size - Vector2(px, px)) * 0.5
-		IconPainter.draw_icon(self, kind, Rect2(origin, Vector2(px, px)), color, 2.0)
+		SilkIcon.draw(self, kind, Rect2(origin, Vector2(px, px)), color)
 
 
 ## 立绘下沿渐隐：把插画柔和融进卡身，替代硬切边
+## 让滚动区里的可点控件「不吞手势」。
+##
+## Godot 的 ScrollContainer 只在收到触摸事件时才滚动，而 Control 默认
+## mouse_filter = STOP：一张卡面/一行商品先把 ScreenTouch 吞掉，父级滚动容器
+## 就再也收不到后续的 ScreenDrag → 真机上「列表几乎划不动，手指一碰就点开详情」。
+## 改成 PASS 后控件仍然收得到点击（内层优先命中），事件继续向父级传播，
+## ScrollContainer 才能拿到拖拽并滚动。
+static func scroll_through(root: Node) -> void:
+	if root == null:
+		return
+	_hook_scroll(root)
+
+
+## 逐级挂 child_entered_tree，而不是「扫一遍」。
+##
+## 只扫一遍时：成就页的清单是 _body → list_plate → box → 行，进页面时 box 还没建，
+## 扫完才被加进去，于是 box 仍是默认的 STOP —— 真机表现是列表里划不动，
+## 而顶层 chips 能点，看着像「只有这一块坏」。
+static func _hook_scroll(n: Node) -> void:
+	if n == null:
+		return
+	# ScrollBar / ScrollContainer 自己不改过滤：把滚动容器设成 PASS 会让
+	# 拖拽一路冒到父级，反而拖不动自家内容。
+	if n is Control and not (n is ScrollBar) and not (n is ScrollContainer) \
+			and not (n is BaseButton) and not (n is LineEdit) and not (n is TextEdit):
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	if not n.has_meta("_scroll_hooked"):
+		n.set_meta("_scroll_hooked", true)
+		n.child_entered_tree.connect(_hook_scroll)
+	for c in n.get_children():
+		_hook_scroll(c)
+
+
+## 真机列表的拖动滚动。
+##
+## 为什么不用 ScrollContainer 自带的拖拽：Godot 里 ScrollContainer 只有在
+## 「按下」这一下落到它自己身上时才会开始拖，而后面的内容全是 Control，
+## 默认 STOP 就把按下吞了（商品卡还是 Button，必然吞）。把内容改成 PASS 又
+## 反过来让按钮在滑完之后照样弹一次 pressed —— 用户说的「向下滑，竟然点开了
+## 英雄详情」就是这么来的。
+##
+## 这里改成在 GUI 之前接管：按下位置落在滚动区内就记住这个 ScrollContainer，
+## 手指竖移超过死区后自己搬 scroll_vertical，并把后续事件标记为已处理 ——
+## 按钮收不到抬手，就不会误触发点击；ScrollContainer 收不到，也就不会双份滚动。
+class DragScroll extends Node:
+	var target: ScrollContainer
+	var acc: Vector2 = Vector2.ZERO
+	var scrolling: bool = false
+	var frac: float = 0.0
+	const DEADZONE := 14.0
+
+	func _ready() -> void:
+		set_process_input(true)
+
+	func _input(event: InputEvent) -> void:
+		if target == null or not is_instance_valid(target) \
+				or not target.is_visible_in_tree():
+			return
+		var pos := Vector2.ZERO
+		if event is InputEventScreenTouch:
+			pos = event.position
+		elif event is InputEventScreenDrag:
+			pos = event.position
+		elif event is InputEventMouseButton:
+			pos = event.position
+		else:
+			return
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				acc = Vector2.ZERO
+				scrolling = false
+				frac = 0.0
+				target.set_meta("_drag_armed", target.get_global_rect().has_point(pos))
+				return
+			target.set_meta("_drag_armed", false)
+			if scrolling:
+				# 只有真的滑过才吃掉抬手。按钮是靠抬手 emit pressed 的，
+				# 滑完还让它收到抬手，就是「向下滑却点开详情」。
+				get_viewport().set_input_as_handled()
+			scrolling = false
+			acc = Vector2.ZERO
+			return
+		if event is InputEventScreenDrag:
+			if not bool(target.get_meta("_drag_armed", false)):
+				return
+			acc += event.relative
+			if not scrolling:
+				if acc.length() < DEADZONE:
+					return
+				if absf(acc.x) > absf(acc.y) * 1.4:
+					# 横向手势（英雄轮播、卡组横滑），不归竖滚管
+					target.set_meta("_drag_armed", false)
+					return
+				scrolling = true
+			frac += event.relative.y
+			var step := int(frac)
+			if step != 0:
+				target.scroll_vertical -= step
+				frac -= float(step)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton and event.pressed:
+			if not target.get_global_rect().has_point(pos):
+				return
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				target.scroll_vertical -= 120
+				get_viewport().set_input_as_handled()
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				target.scroll_vertical += 120
+				get_viewport().set_input_as_handled()
+
+
+static func drag_scroll(scroll: ScrollContainer) -> void:
+	if scroll == null or scroll.has_meta("_drag_scroll_on"):
+		return
+	scroll.set_meta("_drag_scroll_on", true)
+	var d := DragScroll.new()
+	d.target = scroll
+	scroll.add_child(d)
+
+
 class VignetteFade extends Control:
 	var fade_color: Color = Color("#2b384a")
 	var ratio: float = 0.22
@@ -1428,6 +1963,11 @@ class VignetteFade extends Control:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		# 必须跟着父按钮重绘：布局早期本层可能先拿到一个很宽/很窄的尺寸，
+		# 之后按钮定尺寸时若不重绘，屏幕上就留下一帧按旧尺寸画出来的边框
+		# （真机上表现为顶栏/底栏横贯到屏幕边缘的两条细线）。
+		resized.connect(queue_redraw)
+		visibility_changed.connect(queue_redraw)
 		var sh := Shader.new()
 		sh.code = """
 shader_type canvas_item;
@@ -1459,7 +1999,11 @@ class FrameCorners extends Control:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		# 必须跟着父按钮重绘：布局早期本层可能先拿到一个很宽/很窄的尺寸，
+		# 之后按钮定尺寸时若不重绘，屏幕上就留下一帧按旧尺寸画出来的边框
+		# （真机上表现为顶栏/底栏横贯到屏幕边缘的两条细线）。
 		resized.connect(queue_redraw)
+		visibility_changed.connect(queue_redraw)
 
 	func _draw() -> void:
 		for sx in [1.0, -1.0]:
@@ -1548,22 +2092,45 @@ static func overlay_root(host: Control, block_input: bool = true) -> Control:
 	return root
 
 
+## 点击遮罩（＝弹层外的任意位置）即关闭弹层。
+## 三个必须同时成立才不会「点哪都关不掉」：
+##   1. 遮罩 mouse_filter 必须是 STOP，否则它收不到点击；
+##   2. 鼠标按下与触摸按下都要认 —— 真机不一定把触摸转成 InputEventMouseButton；
+##   3. 遮罩上方铺满全屏的居中容器必须设 IGNORE，否则它替遮罩吃掉整屏点击。
+static func dismiss_on_tap(dim: ColorRect, layer: Control) -> void:
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.gui_input.connect(func(ev: InputEvent) -> void:
+		var tapped := (ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed) \
+				or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed)
+		if tapped and is_instance_valid(layer):
+			layer.queue_free())
+
+
 ## 现金档商品卡（横版）：左侧图标+数量+副标题，右侧价格按钮。
 ## 用于钻石充值——它卖的是「用真钱买的东西」，要和金币兑换区分开，
 ## 所以给足卡片体量；横排让 260 宽档位里左侧信息与右侧按钮各占一半，
 ## 不会像竖版那样内容只占 100 宽、右边留一大条空。
 static func product_card_wide(kind: String, headline: String, sub: String,
 		badge: String, price_text: String, accent: Color = GOLD,
-		btn_w: float = 118.0) -> Dictionary:
+		btn_w: float = 132.0) -> Dictionary:
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.anti_aliasing = true
-	sb.bg_color = Color(1, 0.98, 0.93, 0.055)
+	# 半透明玻璃卡放在水墨原画上会「发雾」：整排价格像蒙了层灰玻璃。
+	# 改成不透明暗漆底 + 四面铜线 + 投影，是货架上的一张实物木牌。
+	# 底色按币种分冷暖：钻石档是冷漆（青灰），金币档是暖漆（褐金）。
+	# 两段卖的东西货币不同、账本不同，整片色温不同才不会看成"同一个货架的另一种规格"。
+	sb.bg_color = Color(0.135, 0.108, 0.072, 0.94)
+	if IconPainter.kind_of(kind) == "gem":
+		sb.bg_color = Color(0.094, 0.118, 0.114, 0.94)
 	sb.set_corner_radius_all(R_LG)
 	sb.corner_detail = 12
 	sb.set_content_margin_all(14)
-	sb.border_width_top = 1
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.26)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.34)
+	sb.shadow_size = 8
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_offset = Vector2(0, 3)
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -1571,15 +2138,21 @@ static func product_card_wide(kind: String, headline: String, sub: String,
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	panel.add_child(row)
 
-	var glyph_box := Control.new()
-	glyph_box.custom_minimum_size = Vector2(30, 30)
-	glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var g := IconGlyph.new()
-	g.kind = kind
-	g.glyph_px = 30
-	g.color = accent
-	glyph_box.add_child(g)
+	# 货币商品用"币章"（暗底 + 同色环），币种色只由 kind 决定：
+	# 钻石档即使是金色主题，图标也必须还是玉青，否则和顶栏余额对不上。
+	var glyph_box: Control
+	if IconPainter.kind_of(kind) in ["coin", "gem"]:
+		glyph_box = currency_medal(kind, 30)
+	else:
+		glyph_box = Control.new()
+		glyph_box.custom_minimum_size = Vector2(30, 30)
+		glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var g := IconGlyph.new()
+		g.kind = kind
+		g.glyph_px = 30
+		g.color = accent
+		glyph_box.add_child(g)
 	row.add_child(glyph_box)
 
 	var info := vbox(1)
@@ -1591,6 +2164,12 @@ static func product_card_wide(kind: String, headline: String, sub: String,
 	row.add_child(info)
 
 	var btn := button(price_text, FS_SMALL)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		btn.add_theme_stylebox_override(st, plaque_style("gold", st))
+	btn.add_theme_color_override("font_color", Color("#fdf0d4"))
+	btn.add_theme_color_override("font_hover_color", Color("#fff8e6"))
+	btn.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.02, 0.9))
+	btn.add_theme_constant_override("outline_size", 4)
 	btn.custom_minimum_size = Vector2(btn_w, 44)
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(btn)
@@ -1605,7 +2184,7 @@ static func product_row(kind: String, headline: String, sub: String,
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.anti_aliasing = true
-	sb.bg_color = Color(1, 0.98, 0.93, 0.035)
+	sb.bg_color = Color(0.118, 0.094, 0.062, 0.92)
 	sb.set_corner_radius_all(R_MD)
 	sb.corner_detail = 10
 	sb.border_width_left = 3
@@ -1621,15 +2200,19 @@ static func product_row(kind: String, headline: String, sub: String,
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(row)
 
-	var glyph_box := Control.new()
-	glyph_box.custom_minimum_size = Vector2(24, 24)
-	glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var g := IconGlyph.new()
-	g.kind = kind
-	g.glyph_px = 24
-	g.color = accent
-	glyph_box.add_child(g)
+	var glyph_box: Control
+	if IconPainter.kind_of(kind) in ["coin", "gem"]:
+		glyph_box = currency_medal(kind, 24)
+	else:
+		glyph_box = Control.new()
+		glyph_box.custom_minimum_size = Vector2(24, 24)
+		glyph_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		glyph_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var g := IconGlyph.new()
+		g.kind = kind
+		g.glyph_px = 24
+		g.color = accent
+		glyph_box.add_child(g)
 	row.add_child(glyph_box)
 
 	var big := title(headline, FS_H3, accent)
@@ -1655,9 +2238,45 @@ static func product_row(kind: String, headline: String, sub: String,
 	return {"row": panel, "button": btn}
 
 
+## 货币语义色：金币永远暖金、钻石永远玉青。
+##
+## 商店的钻石档曾经沿用"付费商品 = 金色"的规则，把钻石图标一起染成金色，
+## 于是同一枚钻石在顶栏是玉青、在货架上是金色，玩家眼里就是两种货币；
+## 而金色钻石配金色铜钱，两个图标又都缩成小金块，根本分不出哪个买哪个。
+## 货币色只认币种，不认所在页面的主题色。
+static func currency_color(kind: String) -> Color:
+	match IconPainter.kind_of(kind):
+		"gem":
+			return JADE_BRIGHT
+		"coin":
+			return GOLD_BRIGHT
+	return GOLD
+
+
+## 货币"币章"：暗底圆 + 同色细铜环 + 实心剪影。
+## 商品卡是暗漆底，一枚同色剪影直接贴上去会和卡面糊成一片，
+## 垫一圈环才读得出"这是一枚币"，也把两枚不同币种钉在同一套制式里。
+static func currency_medal(kind: String, glyph_px: int = 26) -> Control:
+	var d := glyph_px + 12
+	var box := CurrencyMedal.new()
+	box.medal_px = d
+	box.medal_color = currency_color(kind)
+	box.custom_minimum_size = Vector2(d, d)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := IconGlyph.new()
+	g.kind = kind
+	g.glyph_px = glyph_px
+	g.color = currency_color(kind)
+	box.add_child(g)
+	return box
+
+
 ## 货币"一枚"：图标 + 紧随的数字（同一基线）。与主页顶栏同一套画法，
 ## 商店余额不再写成"金币 1729 钻石 1200"这种纯文本。
-static func currency_value(kind: String, color: Color) -> Dictionary:
+## color 只在币种未知（非 coin/gem）时作为回退色。
+static func currency_value(kind: String, color: Color, min_w: float = 56.0) -> Dictionary:
+	var tint := currency_color(kind) if IconPainter.kind_of(kind) in ["coin", "gem"] else color
 	var row := hbox(7)
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var box := Control.new()
@@ -1667,14 +2286,31 @@ static func currency_value(kind: String, color: Color) -> Dictionary:
 	var g := IconGlyph.new()
 	g.kind = kind
 	g.glyph_px = 26
-	g.color = color
+	g.color = tint
 	box.add_child(g)
 	row.add_child(box)
-	var l := label("", FS_H3, color)
-	l.custom_minimum_size = Vector2(56, 0)
+	var l := label("", FS_H3, tint)
+	l.custom_minimum_size = Vector2(min_w, 0)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(l)
 	return {"row": row, "label": l}
+
+
+## 币章底：暗漆圆 + 一圈与剪影同色的细环。
+class CurrencyMedal extends Control:
+	var medal_px: float = 38.0
+	var medal_color: Color = Color("#e5bf6b")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var r := medal_px * 0.5
+		var c := Vector2(r, r)
+		draw_circle(c, r, Color(0.062, 0.05, 0.034, 0.92))
+		draw_arc(c, r - 1.0, 0.0, TAU, 44,
+				Color(medal_color.r, medal_color.g, medal_color.b, 0.58), 1.4, true)
 
 
 ## 圆形徽标控件：固定直径，自绘圆底，子 Label 不参与容器最小高度计算。

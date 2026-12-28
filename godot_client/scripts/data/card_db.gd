@@ -200,6 +200,26 @@ func hero_cut_texture(hero_id: String) -> Texture2D:
 	return _texture(rel)
 
 
+## 玩家头像用的圆形小图（assets/art/avatars/<立绘文件名>.png，由同一批立绘
+## 裁头肩 + 圆遮罩预生成）。头像选择器和顶栏头像章都走这里，保证只有一份缓存。
+func hero_avatar_texture(hero_id: String) -> Texture2D:
+	var rel := str(_hero_image_map.get(hero_id, ""))
+	if rel == "":
+		return null
+	var stem := rel.get_file().get_basename()
+	return _texture("avatars/%s.png" % stem)
+
+
+## 英雄显示名（读本地化表 hero.<ID>.name，缺键时退回数据表里的中文名）
+func hero_display_name(hero_id: String) -> String:
+	var key := "hero.%s.name" % hero_id
+	var fallback := hero_id
+	var hd = _heroes.get(hero_id, null)
+	if hd != null:
+		fallback = hd.name
+	return Locale.t(key, {}, fallback)
+
+
 func has_card_art(base_id: String) -> bool:
 	return _image_map.has(base_id)
 

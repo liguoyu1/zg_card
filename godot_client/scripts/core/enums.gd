@@ -112,10 +112,10 @@ static func keyword_key_list(bits: int) -> Array[String]:
 static func rarity_color(rarity: int) -> Color:
 	match rarity:
 		RARE:
-			return Color("#7fa8c9")
+			return Color("#5fa8e0")
 		EPIC:
-			return Color("#9c7fc9")
+			return Color("#bd8ce8")
 		LEGENDARY:
-			return Color("#d9a441")
+			return Color("#f2b84a")
 		_:
-			return Color("#c8bfae")
+			return Color("#d0c8b8")

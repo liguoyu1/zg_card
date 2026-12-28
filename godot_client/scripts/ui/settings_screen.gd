@@ -12,7 +12,19 @@ const SIDE_W := 452
 
 
 func _build() -> void:
-	content.add_child(topbar(Locale.t("general.settings", {}, "Settings")))
+	# 顶栏左侧只留「返回 + 设置」，账号相关的动作全部收到右上角：
+	# 退出是这一屏最常用的操作，压在账号卡片里既难找又和删号挤在一起。
+	var bar := topbar(Locale.t("general.settings", {}, "Settings"))
+	if Api.has_account():
+		var sign_out := UI.button(Locale.t("home.logout", {}, "Sign out"))
+		sign_out.custom_minimum_size = Vector2(132, UI.touch_min_h(46))
+		sign_out.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sign_out.pressed.connect(func() -> void:
+			Api.logout()
+			toast(Locale.t("auth.signed_out", {}, "Signed out"))
+			_rebuild())
+		bar.add_child(sign_out)
+	content.add_child(bar)
 
 	# 关于区/统计/法律按钮合计高度 > 720p；包一层纵向滚动，保证所有页面可达。
 	var scroll := ScrollContainer.new()
@@ -79,17 +91,24 @@ func _account_panel() -> Control:
 		switch_btn.custom_minimum_size = Vector2(0, 40)
 		switch_btn.pressed.connect(func() -> void: Router.go("account", {"mode": "login"}))
 		row.add_child(switch_btn)
-		var sign_out := UI.ghost_button(Locale.t("home.logout", {}, "Sign out"))
-		sign_out.pressed.connect(func() -> void:
-			Api.logout()
-			toast(Locale.t("auth.signed_out", {}, "Signed out"))
-			_rebuild())
-		row.add_child(sign_out)
 		row.add_child(_spacer_h())
 		box.add_child(row)
 
-		var del := UI.accent_button(Locale.t("home.delete_account", {}, "Delete account"),
-				"danger", UI.FS_SMALL)
+		# 删号不可逆、一年也用不到一次，不该是账号卡片里最大最亮的那块。
+		# 降级成底部一行低饱和灰字，仍然可点（商店合规要求 App 内能自助删号），
+		# 但不再把玩家的视线直接引向「卸载我」。
+		# 用 LinkButton 而不是按钮：带底/带描边的控件无论怎么压颜色，都会在
+		# 这张原画上冒出一块方框。纯文字链接才对得上「低频 + 不可逆」的分量。
+		var del := LinkButton.new()
+		del.text = Locale.t("home.delete_account", {}, "Delete account")
+		del.add_theme_font_override("font", UI.ui_font())
+		del.add_theme_font_size_override("font_size", UI.FS_TINY)
+		del.add_theme_color_override("font_color", Color(0.54, 0.48, 0.44))
+		del.add_theme_color_override("font_hover_color", UI.BLOOD)
+		del.add_theme_color_override("font_pressed_color", UI.BLOOD)
+		del.focus_mode = Control.FOCUS_NONE
+		del.custom_minimum_size = Vector2(0, 34)
+		del.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		del.pressed.connect(func() -> void: _confirm_delete())
 		box.add_child(del)
 	else:
@@ -186,8 +205,6 @@ func _language_panel() -> Control:
 		Locale.set_locale(str(picker.get_item_metadata(idx)))
 		_rebuild())
 	box.add_child(picker)
-	box.add_child(UI.label(Locale.t("home.language_hint", {}, "Takes effect immediately"),
-			UI.FS_TINY, UI.TEXT_DIM))
 	return panel
 
 

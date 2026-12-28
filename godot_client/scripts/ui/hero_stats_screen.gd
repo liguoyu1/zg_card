@@ -13,21 +13,18 @@ const SCOPES := [
 ]
 
 var _scope: String = "all"
-var _chip_row: HBoxContainer
+var _chip_row: Container
 var _list_box: VBoxContainer
 
 
 func _build() -> void:
 	content.add_child(topbar(Locale.t("hero_stats.title", {}, "Hero Stats"), "menu"))
 
-	_chip_row = UI.hbox(8)
+	_chip_row = UI.responsive_row(8)
 	for s in SCOPES:
 		var key: String = s[0]
-		var b := UI.button(Locale.t(s[1], {}, s[2]), UI.FS_SMALL)
-		b.custom_minimum_size = Vector2(0, 38)
-		if _scope == key:
-			UI.chip_selected(b, Color(UI.GOLD, 0.25))
-			b.add_theme_color_override("font_color", UI.GOLD)
+		var b := UI.filter_chip(Locale.t(s[1], {}, s[2]), _scope == key)
+		b.custom_minimum_size = Vector2(0, UI.touch_min_h(36))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:
 			_scope = key
@@ -170,8 +167,11 @@ func _row(title: String, tint: Color, wl: String, rate: String, damage: String, 
 			block.color = Color(tint, 0.3)
 			block.custom_minimum_size = Vector2(34, 46)
 			h.add_child(block)
+	var narrow_row := get_viewport_rect().size.x < 760.0
 	var name_label := UI.label(title, font_size, UI.TEXT)
-	name_label.custom_minimum_size = Vector2(220, 0)
+	name_label.custom_minimum_size = Vector2(0 if narrow_row else 220, 0)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if narrow_row else Control.SIZE_SHRINK_BEGIN
+	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	h.add_child(name_label)
 
@@ -181,11 +181,12 @@ func _row(title: String, tint: Color, wl: String, rate: String, damage: String, 
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(dot)
 
-	var wl_label := UI.label(wl, UI.FS_TINY, UI.TEXT_DIM)
-	wl_label.custom_minimum_size = Vector2(110, 0)
-	h.add_child(wl_label)
+	if wl != "":
+		var wl_label := UI.label(wl, UI.FS_TINY, UI.TEXT_DIM)
+		wl_label.custom_minimum_size = Vector2(0 if narrow_row else 110, 0)
+		h.add_child(wl_label)
 	var rate_label := UI.label(rate, UI.FS_TINY, UI.TEXT_DIM)
-	rate_label.custom_minimum_size = Vector2(90, 0)
+	rate_label.custom_minimum_size = Vector2(64 if narrow_row else 90, 0)
 	h.add_child(rate_label)
 
 	var spacer := Control.new()

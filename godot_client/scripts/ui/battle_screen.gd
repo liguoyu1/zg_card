@@ -363,10 +363,14 @@ func portrait_base() -> bool:
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	var apply_margin := func() -> void:
+		var ins: Dictionary = Layout.insets()
+		margin.add_theme_constant_override("margin_left", 14 + int(round(float(ins.get("left", 0.0)))))
+		margin.add_theme_constant_override("margin_right", 14 + int(round(float(ins.get("right", 0.0)))))
+		margin.add_theme_constant_override("margin_top", 8 + int(round(float(ins.get("top", 0.0)))))
+		margin.add_theme_constant_override("margin_bottom", 8 + int(round(float(ins.get("bottom", 0.0)))))
+	apply_margin.call()
+	Layout.insets_changed.connect(apply_margin)
 	add_child(margin)
 
 	var root := VBoxContainer.new()
@@ -593,17 +597,18 @@ func _midline() -> Control:
 	row.add_child(acts)
 
 	_end_btn = UI.primary_button(Locale.t("game.end_turn", {}, "End Turn"))
-	_end_btn.custom_minimum_size = Vector2(160, 52)
+	_end_btn.custom_minimum_size = Vector2(146, 52)
 	_compact_hud_button(_end_btn, 52, 6.0)
+	_end_btn.focus_mode = Control.FOCUS_NONE
 	_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_end_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_end_btn.pressed.connect(_on_end_turn)
 	row.add_child(_end_btn)
 
-	_pause_btn = UI.ghost_button(Locale.t("game.pause_btn", {}, "Pause"), UI.FS_SMALL)
-	_pause_btn.custom_minimum_size = Vector2(60, 52)
-	_compact_hud_button(_pause_btn, 52, 4.0)
+	_pause_btn = UI.icon_button("pause", 22,
+			Locale.t("game.pause_btn", {}, "Pause"), 52, UI.GOLD_DIM, true)
 	_pause_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pause_btn.focus_mode = Control.FOCUS_NONE
 	_pause_btn.pressed.connect(_toggle_pause)
 	row.add_child(_pause_btn)
 	return row
@@ -659,7 +664,11 @@ func _side_actions() -> Control:
 
 	# 英雄技能：圆形钮（✦ 金字 + 左上蓝水晶费角标），说明放 tooltip
 	_power_btn = Button.new()
-	_power_btn.custom_minimum_size = Vector2(44, 44)
+	_power_btn.custom_minimum_size = Vector2(46, 46)
+	# 肉在 HBox 里默认纵向 FILL，会被拉成 44×52 的椭圆；技能钮必须是正圆铜章
+	_power_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# 横纵都不许被 HBox 分配压缩：正圆章一旦被挤成 33×43 的椭圆，就像一枚坏掉的棋子
+	_power_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_power_btn.focus_mode = Control.FOCUS_NONE
 	_power_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_power_btn.text = "✦"
@@ -671,22 +680,27 @@ func _side_actions() -> Control:
 	_power_btn.pressed.connect(_on_hero_power)
 	UI.wire_click(_power_btn)
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color("#264f73")
-	psb.border_color = UI.GOLD
-	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(24)
+	psb.bg_color = Color(0, 0, 0, 0)
+	psb.border_color = Color(0, 0, 0, 0)
+	psb.set_border_width_all(0)
+	psb.set_corner_radius_all(23)
 	psb.set_content_margin_all(0)
 	_power_btn.add_theme_stylebox_override("normal", psb)
 	var psb_h := psb.duplicate()
-	psb_h.bg_color = Color("#2e638c")
+	psb_h.bg_color = Color(1, 0.9, 0.7, 0.10)
 	_power_btn.add_theme_stylebox_override("hover", psb_h)
 	var psb_p := psb.duplicate()
-	psb_p.bg_color = Color("#1d3f5c")
+	psb_p.bg_color = Color(0, 0, 0, 0.22)
 	_power_btn.add_theme_stylebox_override("pressed", psb_p)
 	var psb_d := psb.duplicate()
-	psb_d.bg_color = Color("#2c3e50")
+	psb_d.bg_color = Color(0, 0, 0, 0)
 	psb_d.border_color = Color(UI.GOLD, 0.45)
 	_power_btn.add_theme_stylebox_override("disabled", psb_d)
+	# 铜盘本体（自绘正圆）
+	var pdisc := PowerDisc.new()
+	# 子节点默认画在按钮文字之上，圆盘会把 ✦ 整个盖掉——必须压到父节点后面
+	pdisc.show_behind_parent = true
+	_power_btn.add_child(pdisc)
 	# 费用水晶角标
 	var pbadge := Panel.new()
 	pbadge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3025,6 +3039,8 @@ func _show_mulligan() -> void:
 		return
 	var overlay := Overlay.new()
 	add_child(overlay)
+	if _hand_scroll != null:
+		_hand_scroll.visible = false
 	overlay.add_title(Locale.t("game.mulligan", {}, "Choose cards to replace"))
 	# 原来这一页只有标题和牌：点一张牌只是加个金边，没有任何文字说明，
 	# 玩家不知道点了会发生什么、确认后又换掉了哪几张。补三样：说明、实时计数、结果回执。
@@ -3092,6 +3108,8 @@ func _show_mulligan() -> void:
 		engine.mulligan_replace(_opp_pid, [])
 		engine.start_battle()
 		overlay.queue_free()
+		if _hand_scroll != null:
+			_hand_scroll.visible = true
 		_after_action()
 		# 结果回执：确认之后原来什么都不显示，玩家不知道自己到底换了几张。
 		var done := Locale.t("game.mulligan_done", {"n": n_pick, "keep": keep},
@@ -3650,7 +3668,7 @@ class _EmblemIcon extends Control:
 		draw_arc(c, r - 1.5, 0.0, TAU, 40, Color(tint, 0.95), 2.4, true)
 		draw_arc(c, r - 6.0, 0.0, TAU, 40, Color(tint, 0.45), 1.2, true)
 		var box := r * 1.05
-		IconPainter.draw_icon(self, kind, Rect2(c - Vector2(box, box) * 0.5, Vector2(box, box)), tint, 2.2)
+		SilkIcon.draw(self, kind, Rect2(c - Vector2(box, box) * 0.5, Vector2(box, box)), tint)
 
 
 ## 结算页动态背景：胜利金色放射光 + 飘落金箔；失败/平局暗色余烬缓慢上浮
@@ -3718,6 +3736,29 @@ class _ResultParticles extends Control:
 
 
 ## 模态遮罩：暗底 + 居中竖排内容
+## 英雄技能钮的圆盘底座：按控件短边自绘正圆，
+## 不依赖 StyleBoxFlat 的圆角——按钮被布局挤成 35×50 时，圆角只能画出一个椭圆。
+class PowerDisc extends Control:
+	var tint: Color = Color("#241b11")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		var r := minf(size.x, size.y) * 0.5 - 1.0
+		if r <= 2.0:
+			return
+		var c := size * 0.5
+		draw_circle(c + Vector2(0, 2), r + 0.5, Color(0, 0, 0, 0.45))
+		draw_circle(c, r, Color("#140f09"))
+		draw_circle(c, r - 1.4, tint)
+		draw_circle(c - Vector2(0, r * 0.2), r * 0.78, Color(1, 0.93, 0.78, 0.05))
+		draw_arc(c, r - 1.8, 0.0, TAU, 48, Color(UI.GOLD, 0.78), 1.6, true)
+		draw_arc(c, r - 3.4, PI * 1.06, PI * 1.94, 20, Color(1, 0.95, 0.82, 0.45), 1.4, true)
+
+
 class Overlay extends Control:
 
 	var body: VBoxContainer
@@ -3729,7 +3770,9 @@ class Overlay extends Control:
 		# overlay 默认 z=0 会被牌盖住——「换牌时卡牌挡住后面的按钮」就是这么来的。
 		z_index = 60
 		var dim := ColorRect.new()
-		dim.color = Color(0.02, 0.03, 0.05, 0.93)
+		# 0.93 会把整个牌桌压成一片黑，换牌时看不见自家/对手英雄和回合信息，
+		# 像页面没加载完。压到 0.74：弹层立起来，战场仍然读得出来。
+		dim.color = Color(0.03, 0.03, 0.04, 0.80)
 		dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(dim)

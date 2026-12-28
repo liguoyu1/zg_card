@@ -20,11 +20,43 @@ const LANDSCAPE := Vector2i(1280, 720)
 const PORTRAIT := Vector2i(540, 960)
 
 
+## 安全区变化信号：左右横屏互换、竖屏/横屏切换时左右内缩会变，
+## 各屏据此重排边距（不再由 Router 把整块画面裁掉一条黑边）。
+signal insets_changed
+
+## 最近一次算出的安全区内缩（逻辑像素）
+var _insets := {"top": 0.0, "bottom": 0.0, "left": 0.0, "right": 0.0}
+var _poll: Timer = null
+
+
 func _ready() -> void:
 	var root := get_tree().root
 	if root != null and not root.size_changed.is_connected(_apply):
 		root.size_changed.connect(_apply)
 	_apply()
+	# 反向横屏（挖孔从左边换到右边）时窗口像素尺寸不变，size_changed 不一定触发，
+	# 所以再挂一个低频轮询兜底，安全区一变就广播。
+	_poll = Timer.new()
+	_poll.wait_time = 0.4
+	_poll.autostart = true
+	_poll.timeout.connect(refresh_insets)
+	add_child(_poll)
+	refresh_insets.call_deferred()
+
+
+func insets() -> Dictionary:
+	return _insets
+
+
+func refresh_insets() -> void:
+	var d := safe_insets()
+	if is_equal_approx(float(d["left"]), float(_insets["left"])) \
+			and is_equal_approx(float(d["right"]), float(_insets["right"])) \
+			and is_equal_approx(float(d["top"]), float(_insets["top"])) \
+			and is_equal_approx(float(d["bottom"]), float(_insets["bottom"])):
+		return
+	_insets = d
+	insets_changed.emit()
 
 
 ## 当前是否为竖屏（按窗口物理像素判断，不受内容缩放基准影响）
@@ -66,13 +98,39 @@ func safe_insets() -> Dictionary:
 	var safe := DisplayServer.get_display_safe_area()
 	if safe.size.x <= 0 or safe.size.y <= 0:
 		return out
-	var scale := 720.0 / float(maxi(1, win.size.x)) if is_portrait() \
-			else 1280.0 / float(maxi(1, win.size.x))
+	# 用当前的内容缩放基准换算：竖屏基准已经从 720 收到 540，
+	# 再按 720 算会把刘海高度多算 33%，顶部白白空出一大条
+	# 换算比 = 可见逻辑宽 / 实际窗口像素宽。竖屏用 540 基准、横屏用 1280 基准，
+	# 而 stretch aspect=expand 时可见逻辑宽会被撑到 1600，直接拿 content_scale_size.x
+	# 去算会把刘海/挖孔高度少算 25%（实测 132px 挖孔算成 70.4，应得 88）。
+	var base_w := 0.0
+	var vp := get_viewport()
+	if vp != null:
+		base_w = vp.get_visible_rect().size.x
+	if base_w <= 0.0:
+		base_w = float(win.content_scale_size.x)
+	if base_w <= 0.0:
+		base_w = 1280.0
+	var scale := base_w / float(maxi(1, win.size.x))
 	out["top"] = float(safe.position.y - screen_rect.position.y) * scale
 	var bottom_gap := (screen_rect.size.y - (safe.position.y + safe.size.y))
 	out["bottom"] = float(maxi(0, bottom_gap)) * scale
 	out["left"] = float(safe.position.x) * scale
 	out["right"] = float(maxi(0, screen_rect.size.x - (safe.position.x + safe.size.x))) * scale
+	# 横屏正反两种握法：挖孔会从左跑到右，而 Android/Godot 上报的安全区在
+	# 180° 翻转时不一定重新落到正确的一侧（实测翻转后仍报"左"）。
+	# 所以横屏时左右取同一个值——两边都让开，正反横屏都不会有按钮压在摄像头下，
+	# 画面本身仍然铺满，只是 UI 内容整体居中一点。
+	if out["top"] < 0.5 and out["bottom"] < 0.5:
+		var side := maxf(out["left"], out["right"])
+		# 横屏左右一律对称让位（翻转后不知道挖孔在哪侧）。但真实挖孔只有
+		# 132px（逻辑 88）宽、屏幕竖直中部一小段，按 88 整体缩进来会把整页
+		# 内容推得很靠右，用户看画面就是"左边空一条"。这里只让到 40 逻辑：
+		# 顶部行（退出/头像/货币）本来就在挖孔上方，完全不受影响；中部卡片
+		# 左列最多被压十几像素，比整页右移要好得多。
+		side = minf(side, 40.0)
+		out["left"] = side
+		out["right"] = side
 	return out
 
 

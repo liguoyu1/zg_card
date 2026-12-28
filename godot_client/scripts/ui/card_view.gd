@@ -36,6 +36,9 @@ var _hover: bool = false
 var _tween: Tween = null
 
 static var _sb_cache: StyleBoxFlat = null
+static var _sb_metal: StyleBoxFlat = null
+static var _sb_band: StyleBoxFlat = null
+static var _sb_plate: StyleBoxFlat = null
 static var _sb_glow: StyleBoxFlat = null
 
 
@@ -294,19 +297,50 @@ func _draw() -> void:
 		_sb_cache.anti_aliasing = true
 	_sb_cache.bg_color = bg
 	_sb_cache.set_corner_radius_all(int(UI.R_LG * s))
-	_sb_cache.set_border_width_all(maxi(1, int(2.0 * s)))
-	_sb_cache.border_color = frame_border
-	_sb_cache.shadow_color = Color(0, 0, 0, 0.46)
-	_sb_cache.shadow_size = maxi(2, int(7 * s))
-	_sb_cache.shadow_offset = Vector2(0, 2.5 * s)
+	# 外层近黑压边：牌和背景之间要有一道"厚边"，否则像一张贴图
+	_sb_cache.set_border_width_all(maxi(2, int(3.4 * s)))
+	_sb_cache.border_color = Color(0.09, 0.06, 0.035, 0.95)
+	_sb_cache.shadow_color = Color(0, 0, 0, 0.5)
+	_sb_cache.shadow_size = maxi(3, int(8 * s))
+	_sb_cache.shadow_offset = Vector2(0, 3.0 * s)
 	draw_style_box(_sb_cache, Rect2(Vector2.ZERO, size))
 
-	# 牌面层次：顶部提亮 + 内描金线 + 四角包铜角，做「压铸金属框」质感
-	draw_rect(Rect2(Vector2(2 * s, 2 * s), Vector2(w - 4 * s, h * 0.34)),
-			Color(1, 1, 1, 0.045))
-	draw_rect(Rect2(Vector2(3 * s, 3 * s), Vector2(w - 6 * s, h - 6 * s)),
-			Color(frame_border, 0.42), false, maxi(1, int(s * 0.8)))
-	_draw_frame_corners(s, Color(UI.GOLD_BRIGHT, 0.72))
+	# 中层金属线（稀有度色）：紧跟在外压边内侧，形成双线压铸框
+	if _sb_metal == null:
+		_sb_metal = StyleBoxFlat.new()
+		_sb_metal.anti_aliasing = true
+		_sb_metal.draw_center = false
+	var mro := maxi(1, int(1.7 * s))
+	var min2 := 3.2 * s
+	var metal_rect := Rect2(Vector2(min2, min2), size - Vector2(min2, min2) * 2.0)
+	# 铸造带：金属线内侧再压一圈同色系暗面，边框才有「厚度」，否则只是一根描边线
+	if _sb_band == null:
+		_sb_band = StyleBoxFlat.new()
+		_sb_band.anti_aliasing = true
+		_sb_band.draw_center = false
+	_sb_band.set_corner_radius_all(maxi(1, int(UI.R_LG * s) - 2))
+	_sb_band.set_border_width_all(maxi(1, int(2.4 * s)))
+	_sb_band.border_color = Color(frame_border.darkened(0.3), 0.32)
+	draw_style_box(_sb_band, metal_rect)
+	_sb_metal.set_corner_radius_all(maxi(1, int(UI.R_LG * s) - 2))
+	_sb_metal.set_border_width_all(mro)
+	_sb_metal.border_color = frame_border
+	draw_style_box(_sb_metal, metal_rect)
+
+	# 牌面层次：顶部受光 + 内发丝亮线 + 底沿暗边 + 四角包铜角
+	draw_rect(Rect2(Vector2(min2 + mro, min2 + mro), Vector2(w - (min2 + mro) * 2.0, h * 0.32)),
+			Color(1, 0.98, 0.92, 0.045))
+	var ih := min2 + mro + 1.6 * s
+	draw_rect(Rect2(Vector2(ih, ih), Vector2(w - ih * 2.0, h - ih * 2.0)),
+			Color(frame_border.lightened(0.25), 0.30), false, maxf(1.0, 0.9 * s))
+	# 斜面：左边/上边亮，右边/下边暗（光从左上打）
+	var bev := Color(1, 0.96, 0.86, 0.10)
+	draw_line(Vector2(min2 + mro * 2.0, min2 + mro * 1.6 + 1.0),
+			Vector2(w - min2 - mro * 2.0, min2 + mro * 1.6 + 1.0), bev, maxf(1.0, 0.8 * s), true)
+	draw_line(Vector2(min2 + 2.0, min2 + mro * 2.0),
+			Vector2(min2 + 2.0, h - min2 - mro * 2.0), Color(1, 0.96, 0.86, 0.07),
+			maxf(1.0, 0.8 * s), true)
+	_draw_frame_corners(s, Color(UI.GOLD_BRIGHT, 0.8))
 
 	# 立绘位：优先用 Flutter 版同一张 webp 立绘，缺图才回落学派底色
 	# 不看描述的场合（收藏格 small、场上牌 board）立绘吃满整张牌：
@@ -333,6 +367,9 @@ func _draw() -> void:
 			# 只做等比缩放，绝不非等比拉伸。
 			# 高度够就 contain（整张可见）；高度不够才 cover，且只裁下沿，
 			# 保住画面顶部的人物头部——原来居中裁会把头和脚一起切掉。
+			# 底衬：把立绘按「铺满」非等比画一层压极暗的副本，
+			# 等比图两侧就不会露出两条纯色竖带（手牌/详情里最扎眼的就是这两条木色边）。
+			draw_texture_rect(tex, art, false, Color(0.35, 0.30, 0.24, 0.55))
 			var sc2 := minf(art.size.x / tex_size.x, art.size.y / tex_size.y)
 			if sc2 * tex_size.y <= art.size.y + 0.5:
 				var fw := tex_size.x * sc2
@@ -356,7 +393,17 @@ func _draw() -> void:
 		draw_polygon(
 				PackedVector2Array([Vector2(fx0, fy0), Vector2(fx1, fy0), Vector2(fx1, fy1), Vector2(fx0, fy1)]),
 				PackedColorArray([Color(bg, 0.0), Color(bg, 0.0), Color(bg, 1.0), Color(bg, 1.0)]))
-	draw_rect(art, Color(1, 1, 1, 0.06), false, maxi(1, int(s)))
+	# 插画窗做成内凹：上/左一道暗沿、下/右一道亮沿，插画像是镶进牌框里而不是贴上去的
+	var edge_w := maxf(1.0, 1.4 * s)
+	var art_rect := Rect2(art.position, art.size)
+	draw_line(art_rect.position, art_rect.position + Vector2(art_rect.size.x, 0),
+			Color(0, 0, 0, 0.45), edge_w, true)
+	draw_line(art_rect.position, art_rect.position + Vector2(0, art_rect.size.y),
+			Color(0, 0, 0, 0.38), edge_w, true)
+	draw_line(art_rect.position + Vector2(0, art_rect.size.y),
+			art_rect.end, Color(frame_border.lightened(0.2), 0.16), edge_w, true)
+	draw_line(art_rect.position + Vector2(art_rect.size.x, 0),
+			art_rect.end, Color(frame_border.lightened(0.2), 0.14), edge_w, true)
 	if tex == null and card.type == Enums.SPELL:
 		# 法术：中央菱形符印
 		var c := art.get_center()
@@ -419,6 +466,26 @@ func _draw() -> void:
 	# 面板顶部已有完整标题，卡面再画一遍只会重复，
 	# 而且 110~170 宽的卡面必然把「Yan Death Warrior」截成「Yan Death」，
 	# 看起来像渲染错误。这里让卡面只负责插画与数值。
+	# 刻字区：卡名与描述坐在一块略深的凹面上（只靠明度差，不描边）。
+	# 之前名字和描述直接浮在同一片底色上，整张牌缺层次，读起来像一张印刷海报。
+	if not full_art and view_mode != "board" and show_desc and view_mode != "preview":
+		var plate_top := float(band["rule_y"]) + 1.5 * s
+		var plate_h := h - plate_top - 3.0 * s
+		if plate_h > 8.0 * s:
+			if _sb_plate == null:
+				_sb_plate = StyleBoxFlat.new()
+				_sb_plate.anti_aliasing = true
+			_sb_plate.bg_color = Color(bg.darkened(0.34), 0.62)
+			_sb_plate.set_corner_radius_all(maxi(1, int(UI.R_SM * s)))
+			_sb_plate.set_corner_radius_all(maxi(1, int(3 * s)))
+			_sb_plate.set_border_width_all(0)
+			draw_style_box(_sb_plate, Rect2(Vector2(4.5 * s, plate_top),
+					Vector2(w - 9.0 * s, plate_h)))
+			# 凹面上沿一条极淡亮线（受光线），不是框，只是让凹面有边
+			draw_line(Vector2(7 * s, plate_top + 0.8 * s),
+					Vector2(w - 7 * s, plate_top + 0.8 * s),
+					Color(1, 0.95, 0.85, 0.08), maxf(1.0, s), true)
+
 	if view_mode != "preview":
 		var name_text := _fit_card_name(font, Locale.card_name(card), name_w, name_size)
 		draw_string(font, Vector2(gem_r * 2 + 6 * s, name_y),
@@ -593,6 +660,12 @@ func _draw_frame_corners(s: float, col: Color) -> void:
 			var y := inset if sy > 0 else h - inset
 			draw_line(Vector2(x, y + sy * arm), Vector2(x, y), col, lw, true)
 			draw_line(Vector2(x, y), Vector2(x + sx * arm, y), col, lw, true)
+			# 角上压一颗铜铆钉：炉石那种牌框的角都不是尖的
+			var rr := maxf(1.4, 2.2 * s)
+			draw_circle(Vector2(x, y), rr * 1.8, Color(0.07, 0.05, 0.03, 0.9))
+			draw_circle(Vector2(x, y), rr, Color(UI.GOLD_DIM, 0.85))
+			draw_circle(Vector2(x - rr * 0.22, y - rr * 0.22), rr * 0.3,
+					Color(1, 0.95, 0.82, 0.55))
 
 
 ## 可目标角标：卡牌右上/下沿的玉色准星，和选中金边可同时出现
@@ -659,13 +732,24 @@ func _rarity_draw(s: float, rarity: int) -> void:
 	var x0 := size.x - 4.0 * s - total_w + step * 0.5
 	for i in count:
 		var c := Vector2(x0 + i * step, 4.0 * s + r)
+		var gem := col
+		# 普通档本来发白，纯白菱形在暗色牌面上像个贴纸孔；压成石色
+		if rarity == 0:
+			gem = Color("#cfc4ad")
+		# 铜托
+		var pts2 := PackedVector2Array([c + Vector2(0, -r - 1.3 * s), c + Vector2(r + 1.3 * s, 0),
+				c + Vector2(0, r + 1.3 * s), c + Vector2(-r - 1.3 * s, 0)])
+		draw_colored_polygon(pts2, Color(0.10, 0.07, 0.04, 0.95))
+		var rim := PackedVector2Array([pts2[0], pts2[1], pts2[2], pts2[3], pts2[0]])
+		draw_polyline(rim, Color(UI.GOLD_DIM, 0.75), maxf(1.0, 1.0 * s), true)
+		# 宝石本体
 		var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0),
 				c + Vector2(0, r), c + Vector2(-r, 0)])
-		draw_colored_polygon(pts, col)
-		var pts2 := PackedVector2Array([c + Vector2(0, -r - 1.2 * s), c + Vector2(r + 1.2 * s, 0),
-				c + Vector2(0, r + 1.2 * s), c + Vector2(-r - 1.2 * s, 0)])
-		var line := PackedVector2Array([pts2[0], pts2[1], pts2[2], pts2[3], pts2[0]])
-		draw_polyline(line, Color(0, 0, 0, 0.4), maxf(1.0, 0.9 * s), true)
+		draw_colored_polygon(pts, gem.darkened(0.18))
+		# 左上切面高光：宝石才有体积，平涂色块看着像个色标
+		var hi := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0),
+				c + Vector2(0, r * 0.12), c + Vector2(-r * 0.55, 0)])
+		draw_colored_polygon(hi, Color(gem.lightened(0.45), 0.55))
 
 
 ## 关键词短徽：走 Locale 短键（中文一字徽「战嘲亡盾…」），缺 key 回落拉丁码。

@@ -17,6 +17,9 @@ var _leaving := false
 
 
 func _ready() -> void:
+	# 启动即预热广告：Android 立刻初始化 AdMob SDK 并预载插屏（不要等第一次点击才 init）
+	AdService.warmup()
+	AdService.debug_selftest_if_requested()
 	theme = UI.theme()
 	UI.apply_base_size(get_window(), true)
 	get_window().size_changed.connect(func() -> void: UI.apply_base_size(get_window(), true))
@@ -163,7 +166,11 @@ func _finish() -> void:
 
 
 ## 调试入口：?screen=battle 直接进对应界面（本机验收用）
+## 桌面本机验收同样支持：启动时设环境变量 DSH_START_SCREEN=battle 即可直达对应界面。
 func _debug_screen() -> String:
+	var env_screen := OS.get_environment("DSH_START_SCREEN")
+	if env_screen != "":
+		return env_screen
 	if not OS.has_feature("web"):
 		return ""
 	var q := str(JavaScriptBridge.eval("window.location.search", true))
@@ -233,35 +240,65 @@ class BootInk:
 	var _t := 0.0
 	var _blots: Array = []
 	var _grain: Array = []
+	var _mat: ShaderMaterial = null
+
+	const SHADER := """
+shader_type canvas_item;
+uniform float t = 0.0;
+uniform vec3 ink = vec3(0.031, 0.047, 0.075);
+uniform vec3 blot = vec3(0.11, 0.14, 0.2);
+uniform vec4 c0 = vec4(0.25, 0.30, 0.45, 1.0);
+uniform vec4 c1 = vec4(0.75, 0.60, 0.35, 1.0);
+uniform vec4 c2 = vec4(0.45, 0.70, 0.55, 1.0);
+uniform vec4 c3 = vec4(0.60, 0.45, 0.70, 1.0);
+uniform vec4 c4 = vec4(0.85, 0.78, 0.55, 1.0);
+void fragment() {
+	vec2 p = UV;
+	float a = 0.0;
+	// 5 团平滑径向墨晕（片元级插值，彻底无同心圆阶梯）
+	vec2 q0 = c0.xy + vec2(sin(t * 0.11), cos(t * 0.09) * 0.6) * c0.z;
+	vec2 q1 = c1.xy + vec2(sin(t * 0.11 + 1.7), cos(t * 0.09 + 1.3) * 0.6) * c1.z;
+	vec2 q2 = c2.xy + vec2(sin(t * 0.11 + 3.1), cos(t * 0.09 + 2.6) * 0.6) * c2.z;
+	vec2 q3 = c3.xy + vec2(sin(t * 0.11 + 4.4), cos(t * 0.09 + 0.7) * 0.6) * c3.z;
+	vec2 q4 = c4.xy + vec2(sin(t * 0.11 + 5.2), cos(t * 0.09 + 4.1) * 0.6) * c4.z;
+	for (int i = 0; i < 5; i++) {
+		vec2 q = i == 0 ? q0 : (i == 1 ? q1 : (i == 2 ? q2 : (i == 3 ? q3 : q4)));
+		float r = i == 0 ? c0.w : (i == 1 ? c1.w : (i == 2 ? c2.w : (i == 3 ? c3.w : c4.w)));
+		float d = length((p - q) / vec2(r, r * 0.72));
+		float glow = (1.0 - smoothstep(0.0, 1.0, d));
+		a += glow * glow * 0.085;
+	}
+	// 上下柔和压暗（连续插值，不再 10 段硬条）
+	float top = smoothstep(0.16, 0.0, p.y) * 0.30;
+	float bottom = smoothstep(0.84, 1.0, p.y) * 0.30;
+	COLOR = vec4(mix(ink, blot, a), clamp(a * 1.4 + top + bottom, 0.0, 1.0));
+}
+"""
 
 	func _ready() -> void:
 		set_process(true)
 		_rebuild()
+		var sh := Shader.new()
+		sh.code = SHADER
+		_mat = ShaderMaterial.new()
+		_mat.shader = sh
+		material = _mat
 
 	func _rebuild() -> void:
 		_blots.clear()
 		_grain.clear()
 		var rng := Rng.new(4112026)
-		var size := get_rect().size
-		if size.x < 8.0:
-			size = Vector2(1280, 720)
-		for i in 5:
-			_blots.append({
-				"base": Vector2(rng.next_float() * size.x, rng.next_float() * size.y),
-				"r": size.x * (0.16 + rng.next_float() * 0.2),
-				"phase": rng.next_float() * TAU,
-				"drift": 26.0 + rng.next_float() * 34.0,
-				"a": 0.05 + rng.next_float() * 0.05,
-			})
 		for i in 140:
 			_grain.append({
-				"pos": Vector2(rng.next_float() * size.x, rng.next_float() * size.y),
+				"pos": Vector2(rng.next_float(), rng.next_float()),
 				"a": 0.015 + rng.next_float() * 0.035,
 				"ph": rng.next_float() * TAU,
 			})
 
 	func _process(delta: float) -> void:
 		_t += delta
+		if _mat != null:
+			_mat.set_shader_parameter("t", _t)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -269,27 +306,11 @@ class BootInk:
 		if size.x < 8.0:
 			return
 		draw_rect(Rect2(Vector2.ZERO, size), INK)
-		# 墨团：一层层同心圆近似柔和径向渐变，成本比 shader 低，web 上也一致
-		for b in _blots:
-			var drift: float = b["drift"]
-			var pos: Vector2 = b["base"] + Vector2(
-					sin(_t * 0.11 + b["phase"]) * drift,
-					cos(_t * 0.09 + b["phase"]) * drift * 0.6)
-			var r: float = b["r"]
-			var base_a: float = b["a"] * (0.78 + 0.22 * sin(_t * 0.5 + b["phase"]))
-			for i in 14:
-				var f := 1.0 - float(i) / 14.0
-				draw_circle(pos, r * f, Color(0.11, 0.14, 0.2, base_a * (0.10 + 0.06 * f)))
-		# 宣纸颗粒
+		# 宣纸颗粒（静态点，不参与渐变）
 		for g in _grain:
 			var a: float = g["a"] * (0.6 + 0.4 * sin(_t * 0.8 + g["ph"]))
-			draw_circle(g["pos"], 0.9, Color(0.85, 0.8, 0.68, a))
-		# 上下压暗，保证文字可读
-		for i in 10:
-			var a := 0.028 * float(10 - i)
-			draw_rect(Rect2(0, i * 8, size.x, 8), Color(0, 0, 0, a))
-			draw_rect(Rect2(0, size.y - (i + 1) * 8, size.x, 8), Color(0, 0, 0, a))
-
+			draw_circle(Vector2(g["pos"].x * size.x, g["pos"].y * size.y), 0.9,
+					Color(0.85, 0.8, 0.68, a))
 
 # ── 进度横条：底槽 + 金色填充，圆角 3 ──────────────────────
 

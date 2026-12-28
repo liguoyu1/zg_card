@@ -191,7 +191,7 @@ export default defineEventHandler(async (event) => {
     // 发布时只需要把 APP_VERSION 环境变量改成新版本；APP_MIN_VERSION 用于强制更新。
     if (path === '/api/version' && method === 'GET') {
       return {
-        version: process.env.APP_VERSION || '1.1.9',
+        version: process.env.APP_VERSION || '1.2.0',
         minSupported: process.env.APP_MIN_VERSION || '1.0.0',
         urls: {
           ios: 'https://apps.apple.com/app/id6782076699',

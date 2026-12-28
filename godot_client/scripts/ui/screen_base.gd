@@ -26,6 +26,45 @@ func narrow() -> bool:
 	return get_viewport_rect().size.x < 760.0
 
 
+## 基础边距（不含安全区），由 _ready 算好后固定；安全区变化时在它上面叠加
+var _pad := {"left": 0, "right": 0, "top": 0, "bottom": 0}
+var _pad_right := 30
+var _pad_bottom_base := 22
+
+
+## 主 Tab 的左内边距取决于主导航是否展开：
+## 收起时导航只在左边缘留一条 28 宽的铜脊拉手，内容直接贴到屏幕最左
+## （36 逻辑 = 拉手右侧 8px），标题、返回、头像、货币全在一条线上；
+## 展开时才为 88 宽的图标栏让位。
+func _compute_pad() -> void:
+	# 收起态：内容贴到屏幕最左，只在拉手（28 宽）右侧留 6px 呼吸，不再吃 4% 的宽边。
+	# 展开态：整块让开 88 的图标栏 + 24 间距。
+	var pad_left := int(MainNav.HANDLE_W) + 8
+	var pad_bottom := _pad_bottom_base
+	if _nav_index >= 0:
+		if _nav_rail:
+			if not MainNav.collapsed:
+				pad_left = int(MainNav.RAIL_W) + 26
+		else:
+			pad_bottom += int(MainNav.BAR_H) + 10
+	_pad = {"left": pad_left, "right": _pad_right, "top": 22, "bottom": pad_bottom}
+
+
+## 把安全区叠加到内容边距上：挖孔/刘海那一侧只把 UI 让开，背景仍然铺满。
+func _apply_insets() -> void:
+	if _margin == null:
+		return
+	var ins: Dictionary = Layout.insets()
+	_margin.add_theme_constant_override("margin_left",
+			int(_pad["left"]) + int(round(float(ins.get("left", 0.0)))))
+	_margin.add_theme_constant_override("margin_right",
+			int(_pad["right"]) + int(round(float(ins.get("right", 0.0)))))
+	_margin.add_theme_constant_override("margin_top",
+			int(_pad["top"]) + int(round(float(ins.get("top", 0.0)))))
+	_margin.add_theme_constant_override("margin_bottom",
+			int(_pad["bottom"]) + int(round(float(ins.get("bottom", 0.0)))))
+
+
 func _ready() -> void:
 	theme = UI.theme()
 	_apply_base_size()
@@ -54,21 +93,15 @@ func _ready() -> void:
 	# 安全边距：固定 30 在电视/某些移动端会贴边（overscan 会切掉 3~10%）。
 	# 按视口宽的 4% 与 30 取大值，等价于 92% 标题安全区；窄屏仍是 30 不变。
 	var safe := maxi(30, int(round(get_viewport_rect().size.x * 0.04)))
-	var pad_left := safe
-	var pad_bottom := maxi(22, int(round(get_viewport_rect().size.y * 0.02)))
-	if _nav_index >= 0:
-		if _nav_rail:
-			pad_left += int(MainNav.RAIL_W) + 12
-		else:
-			pad_bottom += int(MainNav.BAR_H) + 10
-
+	_pad_right = safe
+	_pad_bottom_base = maxi(22, int(round(get_viewport_rect().size.y * 0.02)))
+	_compute_pad()
 	_margin = MarginContainer.new()
 	_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_margin.add_theme_constant_override("margin_left", pad_left)
-	_margin.add_theme_constant_override("margin_right", safe)
-	_margin.add_theme_constant_override("margin_top", 22)
-	_margin.add_theme_constant_override("margin_bottom", pad_bottom)
+	_apply_insets()
 	add_child(_margin)
+	if not Layout.insets_changed.is_connected(_apply_insets):
+		Layout.insets_changed.connect(_apply_insets)
 
 	content = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 16)
@@ -132,13 +165,35 @@ func _mount_main_nav() -> void:
 		return
 	var nav := MainNav.new()
 	nav.setup(_nav_index)
+	# 展开/收起导航要立刻重排本屏左边距，否则内容会压在图标栏下面
+	nav.toggled.connect(func(_collapsed: bool) -> void:
+		_compute_pad()
+		_apply_insets())
+	# 主内容里的大块 Control（英雄台等）是 MOUSE_FILTER_PASS，会吃掉下方兄弟节点的
+	# 点击；导航必须画在最上层，否则真机点侧栏没反应。
+	nav.z_index = 20
 	add_child(nav)
 
 
 func topbar(title_text: String, back_to: String = "menu") -> HBoxContainer:
 	var row := UI.hbox(18)
-	var back := UI.button("‹ " + Locale.t("common.back", {}, "Back"))
-	back.custom_minimum_size = Vector2(120, UI.touch_min_h(42))
+	var back := UI.button(Locale.t("common.back", {}, "Back"))
+	back.custom_minimum_size = Vector2(132, UI.touch_min_h(46))
+	# 返回箭头用剪影素材，比文字里的「‹」清晰得多，也不会随字号缩水。
+	# IconGlyph 自己在 _ready 里会铺满父级并居中，所以外面套一层窄 Control 定位置，
+	# 否则图标会盖在「返回」两个字上。
+	var wrap := Control.new()
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.anchor_top = 0.0
+	wrap.anchor_bottom = 1.0
+	wrap.offset_left = 12
+	wrap.offset_right = 40
+	back.add_child(wrap)
+	var bg := UI.IconGlyph.new()
+	bg.kind = "back"
+	bg.glyph_px = 22
+	bg.color = UI.TEXT
+	wrap.add_child(bg)
 	back.pressed.connect(func() -> void: Router.go(back_to))
 	row.add_child(back)
 	var t := UI.title(title_text, UI.FS_H2, UI.GOLD)

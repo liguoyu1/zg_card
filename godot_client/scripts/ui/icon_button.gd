@@ -18,7 +18,7 @@ class _Glyph extends Control:
 	var tint := Color(1, 1, 1, 1)
 
 	func _draw() -> void:
-		IconPainter.draw_icon(self, kind, Rect2(Vector2.ZERO, size), tint, 1.9)
+		SilkIcon.draw(self, kind, Rect2(Vector2.ZERO, size), tint)
 
 
 func _init(kind: String = "", label_text: String = "", font_size: int = 19) -> void:
@@ -36,7 +36,7 @@ func _init(kind: String = "", label_text: String = "", font_size: int = 19) -> v
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(row)
 
-	var side := float(font_size) + 7.0
+	var side := float(font_size) + 14.0
 	_glyph = _Glyph.new()
 	_glyph.kind = kind
 	_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE

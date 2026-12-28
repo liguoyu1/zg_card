@@ -16,7 +16,7 @@ class _Glyph extends Control:
 	var tint := Color(1, 1, 1, 1)
 
 	func _draw() -> void:
-		IconPainter.draw_icon(self, kind, Rect2(Vector2.ZERO, size), tint, 1.6)
+		SilkIcon.draw(self, kind, Rect2(Vector2.ZERO, size), tint)
 
 
 func _init(kind: String = "", label_text: String = "", font_size: int = 15) -> void:
@@ -25,7 +25,7 @@ func _init(kind: String = "", label_text: String = "", font_size: int = 15) -> v
 	alignment = HORIZONTAL_ALIGNMENT_LEFT
 	focus_mode = Control.FOCUS_NONE
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	custom_minimum_size = Vector2(0, 44)
+	custom_minimum_size = Vector2(0, UI.touch_min_h(44))
 	clip_text = false
 
 	add_theme_font_size_override("font_size", font_size)
@@ -34,15 +34,15 @@ func _init(kind: String = "", label_text: String = "", font_size: int = 15) -> v
 	add_theme_color_override("font_pressed_color", UI.GOLD)
 
 	var normal := UI.row_style(Color(0, 0, 0, 0))
-	normal.content_margin_left = 38
+	normal.content_margin_left = 50
 	normal.content_margin_right = 10
 	add_theme_stylebox_override("normal", normal)
 	var hover := UI.row_style(Color(UI.GOLD, 0.10))
-	hover.content_margin_left = 38
+	hover.content_margin_left = 50
 	hover.content_margin_right = 10
 	add_theme_stylebox_override("hover", hover)
 	var pressed := UI.row_style(Color(UI.GOLD, 0.20))
-	pressed.content_margin_left = 38
+	pressed.content_margin_left = 50
 	pressed.content_margin_right = 10
 	add_theme_stylebox_override("pressed", pressed)
 	add_theme_stylebox_override("disabled", normal)
@@ -64,8 +64,8 @@ func _init(kind: String = "", label_text: String = "", font_size: int = 15) -> v
 func _place_glyph() -> void:
 	if _glyph == null:
 		return
-	var side := 18.0
-	_glyph.position = Vector2(11, (size.y - side) * 0.5)
+	var side := 26.0
+	_glyph.position = Vector2(13, (size.y - side) * 0.5)
 	_glyph.size = Vector2(side, side)
 
 

@@ -215,15 +215,12 @@ func _fill_heroes() -> void:
 ## 锁形图标：现成图标集里没有，这里矢量画一个，不额外引资源
 class LockGlyph extends Control:
 	func _init() -> void:
-		custom_minimum_size = Vector2(13, 16)
+		custom_minimum_size = Vector2(20, 22)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var c := Color(0.66, 0.68, 0.72, 0.9)
-		var w := size.x
-		var h := size.y
-		draw_arc(Vector2(w * 0.5, h * 0.40), w * 0.26, PI, TAU, 18, c, 1.7, true)
-		draw_rect(Rect2(w * 0.16, h * 0.42, w * 0.68, h * 0.54), c, true)
+		SilkIcon.draw(self, "lock", Rect2(Vector2(0, 1), size - Vector2(0, 2)),
+			Color(0.72, 0.74, 0.78, 0.95))
 
 
 func _hero_card(h: HeroData) -> Control:
@@ -413,8 +410,10 @@ func _fill_detail() -> void:
 			ch.queue_free()
 		for i in diff_names.size():
 			var b := UI.filter_chip(diff_names[i], i == _difficulty)
-			b.custom_minimum_size = Vector2(44, UI.touch_min_h(34))
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			# 四档难度做成一排 chip，不再 EXPAND_FILL 拉成四块大方块
+			# （拉满宽度后就变成一排空心深色块，看着像没上样式的占位框）
+			b.custom_minimum_size = Vector2(78, UI.touch_min_h(34))
+			b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			b.pressed.connect(func() -> void:
 				_difficulty = i
 				SaveData.set_setting("difficulty", i)
