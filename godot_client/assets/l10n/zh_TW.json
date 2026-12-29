@@ -1235,7 +1235,7 @@
   "home.trial_cost": "{rarity} · {cost}费",
   "home.trial_weekly_desc": "每周8张随机试用，下周刷新",
   "home.trial_weekly_title": "本周试用卡牌",
-  "home.version": "v1.1.9",
+  "home.version": "v1.2.0",
   "iap.gold_extra": "Extra Large Gold Pack",
   "iap.gold_extra_price": "$14.99",
   "iap.gold_large": "1200 金币",
@@ -2024,5 +2024,9 @@
   "adventure.brief_objective": "擊破{hero}，奪取此地",
   "adventure.brief_boss": "決戰{hero}，本章終局",
   "nav.open_menu": "選單",
-  "nav.close_menu": "收合"
+  "nav.close_menu": "收合",
+  "roguelite.missions_title": "關卡",
+  "adventure.enemy": "敵將",
+  "adventure.difficulty": "難度",
+  "adventure.rewards": "獎勵"
 }

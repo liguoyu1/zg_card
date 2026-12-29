@@ -1235,7 +1235,7 @@
   "home.trial_cost": "{rarity} · {cost}",
   "home.trial_weekly_desc": "8 kad percubaan rawak setiap minggu, disegarkan minggu depan",
   "home.trial_weekly_title": "Kad Percubaan Minggu Ini",
-  "home.version": "v1.1.9",
+  "home.version": "v1.2.0",
   "iap.gold_extra": "Pek Emas Besar Tambahan",
   "iap.gold_extra_price": "$14.99",
   "iap.gold_large": "1200 Emas",
@@ -2024,5 +2024,9 @@
   "adventure.brief_objective": "Tewaskan {hero} dan rebut kawasan",
   "adventure.brief_boss": "Pertempuran akhir: {hero}",
   "nav.open_menu": "Menu",
-  "nav.close_menu": "Sembunyi"
+  "nav.close_menu": "Sembunyi",
+  "roguelite.missions_title": "Peringkat",
+  "adventure.enemy": "Musuh",
+  "adventure.difficulty": "Kesukaran",
+  "adventure.rewards": "Ganjaran"
 }
