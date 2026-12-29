@@ -141,8 +141,22 @@ unzip -p dist/*.ipa 'Payload/*.app/Info.plist' | plutil -extract CFBundleVersion
 
 ## 五、Web 部署
 
-- 部署 = `git push origin main`（Railway 自动构建，约 90–150 秒）
-- 验证：`curl -sI https://wscard.games/main.dart.js` 的 `last-modified` 是否更新；l10n 文案可查 `https://wscard.games/assets/assets/l10n/en.json`
+- 部署 = `git push origin main`（Railway 自动构建，约 1–2 分钟）。注意仓库的 git-lfs
+  pre-push 钩子在本机没装 git-lfs 会直接拒绝推送，提交里不含 LFS 文件时用
+  `git push --no-verify origin main`。
+- **2026-12-29 起根路径就是 Godot 新客户端**（`godot_client/` 的 Web 导出），
+  Flutter 老客户端的产物不再构建；`/g/` 只做 301 到 `/`。镜像里 Flutter 相关
+  入口（`web/index.html`、`web/flutter_bootstrap.js`）会被显式删掉，静态站
+  （落地页 / 攻略 / 法务 / 下载 / robots / sitemap）仍从仓库 `web/` 覆盖进镜像。
+- 首页 `index.html` 由 Godot 导出后再用
+  `godot_client/tools/web_static/inject_seo_head.py` 注入
+  canonical / description / og（Godot 只导出 title，不补就丢 SEO）。
+- 老访客浏览器里可能还留着 Flutter 的 Service Worker，
+  `godot_client/tools/web_static/flutter_service_worker.js` 是自毁脚本：
+  清缓存、注销自己、再刷新页面，否则他们会一直停在缓存的旧界面。
+- 验证：`curl -s https://wscard.games/ | grep index.pck`（命中即新客户端），
+  `curl -sI https://wscard.games/index.pck` 的 `last-modified` 是否更新；
+  `/g/` 应返回 301。Godot 产物用 `index.wasm` / `index.pck`，没有 `main.dart.js`。
 
 ## 六、质量门禁
 
@@ -169,7 +183,9 @@ sh scripts/seo_publish.sh          # 等线上生效 → 只把变更页推给 I
   `seo_verify.py` 判失败），sitemap 与 hreflang 由生成器产出，**不要手改 sitemap.xml**。
 - 未提交的工作区改动不会进 sitemap，也不会随 push 上线；只暂存本次发布需要的文件，
   不要把无关脏改动一起提交。提交页面后若忘了重新生成 sitemap，`seo_verify.py` 会失败。
-- 新增 App 路由（`lib/routing/app_router.dart`）：必须把前缀加进 `nginx.conf` 里
+- 新增 App 路由：必须把前缀加进 `nginx.conf` 里
   `^/(battle|collection|progress|shop|auth|legal|pay-return)` 那条正则，否则直接访问会 404。
-- 未登记的路径一律真 404，`/g/`（Godot 灰度客户端）带 `X-Robots-Tag: noindex`：
-  这两条是为了不让 Bing 把 App 画面状态当成「sitemap 漏收的新页面」。
+  （Godot 客户端本身不做 URL 路由，这些前缀现在只是把请求送回首页，`/pay-return`
+  仍是真实的支付回跳页。）
+- 未登记的路径一律真 404，`/g/` 一律 301 到 `/`：这两条是为了不让 Bing 把 App
+  画面状态、或同一份内容的历史地址，当成「sitemap 漏收的新页面」。
