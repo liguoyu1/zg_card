@@ -42,9 +42,12 @@ func _init() -> void:
 	wants_banner = true
 
 
+func music_track() -> String:
+	return "adventure"
+
+
 func _build() -> void:
 	content.add_child(topbar(Locale.t("adventure.title", {}, "Adventure"), "menu"))
-
 	_status = HFlowContainer.new()
 	_status.add_theme_constant_override("h_separation", 12)
 	_status.add_theme_constant_override("v_separation", 6)

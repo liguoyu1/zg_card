@@ -48,6 +48,10 @@ theme/default_font_multichannel_signed_distance_field=true
 theme/default_font_subpixel_positioning=1
 common/snap_controls_to_pixels=true
 
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

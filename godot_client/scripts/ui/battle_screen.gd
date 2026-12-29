@@ -3163,7 +3163,9 @@ func _show_result() -> void:
 	_result_shown = true
 	var won := engine.state.winner_id == _my_pid
 	var draw := engine.state.is_draw
-	Audio.play_sfx("win" if won else "lose")
+	# 结算先放一小段专属段落（victory/defeat，不循环），没有素材才退回短音效。
+	if draw or not Audio.play_jingle("victory" if won else "defeat"):
+		Audio.play_sfx("win" if won else "lose")
 	var ctx := _analytics_ctx()
 	ctx["result"] = "draw" if draw else ("win" if won else "lose")
 	ctx["duration_ms"] = Time.get_ticks_msec() - _started_msec

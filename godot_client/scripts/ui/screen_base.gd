@@ -65,6 +65,13 @@ func _apply_insets() -> void:
 			int(_pad["bottom"]) + int(round(float(ins.get("bottom", 0.0)))))
 
 
+## 本屏 BGM 曲名。子类覆盖即可（冒险用 adventure，其余默认 menu）。
+## 同一首曲子在切屏时不会重启 —— Audio.play_music 对同名曲目是幂等的，
+## 所以商店/卡牌库/成就这些「大厅子页」会共用一条不断流的背景乐。
+func music_track() -> String:
+	return "menu"
+
+
 func _ready() -> void:
 	theme = UI.theme()
 	_apply_base_size()
@@ -109,6 +116,9 @@ func _ready() -> void:
 	_margin.add_child(content)
 
 	_build()
+	# 每屏自己声明 BGM：大厅子页共用 menu，冒险地图换成 adventure。
+	# 放在 _build() 之后，避免刚加载大图时抢音频线程造成首帧卡顿。
+	Audio.play_music(music_track())
 	_mount_main_nav()
 	_sync_web_banner(wants_banner)
 	# 全站交互语言收口：本屏建完后，把直接 Button.new() 出来的按钮（导航 Tab、
