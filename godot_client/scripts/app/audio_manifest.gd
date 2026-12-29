@@ -18,8 +18,10 @@ const SFX := {
 	"play_card": "res://assets/audio/sfx/play_card.wav",
 	"power": "res://assets/audio/sfx/power.wav",
 	"tap": "res://assets/audio/sfx/tap.wav",
+	"tick": "res://assets/audio/sfx/tick.wav",
 	"turn_enemy": "res://assets/audio/sfx/turn_enemy.wav",
 	"turn_you": "res://assets/audio/sfx/turn_you.wav",
+	"warning": "res://assets/audio/sfx/warning.wav",
 	"win": "res://assets/audio/sfx/win.wav",
 }
 

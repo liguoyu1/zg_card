@@ -85,6 +85,8 @@ func _turn_budget() -> int:
 	return TURN_SECONDS
 var _turn_left: float = 0.0
 var _countdown_pulsing := false
+## 倒计时音效的上一次整数秒，避免每帧重复播放
+var _countdown_tick_sec := -1
 var _fatigue_warned := false
 var _turn_timer: Control = null
 ## _layout_rows 实际分给每片战场的可用高度（随从牌尺寸与之联动）
@@ -264,6 +266,14 @@ func _render_countdown(left: float, budget_sec: float) -> void:
 	# 这里只喂「剩余秒数 / 总秒数 / 是否轮到我方」，避免两处各画一半。
 	if is_instance_valid(_turn_timer):
 		_turn_timer.call("set_state", left, budget_sec, true)
+	# 最后 5 秒每秒一记轻叩，归零一记低钟：让「时间不够」先听见、再看见
+	var sec := int(ceil(maxf(left, 0.0)))
+	if sec != _countdown_tick_sec:
+		_countdown_tick_sec = sec
+		if sec >= 1 and sec <= 5:
+			Audio.play_sfx("tick")
+		elif sec == 0:
+			Audio.play_sfx("warning")
 	if left > 5.0 and _countdown_pulsing:
 		_countdown_pulsing = false
 		if is_instance_valid(_pulse_tween):
@@ -275,6 +285,7 @@ func _reset_countdown_visuals(clear_text: bool) -> void:
 	if clear_text and is_instance_valid(_turn_timer):
 		_turn_timer.call("clear")
 	_countdown_pulsing = false
+	_countdown_tick_sec = -1
 	if is_instance_valid(_pulse_tween):
 		_pulse_tween.kill()
 		_pulse_tween = null
