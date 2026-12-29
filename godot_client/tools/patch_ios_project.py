@@ -240,6 +240,14 @@ def patch_plist(app_dir: pathlib.Path) -> None:
         print(f"  ✓ Info.plist 补上 {SKADNET_KEY}（{len(SKADNET_ITEMS)} 项）")
     else:
         print(f"  · Info.plist 已有 {SKADNET_KEY}")
+    # 引擎模板会写三个空的 NS*UsageDescription（相机/麦克风/相册）。App 用不到这些权限，
+    # 但空字符串属于「无效用途说明」，上传后会被判 Invalid Binary（提审直接失败）。
+    # 没有实际用途的一律删键，而不是留空。
+    for key in [k for k in list(data) if k.endswith("UsageDescription")]:
+        if not str(data[key]).strip():
+            del data[key]
+            changed = True
+            print(f"  ✓ Info.plist 删除空用途说明 {key}（避免 Invalid Binary）")
     if changed:
         plist.write_bytes(plistlib.dumps(data))
 

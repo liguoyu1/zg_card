@@ -88,6 +88,10 @@ COPY godot_client/ ./
 # 末尾补的 icon.png 不是 Godot 导出的产物（导出预设里 html/export_icon=false），
 # 而是启动页 HTML 里 <img class="mf-icon" src="icon.png"> 直接引用的文件，
 # 不补这一步线上启动页就是个裂图。
+# 体积上限：1.2.0 起美术资源翻倍（21 张英雄立绘/头像、5 张章节主视觉、
+# 商店与段位素材），本地实测 pck 35MB。旧的 20MB 断言会让构建直接失败
+# （12/28 那次 push 就是死在这条上，线上 /g/ 一直停在 12/26 的旧包）。
+# 60MB 只是防呆上限：真跑飞了（比如把 .godot 缓存或原始大图打进包）还能拦住。
 RUN set -eux; \
     "$GODOT" --headless --path . --import || true; \
     mkdir -p build/web; \
@@ -98,7 +102,7 @@ RUN set -eux; \
     cp tools/web_static/pay-return.html build/web/pay-return/index.html; \
     test -s build/web/pay-return/index.html; \
     echo "pck=$(stat -c%s build/web/index.pck) bytes"; \
-    test "$(stat -c%s build/web/index.pck)" -lt 20000000; \
+    test "$(stat -c%s build/web/index.pck)" -lt 60000000; \
     python3 -c "from PIL import Image; Image.open('icon.png').convert('RGB').resize((256, 256), Image.LANCZOS).save('build/web/icon.png', optimize=True)"; \
     test -s build/web/icon.png
 
