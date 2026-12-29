@@ -1,55 +1,13 @@
-# 战国卡牌 Web 前端镜像 — 多阶段构建
-# 阶段 1：在镜像内安装 Flutter SDK 并构建 web 产物
-# 阶段 2：nginx 托管静态产物
+# 战国卡牌 Web 前端镜像
 #
-# 本镜像供 Railway（GitHub 集成）/ Docker 直接构建，无需本机 flutter build。
-# 如需本地自定义 API 地址，可在构建参数中传入：
-#   docker build --build-arg API_BASE_URL=https://wscard.games --build-arg API_HOST=wscard.games .
-FROM ghcr.io/cirruslabs/flutter:3.44.0 AS build
-WORKDIR /app
-
-# 复制 pubspec 依赖清单（利用构建缓存）
-COPY pubspec.yaml pubspec.lock ./
-RUN flutter pub get
-
-# 复制全部源码
-COPY . .
-# 移除本地旧构建产物，避免混入
-RUN rm -rf build
-
-# 构建 web（无 dart-define 时 Flutter 用默认值；有则覆盖）
-ARG API_BASE_URL
-ARG API_HOST
-# Xsolla Login 客户端参数（编译期注入，缺省则按钮/静默登录不可用）
-ARG XSOLLA_CLIENT_ID=895277
-ARG XSOLLA_PROJECT_ID=6db50f41-6a0a-4b9f-a033-8fd7bfaab372
-# 构建号：l10n 请求会带 ?b=<BUILD_ID> 绕开 nginx 的 immutable 缓存。
-# 不传则用构建时间，保证每次构建唯一（否则旧语言文件会一直命中缓存，
-# 新代码引用的新 key 会在界面上显示成 key 名）。
-ARG BUILD_ID=""
-RUN BUILD_ID="${BUILD_ID:-$(date +%Y%m%d%H%M%S)}"; \
-    export BUILD_ID; \
-    if [ -n "$API_BASE_URL" ]; then \
-      flutter build web --release --wasm \
-        --dart-define=BUILD_ID="$BUILD_ID" \
-        --dart-define=API_BASE_URL=$API_BASE_URL \
-        --dart-define=API_HOST=$API_HOST \
-        --dart-define=XSOLLA_CLIENT_ID=$XSOLLA_CLIENT_ID \
-        --dart-define=XSOLLA_PROJECT_ID=$XSOLLA_PROJECT_ID; \
-    else \
-      flutter build web --release --wasm \
-        --dart-define=BUILD_ID="$BUILD_ID" \
-        --dart-define=XSOLLA_CLIENT_ID=$XSOLLA_CLIENT_ID \
-        --dart-define=XSOLLA_PROJECT_ID=$XSOLLA_PROJECT_ID; \
-    fi
-
-# -------------------------------------------------------------------
-# 阶段 2：Godot 新客户端（重构版），产物挂到 /g/ 子路径
+# 2026-12-29 起：根路径直接托管 Godot 新客户端，原来的 /g/ 灰度子路径下线，
+# Flutter 老客户端的产物不再构建 —— 网页端就是同一个 wscard.games 链接，
+# 打开即进新客户端并直接登录，不再需要 /g/ 前缀。
 #
-# 为什么同一镜像里塞两个版本：
-#   Railway 一个 service 只能绑一个域名，没有按权重分流的原生能力。
-#   灰度的可行做法是「同一域名下的子路径」，于是老 Flutter 留在根路径，
-#   Godot 版放 /g/，两套产物共用一台服务、一份构建流水线。
+# 静态站（多语言落地页 / 攻略 / 法务 / 下载 / 截图）继续保留，
+# 直接从仓库 web/ 进镜像，不再经过 flutter build。
+#
+# 本镜像供 Railway（GitHub 集成）/ Docker 直接构建。
 # -------------------------------------------------------------------
 FROM debian:bookworm-slim AS godot-build
 
@@ -101,18 +59,37 @@ RUN set -eux; \
     mkdir -p build/web/pay-return; \
     cp tools/web_static/pay-return.html build/web/pay-return/index.html; \
     test -s build/web/pay-return/index.html; \
+    # 老 Flutter SW 的自毁脚本：没有它，老访客的浏览器会一直用缓存的旧界面
+    cp tools/web_static/flutter_service_worker.js build/web/flutter_service_worker.js; \
+    test -s build/web/flutter_service_worker.js; \
     echo "pck=$(stat -c%s build/web/index.pck) bytes"; \
     test "$(stat -c%s build/web/index.pck)" -lt 60000000; \
     python3 -c "from PIL import Image; Image.open('icon.png').convert('RGB').resize((256, 256), Image.LANCZOS).save('build/web/icon.png', optimize=True)"; \
-    test -s build/web/icon.png
+    test -s build/web/icon.png; \
+    # 首页现在是这台客户端，Godot 导出的 head 只有 title，得补回 canonical/description/og
+    python3 tools/web_static/inject_seo_head.py build/web/index.html; \
+    grep -q 'rel="canonical"' build/web/index.html
 
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-COPY --from=build /app/build/web /usr/share/nginx/html
-# Godot 新版挂到 /g/，与根路径的 Flutter 版并存
-COPY --from=godot-build /src/build/web /usr/share/nginx/html/g
+# Godot 客户端直接进根路径：wscard.games 打开即新客户端
+COPY --from=godot-build /src/build/web /usr/share/nginx/html
+# 静态站（落地页 / 攻略 / 法务 / 下载 / 截图 / robots / sitemap）从仓库覆盖进来。
+# 这两个文件是 Flutter 专属的入口，必须丢掉，否则会把 Godot 首页顶掉：
+#   index.html            Flutter 模板首页
+#   flutter_bootstrap.js  Flutter 启动引导
+COPY web/ /tmp/static/
+RUN set -eu; \
+    rm -f /tmp/static/index.html /tmp/static/flutter_bootstrap.js; \
+    cp -a /tmp/static/. /usr/share/nginx/html/; \
+    rm -rf /tmp/static; \
+    test -s /usr/share/nginx/html/index.html; \
+    test -s /usr/share/nginx/html/index.pck; \
+    test ! -f /usr/share/nginx/html/flutter_bootstrap.js; \
+    test -s /usr/share/nginx/html/landing.html; \
+    test -s /usr/share/nginx/html/sitemap.xml
 # 把 Godot 导出的 brotli 预压缩件转成 gzip 预压缩件。
 #
 # nginx:alpine 没有 brotli 模块（要另行编译），所以原包里那些
@@ -130,7 +107,7 @@ RUN set -eu; \
     for f in $(find /usr/share/nginx/html -name 'index.pck' -o -name 'index.wasm'); do \
         [ -f "$f.gz" ] || gzip -9 -c "$f" > "$f.gz"; \
     done; \
-    test -s /usr/share/nginx/html/g/index.pck.gz; \
+    test -s /usr/share/nginx/html/index.pck.gz; \
     apk del brotli
 # 修正静态文件权限
 RUN chmod -R a+r /usr/share/nginx/html
